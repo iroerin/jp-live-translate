@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>日语同传 · 示例音频</title>
+  <style>
+    :root { font-family: "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif; color: #f2f2f6; background: #10131b; }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 28px; background: radial-gradient(ellipse 800px 460px at 50% -10%, #293353 0%, transparent 75%), #10131b; }
+    main { width: min(620px, 100%); padding: 36px; border: 1px solid rgba(255,255,255,.12); border-radius: 24px; background: rgba(25,29,42,.88); box-shadow: 0 26px 80px rgba(0,0,0,.35); }
+    .tag { display: inline-flex; gap: 7px; align-items: center; color: #aab8ff; font-size: 12px; font-weight: 700; letter-spacing: .11em; }
+    .tag::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: #84a2ff; box-shadow: 0 0 0 5px rgba(132,162,255,.13); }
+    h1 { margin: 16px 0 10px; font-size: clamp(25px, 5vw, 34px); line-height: 1.28; letter-spacing: -.02em; }
+    p { margin: 0; color: #aeb5c7; line-height: 1.8; font-size: 14px; }
+    .player { margin: 26px 0 20px; padding: 20px; border-radius: 16px; background: rgba(255,255,255,.055); border: 1px solid rgba(255,255,255,.09); }
+    .player-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 16px; font-size: 13px; color: #d8deee; font-weight: 600; }
+    .live { font-size: 11px; color: #8cd6b0; font-weight: 500; }
+    .wave { display: flex; align-items: center; gap: 5px; height: 40px; }
+    .wave i { width: 4px; border-radius: 4px; background: #88a4ff; opacity: .5; }
+    .wave.playing i { animation: pulse .85s ease-in-out infinite alternate; }
+    .wave.playing i:nth-child(3n) { animation-delay: -.3s; }
+    .wave.playing i:nth-child(3n+1) { animation-delay: -.55s; }
+    @keyframes pulse { from { transform: scaleY(.35); opacity: .45; } to { transform: scaleY(1); opacity: 1; } }
+    .steps { display: grid; gap: 10px; margin: 20px 0 0; padding: 0; list-style: none; counter-reset: step; }
+    .steps li { display: flex; gap: 11px; align-items: flex-start; font-size: 13px; line-height: 1.65; color: #b9c0d3; counter-increment: step; }
+    .steps li::before { content: counter(step); flex: 0 0 auto; width: 21px; height: 21px; display: grid; place-items: center; border-radius: 50%; color: #dbe3ff; background: rgba(125,154,255,.16); font-size: 11px; font-weight: 700; margin-top: 1px; }
+    .note { margin-top: 22px; padding-top: 17px; border-top: 1px solid rgba(255,255,255,.09); font-size: 12px; color: #8d95a9; line-height: 1.7; }
+    strong { color: #e4e9f7; font-weight: 600; }
+    .buttons { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 20px; }
+    button { border: 1px solid rgba(255,255,255,.16); border-radius: 10px; background: rgba(255,255,255,.06); color: #e8ecf7; padding: 10px 15px; font: inherit; font-size: 13px; cursor: pointer; }
+    button:hover { border-color: #91a9ff; }
+    button.primary { border-color: transparent; background: #5d7ff2; color: white; font-weight: 600; }
+    #tip { margin-top: 12px; color: #9bd4b7; font-size: 12px; min-height: 19px; }
+    @media (max-width: 520px) { main { padding: 25px 20px; } }
+  </style>
+</head>
+<body>
+  <main>
+    <span class="tag">SAMPLE AUDIO · 约 7 秒</span>
+    <h1>先听一段日语，看看同传效果。</h1>
+    <p>这是插件内置的日语示例音频。用它在 Chrome 里体验真实的「标签页音频 → 中文字幕」流程。</p>
+    <div class="player">
+      <div class="player-head"><span>日语示例音频</span><span class="live">循环播放</span></div>
+      <div id="wave" class="wave" aria-hidden="true"><i style="height:12px"></i><i style="height:24px"></i><i style="height:34px"></i><i style="height:20px"></i><i style="height:30px"></i><i style="height:14px"></i><i style="height:26px"></i><i style="height:38px"></i><i style="height:18px"></i><i style="height:28px"></i><i style="height:12px"></i><i style="height:22px"></i></div>
+    </div>
+    <div class="buttons">
+      <button id="play" class="primary" type="button">▶ 播放示例音频</button>
+      <button id="open" type="button">打开日语同传面板</button>
+    </div>
+    <div id="tip" role="status" aria-live="polite"></div>
+    <ol class="steps">
+      <li>让这个标签页保持播放声音。</li>
+      <li>打开日语同传面板，点击「打开采集助手」，在 Chrome 的新窗口中点击「开始采集」。</li>
+      <li>在共享选择框里选「Chrome 标签页」→ 选本页 → 确认开启「同时分享标签页音频」。</li>
+    </ol>
+    <p class="note">这段日语样音约 7 秒。选择「边听边出」可看到草稿和定稿，选择「说完再出」只显示定稿。测试离线翻译时请选择「本地 Sakura」。</p>
+  </main>
+  <script>
+    const play = document.getElementById('play')
+    const tip = document.getElementById('tip')
+    const wave = document.getElementById('wave')
+    let player = null
+    play.addEventListener('click', async () => {
+      try {
+        if (player) {
+          try { player.source.stop() } catch {}
+          await player.context.close().catch(() => {})
+          player = null
+          wave.classList.remove('playing')
+          tip.textContent = ''; play.textContent = '▶ 播放示例音频'
+          return
+        }
+        const response = await fetch('/api/jp-live-translate/demo.wav', { cache: 'no-store' })
+        if (!response.ok) throw new Error('HTTP ' + response.status)
+        const context = new AudioContext()
+        const buffer = await context.decodeAudioData(await response.arrayBuffer())
+        const source = context.createBufferSource()
+        source.buffer = buffer; source.loop = true; source.connect(context.destination)
+        await context.resume(); source.start()
+        player = { context, source }
+        wave.classList.add('playing')
+        tip.textContent = '正在循环播放。保持本标签页播放声音，然后回到采集助手开始采集。'; play.textContent = '■ 停止示例音频'
+      }
+      catch (error) { tip.textContent = '无法播放：' + (error.message || String(error)) }
+    })
+    window.addEventListener('pagehide', () => { if (player) { try { player.source.stop() } catch {}; try { player.context.close() } catch {} } })
+    document.getElementById('open').addEventListener('click', () => {
+      try { window.open('/api/jp-live-translate/helper', '_blank') } catch {}
+    })
+  </script>
+</body>
+</html>

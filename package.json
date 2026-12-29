@@ -1,0 +1,51 @@
+{
+  "name": "@local/jp-live-translate",
+  "version": "0.7.0",
+  "private": true,
+  "type": "module",
+  "description": "Japanese tab-audio live captions and Chinese translation for DeepSeek Harness.",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "asr-worker.js",
+    "recognition.js",
+    "local-resources.js",
+    "audio-worklet.js",
+    "song-worker.js",
+    "song-catalog.js",
+    "song-session.js",
+    "song-lines.js",
+    "runtime/ResourceWatch.cs",
+    "runtime/ResourceWatch.exe",
+    "translator.js",
+    "captioning.js",
+    "lyrics-overlay.ps1",
+    "client.js",
+    "helper.html",
+    "helper.js",
+    "helper.css",
+    "demo.html",
+    "icon.svg",
+    "locale",
+    "cordis.patch.yml"
+  ],
+  "dependencies": {
+    "shazamio-core": "1.3.1",
+    "sherpa-onnx-node": "1.13.8",
+    "sherpa-onnx-win-x64": "1.13.8"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true
+    }
+  }
+}

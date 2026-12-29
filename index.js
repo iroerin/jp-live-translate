@@ -1,0 +1,955 @@
+/**
+ * Host half of @local/jp-live-translate.
+ * Serves the external Chrome capture assistant, receives 16 kHz PCM over loopback,
+ * runs resident SenseVoice ASR in a child process, and translates completed utterances.
+ */
+import { spawn } from 'node:child_process'
+import { existsSync, readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { Recognition } from './recognition.js'
+import { SongSession, songModes } from './song-session.js'
+import { ENGINES, ENGINE_LABELS, ENGINE_SHORT, SakuraService, DshTranslator, translateBing, untilCancelled } from './translator.js'
+import { normalizeCaptionText, normalizeJapaneseSource, splitCaptionBeats } from './captioning.js'
+
+export const inject = ['webServer']
+
+const HERE = dirname(fileURLToPath(import.meta.url))
+const API = '/api/jp-live-translate'
+const MAX_ITEMS = 60
+const MAX_BODY = 256 * 1024
+const CAPTION_MODES = ['live', 'final']
+// These limits fit the widest subtitle surfaces without soft-wrapping a beat:
+// the desktop lyrics use 30px type, the helper 28px, the DSH panel 14px/320px.
+const CAPTION_MAX = 22
+const SOURCE_CAPTION_MAX = 28
+const MAX_WAITING = 4
+const MAX_CAPTURE_GAP_MS = 35000
+const DEMO_WAV = join(HERE, 'tests', 'ja-sample.wav')
+const LYRICS_SCRIPT = join(HERE, 'lyrics-overlay.ps1')
+const LYRICS_POWERSHELL = process.env.JP_TRANSLATE_POWERSHELL
+  || (process.platform === 'win32' ? join(process.env.SystemRoot || process.env.WINDIR || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe') : '')
+const LYRICS_SUPPORTED = Boolean(LYRICS_POWERSHELL && existsSync(LYRICS_POWERSHELL) && existsSync(LYRICS_SCRIPT))
+
+function sendJson(res, status, value) {
+  if (res.writableEnded || res.destroyed) return
+  const body = JSON.stringify(value)
+  res.statusCode = status
+  res.setHeader('Content-Type', 'application/json; charset=utf-8')
+  res.setHeader('Cache-Control', 'no-store')
+  res.setHeader('X-Content-Type-Options', 'nosniff')
+  res.end(body)
+}
+function sendFile(res, file, type) {
+  let body
+  try { body = readFileSync(file) } catch { sendJson(res, 404, { error: 'not_found' }); return }
+  res.statusCode = 200
+  res.setHeader('Content-Type', type)
+  res.setHeader('Cache-Control', 'no-store')
+  res.setHeader('X-Content-Type-Options', 'nosniff')
+  res.end(body)
+}
+function httpError(status, text) { return Object.assign(new Error(text), { status }) }
+async function readBody(req, limit = MAX_BODY) {
+  return new Promise((resolve, reject) => {
+    const chunks = []
+    let total = 0
+    let settled = false
+    req.on('data', (chunk) => {
+      if (settled) return
+      total += chunk.length
+      if (total > limit) {
+        settled = true
+        reject(httpError(413, 'payload_too_large'))
+        req.resume()
+        return
+      }
+      chunks.push(chunk)
+    })
+    req.on('end', () => { if (!settled) { settled = true; resolve(Buffer.concat(chunks, total)) } })
+    req.on('error', (error) => { if (!settled) { settled = true; reject(error) } })
+  })
+}
+async function readJson(req, limit = 32 * 1024) {
+  const buf = await readBody(req, limit)
+  if (!buf.length) return {}
+  try {
+    const value = JSON.parse(buf.toString('utf8'))
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('not object')
+    return value
+  } catch { throw httpError(400, 'invalid_json') }
+}
+function cleanText(value, max = 2000) {
+  return typeof value === 'string' ? value.replace(/\u0000/g, '').trim().slice(0, max) : ''
+}
+function shapeSource(value) {
+  const source = normalizeJapaneseSource(cleanText(value))
+  return {
+    source,
+    sourceCaptions: source ? splitCaptionBeats(source, { maxLength: SOURCE_CAPTION_MAX, locale: 'ja' }) : [],
+  }
+}
+function shapeTranslation(value) {
+  const translation = normalizeCaptionText(cleanText(value))
+  return {
+    translation,
+    captions: translation ? splitCaptionBeats(translation, { maxLength: CAPTION_MAX }) : [],
+  }
+}
+function cleanSession(value) {
+  return typeof value === 'string' && /^[A-Za-z0-9_-]{8,80}$/.test(value) ? value : ''
+}
+function chromePath() {
+  const env = process.env
+  const candidates = [
+    env.JP_TRANSLATE_CHROME,
+    env.PROGRAMFILES && join(env.PROGRAMFILES, 'Google', 'Chrome', 'Application', 'chrome.exe'),
+    env['PROGRAMFILES(X86)'] && join(env['PROGRAMFILES(X86)'], 'Google', 'Chrome', 'Application', 'chrome.exe'),
+    env.LOCALAPPDATA && join(env.LOCALAPPDATA, 'Google', 'Chrome', 'Application', 'chrome.exe'),
+    '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser',
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  ].filter(Boolean)
+  return candidates.find((p) => existsSync(p)) || null
+}
+
+export function apply(ctx) { return mount(ctx) }
+
+export function mount(ctx, desktop = false) {
+  const webServer = ctx.webServer
+  const origin = String(webServer.getOrigin()).replace(/\/$/, '')
+  let disposed = false
+  let revision = 0
+  let entrySeq = 0
+  let entries = []
+  const translationCache = new Map()
+  const requestedEngine = process.env.JP_TRANSLATE_ENGINE
+  const requestedCaptionMode = process.env.JP_TRANSLATE_CAPTION_MODE
+  const hasDemo = existsSync(DEMO_WAV)
+  const settings = {
+    translate: !desktop || ctx.localInstalled,
+    engine: desktop ? 'sakura' : ENGINES.includes(requestedEngine) ? requestedEngine : 'auto',
+    captionMode: CAPTION_MODES.includes(requestedCaptionMode) ? requestedCaptionMode : 'live',
+  }
+  let managedOverlay = false
+  const lyricsSettings = { backgroundOpacity: 55, clickThrough: false }
+  const sakura = new SakuraService()
+  const getLlm = () => {
+    try { return (typeof ctx.get === 'function' ? ctx.get('llm') : null) || ctx.llm || null } catch { return null }
+  }
+  const dsh = new DshTranslator({
+    getLlm,
+    provider: process.env.JP_TRANSLATE_LLM_PROVIDER,
+    model: process.env.JP_TRANSLATE_LLM_MODEL,
+  })
+  let translationQueue = []
+  const queuedEntries = new Set()
+  const entryVersions = new WeakMap()
+  const draftEntries = new Map() // ASR worker utterance id → provisional entry
+  let queueRunning = false
+  let activeAbort = null
+  let activeEntryId = 0
+  let translationHistory = []
+  let idleTimer = null
+  let asrLastUse = 0
+  let lastSpeech = 0
+  let skipped = 0
+  const translationStatus = { active: '', activeLabel: '', lastError: '' }
+  const capture = {
+    connected: false, active: false, sessionId: null, label: '', startedAt: 0, lastSeen: 0,
+    lastAudioAt: 0, bytes: 0, chunks: 0, level: 0,
+  }
+  const bump = () => { revision++ }
+
+  // Optional native Windows desktop lyrics (WPF). The child is a single managed
+  // process: it polls the same loopback Host, never touches user files, and is
+  // terminated on plugin disposal. Text leaves the UI only for its existing
+  // translation conditions; this window itself makes no network requests.
+  const lyrics = {
+    phase: LYRICS_SUPPORTED ? 'stopped' : 'unavailable',
+    message: LYRICS_SUPPORTED ? '' : '桌面歌词需要 Windows 桌面环境。',
+    lastError: '', child: null, pid: 0, hwnd: '', stderr: '', stdoutBuffer: '', readyTimer: null,
+    info() {
+      return {
+        supported: LYRICS_SUPPORTED, phase: this.phase, running: this.phase === 'running',
+        message: this.message, lastError: this.lastError, pid: this.pid, windowHandle: this.hwnd,
+        ...lyricsSettings,
+      }
+    },
+    start() {
+      if (disposed || !LYRICS_SUPPORTED) return false
+      if (this.child) return true
+      clearTimeout(this.readyTimer); this.readyTimer = null
+      this.phase = 'starting'; this.message = ''; this.lastError = ''; this.stderr = ''; this.stdoutBuffer = ''; this.hwnd = ''; this.pid = 0
+      let child
+      try {
+        child = spawn(LYRICS_POWERSHELL, [
+          '-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-STA',
+          '-File', LYRICS_SCRIPT, '-Origin', origin,
+        ], { env: { ...process.env }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
+      } catch (error) {
+        this.phase = 'error'; this.lastError = cleanText(error.message || String(error), 400)
+        this.message = '无法启动桌面歌词窗口。'; bump(); return false
+      }
+      child.intentionalStop = false
+      this.child = child; this.pid = child.pid || 0
+      child.stdout.setEncoding('utf8')
+      child.stdout.on('data', (chunk) => {
+        if (this.child !== child) return
+        this.stdoutBuffer = (this.stdoutBuffer + chunk).slice(-4096)
+        let nl
+        while ((nl = this.stdoutBuffer.indexOf('\n')) >= 0) {
+          const line = this.stdoutBuffer.slice(0, nl).trim(); this.stdoutBuffer = this.stdoutBuffer.slice(nl + 1)
+          if (this.child !== child) continue
+          if (line.startsWith('READY ')) {
+            clearTimeout(this.readyTimer); this.readyTimer = null
+            this.hwnd = cleanText(line.slice(6), 40)
+            this.phase = 'running'; this.message = ''; this.lastError = ''; bump()
+          }
+        }
+      })
+      child.stderr.setEncoding('utf8')
+      child.stderr.on('data', (chunk) => { this.stderr = (this.stderr + chunk).slice(-3000) })
+      child.on('error', (error) => { this.stderr = (this.stderr + `\n${error.message}`).slice(-3000) })
+      child.on('close', (code, signal) => {
+        if (this.child !== child) return
+        this.child = null
+        clearTimeout(this.readyTimer); this.readyTimer = null
+        if (disposed || child.intentionalStop) return
+        const detail = cleanText(this.stderr.trim().split(/\r?\n/).filter(Boolean).slice(-1)[0] || '', 260)
+        this.phase = 'error'; this.pid = 0; this.hwnd = ''
+        this.lastError = detail || `进程${signal ? `被信号 ${signal} 终止` : `退出（代码 ${code}）`}`
+        this.message = this.lastError && this.lastError !== ''
+          ? `桌面歌词窗口已关闭。${detail ? `（${detail}）` : ''}` : '桌面歌词窗口已关闭。'
+        bump()
+      })
+      this.readyTimer = setTimeout(() => {
+        this.readyTimer = null
+        if (this.child !== child || this.phase !== 'starting') return
+        child.intentionalStop = true; this.child = null
+        try { child.kill() } catch {}
+        this.phase = 'error'; this.pid = 0; this.hwnd = ''
+        this.lastError = 'startup_timeout'; this.message = '桌面歌词启动超时，请点击重试。'; bump()
+      }, 15000)
+      bump(); return true
+    },
+    stop() {
+      clearTimeout(this.readyTimer); this.readyTimer = null
+      const child = this.child
+      this.child = null
+      if (child) {
+        child.intentionalStop = true
+        try { child.kill() } catch {}
+      }
+      const was = this.phase
+      this.phase = LYRICS_SUPPORTED ? 'stopped' : 'unavailable'
+      this.message = LYRICS_SUPPORTED ? '' : '桌面歌词需要 Windows 桌面环境。'
+      this.lastError = ''; this.pid = 0; this.hwnd = ''
+      if (!disposed && (child || was !== this.phase)) bump()
+    },
+  }
+
+  function discardDraft(id) {
+    const entry = draftEntries.get(id)
+    if (!entry) return
+    draftEntries.delete(id)
+    entries = entries.filter((item) => item !== entry)
+    translationQueue = translationQueue.filter((item) => item !== entry)
+    queuedEntries.delete(entry)
+    if (activeEntryId === entry.id) activeAbort?.abort(new Error('draft_discarded'))
+    bump()
+  }
+
+  function clearDrafts() {
+    for (const id of draftEntries.keys()) discardDraft(id)
+  }
+
+  const allowDrafts = () => settings.captionMode === 'live' && !song.current && !song.singing
+  let songSuppressing = false
+  let readingBilingual = false
+  const song = new SongSession({
+    changed() {
+      const suppress = Boolean(song.current || song.singing)
+      if (suppress !== songSuppressing) {
+        songSuppressing = suppress
+        if (suppress) clearDrafts()
+        asr.configure()
+      }
+      // A fully translated track needs only the speech timing reference.
+      const direct = !!song.current?.bilingual
+      if (direct !== readingBilingual) {
+        readingBilingual = direct
+        if (direct) scheduleLocalStop()
+        else if (!disposed && capture.active && wantsLocal()) ensureLocalIfWanted()
+      }
+      bump()
+    },
+    display(track, line) {
+      if (disposed || !capture.active) return
+      lastSpeech = Date.now()
+      clearDrafts()
+      onFinal({ id: -1, songTitle: track.title, chinese: line.chinese }, line.text)
+    },
+  })
+  const asr = new Recognition({
+    live: allowDrafts,
+    onChange: bump, onGap: clearDrafts,
+    onResult(msg) {
+      if (msg.type === 'discard') { discardDraft(utteranceId(msg)); return }
+      const text = cleanText(String(msg.text || '').replace(/<\|[^|>]*\|>/g, ''))
+      if (!text) return
+      lastSpeech = Date.now()
+      if (msg.type === 'draft') {
+        if (allowDrafts()) onDraft(msg, text)
+      } else if (!song.transcript(text, msg.seconds)) {
+        onFinal(song.singing ? { ...msg, songTitle: '歌声转写' } : msg, text)
+      }
+    },
+  })
+  function wakeAsr() {
+    asrLastUse = Date.now()
+    asr.start()
+  }
+
+  function publicState(compact = false) {
+    return {
+      revision, now: Date.now(), api: API,
+      helperUrl: `${origin}${API}/helper`,
+      demoUrl: hasDemo ? `${origin}${API}/demo` : null,
+      desktop, localInstalled: !desktop || ctx.localInstalled,
+      asr: {
+        phase: asr.phase, message: asr.message, lastError: asr.lastWorkerError || '',
+        model: asr.model || '', draftModel: asr.draftModel || '',
+        draftEveryMs: asr.draftEveryMs || 0, endSilenceMs: asr.endSilenceMs || 0,
+        liveDrafts: allowDrafts(), restarts: asr.restarts,
+        backlogMs: Math.round(asr.bytes / 32), droppedMs: Math.round(asr.dropped / 32),
+        memoryMiB: Math.round((asr.rss || 0) / 1048576),
+      },
+      capture: { ...capture },
+      settings: { ...settings },
+      lyrics: lyrics.info(), song: song.info(),
+      translation: {
+        requested: settings.engine, requestedLabel: ENGINE_LABELS[settings.engine],
+        active: translationStatus.active, activeLabel: translationStatus.activeLabel,
+        lastError: translationStatus.lastError, local: sakura.info(), dsh: dsh.info(),
+        history: translationHistory.length, skipped, pending: translationQueue.length + (activeAbort ? 1 : 0),
+      },
+      entries: compact ? entries.slice(-1) : entries,
+    }
+  }
+
+  function latestLyric() {
+    if (!entries.length) return null
+    const latest = entries[entries.length - 1]
+    // A live draft owns the lyric window even while its provisional translation is pending.
+    // Once a final utterance is translating, keep the previous completed final on screen.
+    let shown = latest.draft ? latest : (latest.status === 'done' && latest.translation ? latest : null)
+    if (!shown && !latest.draft && latest.status === 'translating') {
+      for (let i = entries.length - 2; i >= 0; i--) {
+        const candidate = entries[i]
+        if (!candidate.draft && candidate.status === 'done' && candidate.translation) { shown = candidate; break }
+      }
+    }
+    if (!shown) shown = latest
+    const translated = shown.status === 'done' && Boolean(shown.translation)
+    const primary = translated ? shown.translation : shown.source
+    const secondary = translated ? shown.source : ''
+    const sourceLines = Array.isArray(shown.sourceCaptions) && shown.sourceCaptions.length
+      ? shown.sourceCaptions
+      : (shown.source ? splitCaptionBeats(shown.source, { maxLength: SOURCE_CAPTION_MAX, locale: 'ja' }) : [])
+    const translationLines = Array.isArray(shown.captions) && shown.captions.length
+      ? shown.captions
+      : (translated ? splitCaptionBeats(shown.translation, { maxLength: CAPTION_MAX }) : [])
+    return {
+      id: shown.id, updatedAt: shown.updatedAt, status: shown.status,
+      primary, secondary,
+      captions: translated ? translationLines : sourceLines,
+      sourceCaptions: translated ? sourceLines : [],
+      engineLabel: shown.songTitle ? '♫ ' + shown.songTitle.slice(0, 22) : translated ? (ENGINE_SHORT[shown.engine] || '') : '',
+      draft: shown.draft === true,
+    }
+  }
+
+  const wantsLocal = () => settings.translate && (settings.engine === 'auto' || settings.engine === 'sakura')
+    && ((capture.active && !readingBilingual) || queueRunning || translationQueue.length > 0)
+  const cacheKey = (text, engine = settings.engine, draft = false, title = '') =>
+    JSON.stringify([engine, draft, title, text])
+  const remember = (source, translation, engine, addHistory = true, title = '') => {
+    if (addHistory && !title) {
+      translationHistory.push({ source, translation })
+      if (translationHistory.length > 8) translationHistory = translationHistory.slice(-8)
+    }
+    translationCache.set(cacheKey(source, settings.engine, !addHistory, title), { translation, engine })
+    if (translationCache.size > 160) translationCache.delete(translationCache.keys().next().value)
+  }
+  function bumpEntry(entry) {
+    entryVersions.set(entry, (entryVersions.get(entry) || 0) + 1)
+    entry.updatedAt = Date.now()
+  }
+  function trimEntries() {
+    while (entries.length > MAX_ITEMS) {
+      const removed = entries.shift()
+      for (const [workerId, entry] of draftEntries) {
+        if (entry === removed) draftEntries.delete(workerId)
+      }
+    }
+  }
+  function keepSource(entry) {
+    entry.status = 'source'
+    entry.translation = ''; entry.captions = []; entry.engine = ''; entry.error = ''
+    bumpEntry(entry)
+  }
+  function queueEntry(entry) {
+    if (!settings.translate || disposed) return
+    // A CPU decoder cannot keep up with sub-second draft translations.
+    // Keep the live Japanese line and spend its time on the final Chinese.
+    if (entry.draft && wantsLocal() && (sakura.device === 'cpu' || sakura.phase === 'paused')) {
+      if (!entry.translation) keepSource(entry)
+      return
+    }
+    if (!queuedEntries.has(entry)) {
+      queuedEntries.add(entry)
+      translationQueue.push(entry)
+    }
+    // Keep finals in chronological order. A draft that just became final
+    // retains its position, ahead of future drafts.
+    while (translationQueue.length > MAX_WAITING) {
+      const stale = translationQueue.shift()
+      queuedEntries.delete(stale)
+      keepSource(stale)
+      skipped++
+    }
+    ensureLocalIfWanted()
+    void runQueue()
+  }
+
+  function scheduleLocalStop() {
+    clearTimeout(idleTimer); idleTimer = null
+    if (disposed || wantsLocal()) return
+    if (!settings.translate || !['auto', 'sakura'].includes(settings.engine)) {
+      sakura.stop()
+      return
+    }
+    idleTimer = setTimeout(() => {
+      idleTimer = null
+      if (!disposed && !wantsLocal() && !queueRunning && !activeAbort) { sakura.stop(); bump() }
+    }, 12000)
+  }
+  function ensureLocalIfWanted() {
+    if (disposed) return
+    clearTimeout(idleTimer); idleTimer = null
+    if (!wantsLocal()) { scheduleLocalStop(); return }
+    if (sakura.phase === 'ready' || sakura.startPromise || Date.now() < sakura.retryAt) return
+    sakura.start().then(() => { if (!disposed) bump() })
+    bump()
+  }
+  function prewarmLocal() {
+    if (disposed || readingBilingual) return false
+    wakeAsr()
+    if (!settings.translate || !(settings.engine === 'auto' || settings.engine === 'sakura')) return false
+    if (wantsLocal()) { ensureLocalIfWanted(); return true }
+    // Opening the capture helper is a good early signal that local translation
+    // will be needed soon. Start loading Sakura while the user picks a tab,
+    // the normal idle timer still unloads it when no capture starts.
+    clearTimeout(idleTimer); idleTimer = null
+    sakura.start().then(() => {
+      if (disposed) return
+      bump(); scheduleLocalStop()
+    }).catch(() => {})
+    bump()
+    return true
+  }
+  function resetTranslationFlow() {
+    translationQueue = []
+    queuedEntries.clear()
+    draftEntries.clear()
+    translationHistory = []
+    skipped = 0
+    translationCache.clear()
+    translationStatus.active = ''
+    translationStatus.activeLabel = ''
+    translationStatus.lastError = ''
+    if (activeAbort) { try { activeAbort.abort(new Error('session_changed')) } catch {} }
+    for (const entry of entries) {
+      if (entry.status === 'translating') { entry.status = 'source'; bumpEntry(entry) }
+    }
+  }
+
+  async function translateEntry(text, history, signal, desired = settings.engine, lyric = false) {
+    const local = async () => {
+      if (!(await untilCancelled(sakura.start(), signal))) throw new Error(sakura.message || '本地 Sakura 暂不可用')
+      if (signal.aborted) throw signal.reason
+      return { translation: await sakura.translate(text, { history, signal, lyric }), engine: 'sakura' }
+    }
+    const remoteDsh = async () => {
+      if (!dsh.info().available) throw new Error('DSH 当前模型服务不可用')
+      return { translation: await dsh.translate(text, { history, signal, lyric }), engine: 'dsh' }
+    }
+    if (desired === 'sakura') return local()
+    if (desired === 'dsh') return remoteDsh()
+    if (desired === 'bing') return { translation: await translateBing(text, signal), engine: 'bing' }
+    const failures = []
+    try { return await local() } catch (error) {
+      if (signal.aborted || sakura.phase === 'paused' || sakura.phase === 'idle') throw error
+      failures.push(`Sakura: ${error.message || error}`)
+    }
+    try { return await remoteDsh() } catch (error) {
+      if (signal.aborted) throw error
+      failures.push(`DSH: ${error.message || error}`)
+    }
+    try { return { translation: await translateBing(text, signal), engine: 'bing' } } catch (error) {
+      if (signal.aborted) throw error
+      failures.push(`Bing: ${error.message || error}`)
+    }
+    throw new Error(failures.join('；'))
+  }
+
+  async function runQueue() {
+    if (queueRunning || disposed) return
+    queueRunning = true
+    try {
+      while (translationQueue.length && settings.translate && !disposed) {
+        const entry = translationQueue.shift()
+        queuedEntries.delete(entry)
+        if (!entries.includes(entry)) continue
+        const source = entry.source
+        const desired = settings.engine
+        const version = entryVersions.get(entry) || 0
+        const isDraft = entry.draft === true
+        const cached = translationCache.get(cacheKey(source, desired, isDraft, entry.songTitle))
+        if (cached) {
+          const shaped = shapeTranslation(cached.translation)
+          entry.translation = shaped.translation; entry.captions = shaped.captions; entry.engine = cached.engine; entry.status = 'done'
+          entry.error = ''; bumpEntry(entry)
+          translationStatus.lastError = ''
+          translationStatus.active = cached.engine; translationStatus.activeLabel = ENGINE_LABELS[cached.engine] || ''
+          remember(source, shaped.translation, cached.engine, !isDraft, entry.songTitle)
+          bump(); continue
+        }
+        const controller = new AbortController()
+        activeAbort = controller; activeEntryId = entry.id
+        entry.error = ''
+        try {
+          const result = await translateEntry(source, entry.songTitle ? [] : translationHistory.slice(-4), controller.signal, desired, !!entry.songTitle)
+          if (disposed) continue
+          const stale = !entries.includes(entry) || entry.source !== source
+            || settings.engine !== desired || (entryVersions.get(entry) || 0) !== version
+          // Speech keeps arriving while Sakura is translating an earlier prefix.
+          // Never throw that completed work away just because the draft grew:
+          // show it as the current provisional caption, then refine it with the
+          // newer draft that is already queued for this entry. Without this,
+          // rapid drafts would abort every translation and live captions would
+          // stay blank until the final sentence.
+          const usableProgress = isDraft && entry.draft === true && settings.captionMode === 'live'
+            && entry.source.startsWith(source)
+            && settings.translate && settings.engine === desired
+            && entries.includes(entry) && !controller.signal.aborted
+          if (controller.signal.aborted || (stale && !usableProgress)) {
+            if (stale && settings.translate && entries.includes(entry) && entry.status === 'translating') queueEntry(entry)
+            else if (controller.signal.aborted && !settings.translate && entries.includes(entry)) {
+              entry.status = 'source'; entry.translation = ''; entry.captions = []; entry.engine = ''; bumpEntry(entry)
+            }
+            continue
+          }
+          const shaped = shapeTranslation(result.translation)
+          if (!shaped.translation) throw new Error('empty_translation')
+          entry.translation = shaped.translation; entry.captions = shaped.captions; entry.engine = result.engine
+          entry.status = 'done'; entry.error = ''; bumpEntry(entry)
+          translationStatus.active = result.engine
+          translationStatus.activeLabel = ENGINE_LABELS[result.engine] || result.engine
+          translationStatus.lastError = ''
+          remember(source, shaped.translation, result.engine, !isDraft, entry.songTitle)
+        } catch (error) {
+          if (disposed) continue
+          const stale = !entries.includes(entry) || entry.source !== source
+            || settings.engine !== desired || (entryVersions.get(entry) || 0) !== version
+          if (stale) {
+            if (settings.translate && entries.includes(entry) && entry.status === 'translating') queueEntry(entry)
+            continue
+          }
+          if ((controller.signal.aborted && !settings.translate) ||
+              (['sakura', 'auto'].includes(desired) && ['paused', 'idle'].includes(sakura.phase))) {
+            keepSource(entry)
+            translationStatus.lastError = ''
+          } else {
+            entry.status = 'error'; entry.translation = ''; entry.captions = []; entry.engine = ''; entry.error = 'translation_unavailable'
+            translationStatus.lastError = cleanText(error?.message || String(error), 300)
+          }
+          bumpEntry(entry)
+        } finally {
+          if (activeAbort === controller) { activeAbort = null; activeEntryId = 0 }
+          bump()
+        }
+      }
+    } finally {
+      queueRunning = false
+      if (!disposed) { scheduleLocalStop(); bump() }
+    }
+  }
+
+  function utteranceId(msg) {
+    const value = Number(msg?.id)
+    return Number.isSafeInteger(value) ? value : 0
+  }
+
+  // Drafts are provisional captions: same utterance id updates one entry, they never
+  // enter translation history, and a final utterance for the id supersedes them.
+  function onDraft(msg, text) {
+    if (settings.captionMode !== 'live') return
+    const shaped = shapeSource(text)
+    if (!shaped.source) return
+    const workerId = utteranceId(msg)
+    let entry = draftEntries.get(workerId) || null
+    if (entry && !entries.includes(entry)) { draftEntries.delete(workerId); entry = null }
+    if (entry?.draft && entry.source === shaped.source) return
+    // An earlier translation is still usable for a growing prefix, not for a correction.
+    if (entry?.translation && !shaped.source.startsWith(entry.source)) {
+      entry.translation = ''; entry.captions = []; entry.engine = ''
+    }
+    if (entry) {
+      entry.source = shaped.source; entry.sourceCaptions = shaped.sourceCaptions
+      entry.draft = true; entry.error = ''
+      if (settings.translate) {
+        // Keep the last completed provisional translation on screen while its
+        // longer replacement is being generated. The first draft has none yet.
+        entry.status = entry.translation ? 'done' : 'translating'
+      } else {
+        entry.translation = ''; entry.captions = []; entry.engine = ''; entry.status = 'source'
+      }
+      bumpEntry(entry)
+    } else {
+      const now = Date.now()
+      entry = {
+        id: ++entrySeq, createdAt: now, updatedAt: now, draft: true,
+        source: shaped.source, sourceCaptions: shaped.sourceCaptions,
+        translation: '', captions: [], engine: '', status: settings.translate ? 'translating' : 'source', error: '',
+      }
+      entryVersions.set(entry, 1)
+      entries.push(entry)
+      draftEntries.set(workerId, entry)
+      trimEntries()
+    }
+    bump()
+    // Do not abort the in-flight translation when the draft grows. Let it finish
+    // and serve as the next visible prefix; the new bytes are queued below.
+    if (settings.translate) queueEntry(entry)
+  }
+
+  function onFinal(msg, text) {
+    const shaped = shapeSource(text)
+    if (!shaped.source) return
+    const workerId = utteranceId(msg)
+    let entry = draftEntries.get(workerId) || null
+    draftEntries.delete(workerId)
+    if (entry && !entries.includes(entry)) entry = null
+    // Only the translation that was already running for the provisional
+    // caption may be cancelled here. If none is running, queueEntry starts the
+    // final request synchronously, and that new request must NOT be aborted.
+    const previousAbort = entry && activeEntryId === entry.id ? activeAbort : null
+    if (entry) {
+      entry.draft = false
+      entry.source = shaped.source; entry.sourceCaptions = shaped.sourceCaptions
+      entry.translation = ''; entry.captions = []; entry.engine = ''; entry.error = ''
+      entry.status = settings.translate ? 'translating' : 'source'
+      bumpEntry(entry)
+    } else {
+      const now = Date.now()
+      entry = {
+        id: ++entrySeq, createdAt: now, updatedAt: now, draft: false,
+        source: shaped.source, sourceCaptions: shaped.sourceCaptions,
+        translation: '', captions: [], engine: '', status: settings.translate ? 'translating' : 'source', error: '',
+      }
+      entryVersions.set(entry, 1)
+      entries.push(entry)
+      trimEntries()
+    }
+    if (msg.songTitle) {
+      entry.songTitle = msg.songTitle
+      if (msg.chinese && settings.translate) {
+        Object.assign(entry, shapeTranslation(msg.chinese), { status: 'done', engine: 'lyrics' })
+        bumpEntry(entry)
+        bump()
+        return
+      }
+    }
+    bump()
+    if (!settings.translate) return
+    // A draft translation may still be in flight. Abort that old controller,
+    // then queue the final request; the version check discards the old response.
+    if (previousAbort) { try { previousAbort.abort(new Error('entry_finalized')) } catch {} }
+    queueEntry(entry)
+  }
+
+  async function handleApi(req, res) {
+    if (!req.url) { sendJson(res, 400, { error: 'bad_request' }); return }
+    // Same-origin browser calls only. Native clients without Origin (local diagnostics) remain usable.
+    const reqOrigin = req.headers.origin
+    if (reqOrigin && reqOrigin !== origin) { sendJson(res, 403, { error: 'forbidden_origin' }); return }
+    const pathname = new URL(req.url, origin).pathname
+    let route = pathname.startsWith(API) ? pathname.slice(API.length) : ''
+    if (route.length > 1 && route.endsWith('/')) route = route.slice(0, -1)
+    const method = req.method || 'GET'
+
+    if (method === 'GET' && route === '/state') { sendJson(res, 200, publicState(new URL(req.url, origin).searchParams.has('compact'))); return }
+    if (method === 'GET' && route === '/health') { sendJson(res, 200, { ok: true, version: '0.7.0', api: API, origin, asr: asr.phase, capture: capture.active, lyrics: lyrics.phase }); return }
+    if (method === 'GET' && route === '/icon.svg') { sendFile(res, join(HERE, 'icon.svg'), 'image/svg+xml'); return }
+    if (method === 'GET' && route === '/helper') { sendFile(res, join(HERE, 'helper.html'), 'text/html; charset=utf-8'); return }
+    if (method === 'GET' && route === '/audio-worklet.js') { sendFile(res, join(HERE, 'audio-worklet.js'), 'application/javascript; charset=utf-8'); return }
+    if (method === 'GET' && route === '/helper.js') { sendFile(res, join(HERE, 'helper.js'), 'application/javascript; charset=utf-8'); return }
+    if (method === 'GET' && route === '/helper.css') { sendFile(res, join(HERE, 'helper.css'), 'text/css; charset=utf-8'); return }
+    if (method === 'GET' && route === '/demo') { sendFile(res, join(HERE, 'demo.html'), 'text/html; charset=utf-8'); return }
+    if (method === 'GET' && route === '/demo.wav') { sendFile(res, DEMO_WAV, 'audio/wav'); return }
+    if (method === 'GET' && route === '/lyrics/live') {
+      sendJson(res, 200, {
+        revision, now: Date.now(), title: '日语同传 · 桌面歌词',
+        settings: { ...lyricsSettings }, latest: latestLyric(),
+        idleText: capture.active ? '正在聆听，等待第一句字幕…' : '桌面歌词待命 · 开始采集后显示字幕',
+      })
+      return
+    }
+
+    if (method === 'POST' && route === '/lyrics/settings') {
+      const body = await readJson(req)
+      if (body.backgroundOpacity !== undefined
+        && (typeof body.backgroundOpacity !== 'number' || !Number.isFinite(body.backgroundOpacity) || body.backgroundOpacity < 0 || body.backgroundOpacity > 100)) {
+        sendJson(res, 400, { error: 'invalid_background_opacity' }); return
+      }
+      if (body.clickThrough !== undefined && typeof body.clickThrough !== 'boolean') {
+        sendJson(res, 400, { error: 'invalid_click_through' }); return
+      }
+      let changed = false
+      if (body.backgroundOpacity !== undefined && body.backgroundOpacity !== lyricsSettings.backgroundOpacity) {
+        lyricsSettings.backgroundOpacity = body.backgroundOpacity; changed = true
+      }
+      if (body.clickThrough !== undefined && body.clickThrough !== lyricsSettings.clickThrough) {
+        lyricsSettings.clickThrough = body.clickThrough; changed = true
+      }
+      if (changed) bump()
+      sendJson(res, 200, { ok: true, lyrics: lyrics.info() }); return
+    }
+    if (method === 'POST' && route === '/lyrics/start') {
+      const started = lyrics.start()
+      sendJson(res, started ? 200 : 503, { ok: started, lyrics: lyrics.info(), message: started ? '' : lyrics.message }); return
+    }
+    if (method === 'POST' && route === '/lyrics/stop') {
+      lyrics.stop()
+      sendJson(res, 200, { ok: true, lyrics: lyrics.info() }); return
+    }
+
+    if (method === 'POST' && route === '/song') {
+      const body = await readJson(req, 1024 * 1024)
+      if (!capture.active || cleanSession(body.sessionId) !== capture.sessionId || disposed) {
+        sendJson(res, 409, { error: '请先在本窗口开始采集。' }); return
+      }
+      try {
+        switch (body.action) {
+          case 'mode': song.setMode(body.mode); break
+          case 'import': song.load(body.files); break
+          case 'identify': song.requestMatch(); break
+          case 'search': await song.search(cleanText(body.title, 120)); break
+          case 'select':
+            if (!Number.isInteger(body.index)) throw new Error('无效的歌词选择。')
+            song.select(body.index)
+            break
+          case 'adjust':
+            if (![2000, -2000].includes(body.delta)) throw new Error('无效的时间调整。')
+            song.adjust(body.delta)
+            break
+          default: throw new Error('无效的歌回操作。')
+        }
+      } catch (error) { sendJson(res, 400, { error: cleanText(error.message, 180) }); return }
+      sendJson(res, 200, { ok: true, song: song.info() }); return
+    }
+    if (method === 'POST' && route === '/settings') {
+      const body = await readJson(req)
+      if (body.engine !== undefined && (!ENGINES.includes(body.engine) || (desktop && !['sakura', 'bing'].includes(body.engine)))) {
+        sendJson(res, 400, { error: 'invalid_engine', allowed: ENGINES }); return
+      }
+      if (body.captionMode !== undefined && !CAPTION_MODES.includes(body.captionMode)) {
+        sendJson(res, 400, { error: 'invalid_caption_mode', allowed: CAPTION_MODES }); return
+      }
+      let changed = false
+      if (typeof body.translate === 'boolean' && body.translate !== settings.translate) {
+        settings.translate = body.translate; changed = true
+        if (!settings.translate) {
+          for (const entry of translationQueue) { entry.status = 'source'; bumpEntry(entry) }
+          translationQueue = []; queuedEntries.clear()
+          for (const entry of entries) {
+            if (entry.status === 'translating' && entry.id !== activeEntryId) { entry.status = 'source'; bumpEntry(entry) }
+          }
+          if (activeAbort) { try { activeAbort.abort(new Error('translation_disabled')) } catch {} }
+          translationStatus.lastError = ''
+          scheduleLocalStop()
+        }
+      }
+      if (typeof body.engine === 'string' && body.engine !== settings.engine) {
+        settings.engine = body.engine; changed = true
+        activeAbort?.abort(new Error('engine_changed'))
+        translationStatus.lastError = ''
+        if (wantsLocal()) ensureLocalIfWanted(); else scheduleLocalStop()
+      } else if (settings.translate && wantsLocal()) ensureLocalIfWanted()
+      if (typeof body.captionMode === 'string' && body.captionMode !== settings.captionMode) {
+        settings.captionMode = body.captionMode; changed = true
+        if (settings.captionMode === 'final') clearDrafts()
+        asr.configure()
+      }
+      if (changed) bump()
+      sendJson(res, 200, { ok: true, settings: publicState().settings }); return
+    }
+    if (method === 'POST' && route === '/translation/warm') {
+      const started = prewarmLocal()
+      sendJson(res, 200, { ok: true, warming: started, local: sakura.info().phase })
+      return
+    }
+    if (method === 'POST' && route === '/clear') {
+      entries = []; resetTranslationFlow(); song.reset(); song.changed(); asr.reset(); bump(); sendJson(res, 200, { ok: true }); return
+    }
+    if (method === 'POST' && route === '/open-helper') {
+      const url = `${origin}${API}/helper`
+      const exe = chromePath()
+      if (!exe) { sendJson(res, 200, { ok: false, launched: false, url, message: '未找到 Google Chrome，请手动用 Chrome 打开右侧地址。' }); return }
+      try {
+        const child = spawn(exe, [`--app=${url}`, '--window-size=1080,820'], { detached: true, stdio: 'ignore', windowsHide: false })
+        child.on('error', () => {})
+        child.unref()
+        sendJson(res, 200, { ok: true, launched: true, url, message: '采集助手已在 Chrome 中打开。' })
+      } catch (error) {
+        sendJson(res, 200, { ok: false, launched: false, url, message: `无法启动 Chrome：${error.message}` })
+      }
+      return
+    }
+    if (method === 'POST' && route === '/asr/restart') {
+      asr.stop(); asr.restarts = 0; asr.lastWorkerError = ''
+      clearDrafts()
+      wakeAsr()
+      sendJson(res, 202, { ok: true }); return
+    }
+    if (method === 'POST' && route === '/capture/register') {
+      const body = await readJson(req)
+      const sessionId = cleanSession(body.sessionId)
+      if (!sessionId) { sendJson(res, 400, { error: 'invalid_session' }); return }
+      const changed = capture.sessionId !== sessionId
+      if (body.resume && changed && capture.sessionId) {
+        sendJson(res, 409, { error: 'capture_replaced' }); return
+      }
+      if (!changed && capture.active) {
+        capture.lastSeen = Date.now()
+        sendJson(res, 200, { ok: true, asr: asr.phase, revision, sessionId }); return
+      }
+      capture.connected = true; capture.active = true; capture.sessionId = sessionId
+      capture.label = cleanText(body.label, 100) || 'Chrome 标签页'
+      capture.startedAt = Date.now(); capture.lastSeen = Date.now(); capture.lastAudioAt = 0
+      capture.bytes = 0; capture.chunks = 0; capture.level = 0
+      if (changed) {
+        song.setMode('off')
+        entries = []
+        resetTranslationFlow()
+        asr.reset()
+      }
+      song.setMode(songModes.includes(body.songMode) ? body.songMode : 'off')
+      if (desktop && body.autoOverlay === true && !lyrics.child) managedOverlay = lyrics.start()
+      lastSpeech = Date.now()
+      wakeAsr()
+      if (settings.translate && wantsLocal()) ensureLocalIfWanted()
+      bump()
+      sendJson(res, 200, { ok: true, asr: asr.phase, revision, sessionId })
+      return
+    }
+    if (method === 'POST' && route === '/capture/heartbeat') {
+      const body = await readJson(req)
+      const sessionId = cleanSession(body.sessionId)
+      if (!sessionId || sessionId !== capture.sessionId) { sendJson(res, 409, { error: 'stale_session' }); return }
+      capture.lastSeen = Date.now()
+      sendJson(res, 200, { ok: true, active: capture.active, asr: asr.phase, error: asr.lastWorkerError || '' })
+      return
+    }
+    if (method === 'POST' && route === '/capture/stop') {
+      const body = await readJson(req)
+      const sessionId = cleanSession(body.sessionId)
+      if (sessionId && sessionId === capture.sessionId && capture.active) {
+        capture.connected = false; capture.active = false; capture.level = 0; capture.lastSeen = asrLastUse = Date.now()
+        if (song.current) asr.reset()
+        else asr.flush()
+        song.setMode('off')
+        if (managedOverlay) { managedOverlay = false; lyrics.stop() }
+        scheduleLocalStop()
+        bump()
+      }
+      sendJson(res, 200, { ok: true })
+      return
+    }
+    if (method === 'POST' && route === '/audio') {
+      const sessionId = cleanSession(req.headers['x-jp-session'])
+      if (!sessionId || sessionId !== capture.sessionId) { req.resume(); sendJson(res, 409, { error: 'stale_session' }); return }
+      const pcm = await readBody(req, 192 * 1024)
+      if (!capture.active || sessionId !== capture.sessionId) { req.resume(); sendJson(res, 409, { error: 'not_capturing' }); return }
+      if (pcm.length === 0 || pcm.length % 2 !== 0) { sendJson(res, 400, { error: 'invalid_pcm' }); return }
+      if (pcm.length > 128 * 1024) { sendJson(res, 413, { error: 'chunk_too_large' }); return }
+      if (Number(req.headers['x-jp-sample-rate']) !== 16000) { sendJson(res, 415, { error: 'sample_rate_must_be_16000' }); return }
+      const now = Date.now()
+      capture.lastSeen = now; capture.lastAudioAt = now; capture.bytes += pcm.length; capture.chunks++
+      let sum = 0
+      const count = pcm.length / 2
+      for (let i = 0; i < pcm.length; i += 2) { const s = pcm.readInt16LE(i) / 32768; sum += s * s }
+      const rms = Math.sqrt(sum / count)
+      const meter = Math.min(100, Math.round(rms * 520))
+      capture.level = Math.round(capture.level * 0.55 + meter * 0.45)
+      const gap = req.headers['x-jp-gap'] === '1'
+      song.feed(pcm, gap)
+      const accepted = asr.feed(pcm, gap)
+      sendJson(res, 200, { ok: accepted, asr: asr.phase })
+      return
+    }
+    sendJson(res, 404, { error: 'not_found' })
+  }
+
+  async function guarded(req, res) {
+    try { if (!disposed) await handleApi(req, res); else sendJson(res, 503, { error: 'stopped' }) }
+    catch (error) {
+      const status = Number(error?.status) || 500
+      if (!res.headersSent) sendJson(res, status, { error: status === 500 ? 'internal_error' : error.message })
+      else try { res.end() } catch {}
+    }
+  }
+
+  ctx.effect(() => {
+    disposed = false
+    if (desktop) ctx.connect(() => publicState(true))
+    const disposeRoute = webServer.register({ kind: 'prefix', path: API, handler: guarded, auth: 'anonymous' })
+    const reaper = setInterval(() => {
+      const now = Date.now()
+      if (capture.connected && now - capture.lastSeen > MAX_CAPTURE_GAP_MS) {
+        // Remember the ID so the same helper can resume without erasing its history.
+        capture.connected = false; capture.active = false; capture.level = 0
+        asrLastUse = now
+        if (song.current) asr.reset()
+        else asr.flush()
+        song.setMode('off')
+        if (managedOverlay) { managedOverlay = false; lyrics.stop() }
+        scheduleLocalStop()
+        bump()
+      }
+      if (capture.active) asrLastUse = now
+      if (asr.phase !== 'idle' && now - asrLastUse > 45000) {
+        asr.stop()
+        clearDrafts()
+        bump()
+      } else asr.tick(now)
+      if (capture.active && now - lastSpeech > 90000 && !queueRunning && !translationQueue.length &&
+          (sakura.child || sakura.monitor.child)) {
+        sakura.stop()
+        bump()
+      }
+    }, 1000)
+    return () => {
+      disposed = true
+      clearInterval(reaper)
+      clearTimeout(idleTimer); idleTimer = null
+      if (activeAbort) { try { activeAbort.abort(new Error('disposed')) } catch {} }
+      disposeRoute()
+      song.setMode('off')
+      asr.stop()
+      sakura.dispose()
+      lyrics.stop()
+    }
+  })
+}

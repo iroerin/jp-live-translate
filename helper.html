@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>日语同传 · 音频采集助手</title>
+  <link rel="icon" href="/api/jp-live-translate/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/api/jp-live-translate/helper.css">
+</head>
+<body>
+  <div class="ambient ambient-a" aria-hidden="true"></div>
+  <div class="ambient ambient-b" aria-hidden="true"></div>
+
+  <header class="shell-header">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/>
+        </svg>
+      </span>
+      <div>
+        <div class="brand-name">日语同传</div>
+        <div class="brand-sub">音频采集助手</div>
+      </div>
+    </div>
+    <div class="engine-badge loading" id="engineBadge" role="status">
+      <span class="badge-dot"></span><span id="engineText">正在连接本地模型…</span>
+    </div>
+  </header>
+
+  <main class="shell-main">
+    <section class="translation-bar" aria-label="翻译与字幕方式">
+      <div class="translation-info">
+        <span class="translation-mark" aria-hidden="true">译</span>
+        <div>
+          <div class="translation-title">翻译与字幕方式</div>
+          <div class="translation-status loading" id="translationStatus" role="status">正在连接翻译服务…</div>
+        </div>
+      </div>
+      <div class="translation-controls">
+        <div class="translation-select">
+          <select id="engineSelect" class="engine-select" aria-label="选择翻译引擎">
+            <option value="auto">自动 · 本地 Sakura 优先</option>
+            <option value="sakura">本地 Sakura · 离线翻译</option>
+            <option value="dsh">DSH 当前模型 · API</option>
+            <option value="bing">Bing 基础翻译 · 在线</option>
+          </select>
+        </div>
+        <div class="translation-select">
+          <select id="captionModeSelect" class="engine-select caption-mode-select" aria-label="选择字幕模式">
+            <option value="live">边听边出 · 说话时刷新</option>
+            <option value="final">说完再出 · 句尾定稿</option>
+          </select>
+        </div>
+      </div>
+    </section>
+
+    <section class="lyrics-bar song-bar" id="songBar" aria-label="歌回辅助">
+      <div class="lyrics-head">
+        <div class="lyrics-info">
+          <span class="lyrics-mark" aria-hidden="true">♫</span>
+          <div>
+            <div class="lyrics-title">歌回辅助 <span class="song-track" id="songTrack"></span></div>
+            <div class="lyrics-status" id="songStatus" role="status">说话时用普通同传，唱歌时跟随歌词</div>
+          </div>
+        </div>
+        <div class="translation-select">
+          <select id="songMode" class="engine-select caption-mode-select" aria-label="歌回辅助模式">
+            <option value="off">关闭 · 普通同传</option>
+            <option value="local">本地对词 · 导入 LRC</option>
+            <option value="auto">自动识曲 · 联网查词</option>
+          </select>
+        </div>
+      </div>
+      <div id="songOptions" hidden>
+        <p class="lyrics-hint" id="songPrivacy"></p>
+        <div class="song-tools">
+          <button id="songIdentify" type="button" class="btn btn-quiet btn-compact">识曲一次</button>
+          <button id="songLoad" type="button" class="btn btn-quiet btn-compact">导入 LRC</button>
+          <input type="file" id="songFiles" accept=".lrc,.txt" multiple hidden>
+          <div id="songTiming" class="song-tools" hidden>
+            <button id="songAdvance" type="button" class="btn btn-quiet btn-compact">提前 2 秒</button>
+            <button id="songDelay" type="button" class="btn btn-quiet btn-compact">推迟 2 秒</button>
+            <span id="songOffset"></span>
+          </div>
+          <form id="songSearch" class="song-tools">
+            <input id="songQuery" maxlength="120" placeholder="翻唱没识别？输入歌名" aria-label="歌名" autocomplete="off">
+            <button class="btn btn-quiet btn-compact" type="submit" id="songFind">查歌词</button>
+          </form>
+        </div>
+        <div id="songResults" class="song-tools" hidden></div>
+        <div class="inline-error lyrics-error" id="songError" role="alert" hidden></div>
+      </div>
+    </section>
+
+    <section class="lyrics-bar" id="lyricsBar" aria-label="桌面悬浮歌词">
+      <div class="lyrics-head">
+        <div class="lyrics-info">
+          <span class="lyrics-mark" aria-hidden="true">词</span>
+          <div>
+            <div class="lyrics-title">桌面悬浮歌词</div>
+            <div class="lyrics-status loading" id="lyricsStatus" role="status">正在读取悬浮歌词状态…</div>
+          </div>
+        </div>
+        <button id="lyricsToggleBtn" class="btn btn-quiet btn-compact lyrics-toggle" type="button" disabled>开启悬浮歌词</button>
+      </div>
+      <div class="lyrics-controls">
+        <label class="opacity-control" for="opacityRange">
+          <span>背景不透明度</span>
+          <input id="opacityRange" type="range" min="0" max="100" step="1" value="55" aria-label="悬浮歌词背景不透明度">
+          <output id="opacityValue" for="opacityRange">55%</output>
+        </label>
+        <label class="through-control" for="clickThroughToggle">
+          <input id="clickThroughToggle" type="checkbox">
+          <span class="through-track" aria-hidden="true"></span>
+          <span>鼠标穿透</span>
+        </label>
+      </div>
+      <label class="through-control" id="autoOverlayRow" hidden>
+        <input id="autoOverlay" type="checkbox" checked>
+        <span class="through-track" aria-hidden="true"></span>
+        <span>开始翻译时自动显示悬浮字幕</span>
+      </label>
+      <p class="lyrics-hint" id="lyricsHint">独立的置顶字幕窗，可拖到任意位置；开启穿透后点击会落到下方窗口，可随时回到这里关闭。</p>
+      <div class="inline-error lyrics-error" id="lyricsError" role="alert" hidden></div>
+    </section>
+
+    <section class="setup-card" id="setupPanel">
+      <div class="eyebrow">LIVE TRANSLATION <span></span></div>
+      <h1>把正在播放的日语，<br>变成看得懂的字幕。</h1>
+      <p class="lead">点一次「开始采集」，然后选中正在播放视频或网课的标签页。音频始终留在本机。翻译可选本地 Sakura（文字也不出本机）、DSH 当前模型，或基础在线翻译。</p>
+
+      <ol class="steps">
+        <li><span class="step-num">1</span><div><strong>点下面的按钮</strong><small>Chrome 会弹出屏幕共享选择框</small></div></li>
+        <li><span class="step-num">2</span><div><strong>选「Chrome 标签页」</strong><small>选中正在播放日语的那个标签页</small></div></li>
+        <li><span class="step-num">3</span><div><strong>打开「同时分享标签页音频」</strong><small>确认后即可看到滚动字幕</small></div></li>
+      </ol>
+
+      <div class="setup-actions">
+        <button id="startBtn" class="btn btn-primary" type="button" disabled>
+          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M8 10.5v3M12 9v6M16 10.5v3" stroke-linecap="round"/></svg>
+          <span id="startBtnText">本地模型加载中…</span>
+        </button>
+        <button id="retryModelBtn" class="btn btn-quiet" type="button" hidden>重新加载模型</button>
+      </div>
+      <div class="inline-error" id="setupError" role="alert" hidden></div>
+
+      <div class="privacy-row">
+        <span class="shield" aria-hidden="true"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l7 3v5c0 4.5-2.8 8.2-7 10-4.2-1.8-7-5.5-7-10V6l7-3z"/><path d="M9 12l2 2 4-4" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+        <span>仅采集所选标签页，别的标签页和系统通知声音不会混进来。选择本地 Sakura 并关闭联网识曲，音频、指纹和识别文字都留在本机。</span>
+      </div>
+      <p class="mode-note">想先听听效果？<a href="/api/jp-live-translate/demo" target="_blank" rel="noopener">打开一段日语示例音频 ↗</a></p>
+    </section>
+
+    <section class="live-panel" id="livePanel" hidden>
+      <div class="live-top">
+        <div class="live-state"><span class="live-dot"></span><span id="liveText">正在聆听标签页</span></div>
+        <div class="meter" id="meter" aria-hidden="true"></div>
+      </div>
+      <div class="live-subline"><span class="chip">SenseVoice · 本地</span><span class="chip" id="liveModeChip">边听边出</span><span class="chip chip-translate" id="liveEngineChip">翻译准备中</span><span id="liveHint">请保持该标签页正在播放声音</span></div>
+
+      <article class="subtitle-card" id="subtitleView" aria-live="polite">
+        <div class="subtitle-head">
+          <span class="subtitle-kicker" id="subtitleKicker">中文译文</span>
+          <span class="subtitle-meta" id="subtitleMeta">等待第一句日语</span>
+          <button class="pip-close" id="pipCloseBtn" type="button" aria-label="关闭置顶字幕">×</button>
+        </div>
+        <div class="subtitle-main" id="latestZh">等待第一句日语…</div>
+        <div class="subtitle-ja" id="latestJa" lang="ja"></div>
+        <div class="subtitle-foot"><span class="subtitle-foot-dot"></span><span id="subtitleStatus">正在监听，识别完成后会自动出现字幕</span></div>
+      </article>
+      <div id="subtitleAnchor" hidden></div>
+
+      <div class="live-error" id="liveError" role="alert" hidden></div>
+
+      <div class="live-actions">
+        <button id="pipBtn" class="btn btn-primary btn-compact" type="button" hidden>
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="4" width="18" height="15" rx="2.5"/><rect x="12" y="11" width="6" height="5" rx="1" fill="currentColor" stroke="none"/></svg>
+          <span id="pipBtnText">置顶字幕小窗</span>
+        </button>
+        <button id="stopBtn" class="btn btn-quiet" type="button">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
+          <span>停止采集</span>
+        </button>
+      </div>
+
+      <div class="history-block" id="historyBlock">
+        <div class="history-head"><span>本次字幕</span><span class="history-count" id="historyCount">0 条</span></div>
+        <div class="history" id="history"></div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="shell-footer">
+    <span>语音识别在本机进行</span><i></i><span>Sakura 本地翻译 · DSH / Bing 仅接收识别文字</span><i></i><span>联网识曲可单独开启</span>
+  </footer>
+
+  <script src="/api/jp-live-translate/helper.js"></script>
+</body>
+</html>

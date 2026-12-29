@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Japanese Live Translate",
+    "description": "Japanese captions with Simplified Chinese translation for a selected Chrome tab. Includes live drafts, final captions, a floating window and optional timed lyrics.",
+    "detail": "Speech recognition runs locally. Choose local Sakura, the current DSH model or Bing. Local translation can switch to CPU or pause under memory pressure. Import timed LRC files or opt in to online song matching in the capture helper. Online matching sends fingerprints to Shazam and looks up titles and artists on LRCLIB. Bilingual lines use the supplied translation directly."
+  }
+}

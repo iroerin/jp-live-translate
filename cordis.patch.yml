@@ -1,0 +1,3 @@
+- insert:
+    - id: jp-live-translate
+      name: '@local/jp-live-translate'
