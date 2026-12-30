@@ -101,21 +101,21 @@
       </div>
     </section>
 
-    <section class="lyrics-bar" id="lyricsBar" aria-label="桌面悬浮歌词">
+    <section class="lyrics-bar" id="lyricsBar" aria-label="悬浮字幕">
       <div class="lyrics-head">
         <div class="lyrics-info">
           <span class="lyrics-mark" aria-hidden="true">词</span>
           <div>
-            <div class="lyrics-title">桌面悬浮歌词</div>
-            <div class="lyrics-status loading" id="lyricsStatus" role="status">正在读取悬浮歌词状态…</div>
+            <div class="lyrics-title">悬浮字幕</div>
+            <div class="lyrics-status loading" id="lyricsStatus" role="status">正在读取悬浮字幕状态…</div>
           </div>
         </div>
-        <button id="lyricsToggleBtn" class="btn btn-quiet btn-compact lyrics-toggle" type="button" disabled>开启悬浮歌词</button>
+        <button id="lyricsToggleBtn" class="btn btn-quiet btn-compact lyrics-toggle" type="button" disabled>开启悬浮字幕</button>
       </div>
       <div class="lyrics-controls">
         <label class="opacity-control" for="opacityRange">
           <span>背景不透明度</span>
-          <input id="opacityRange" type="range" min="0" max="100" step="1" value="55" aria-label="悬浮歌词背景不透明度">
+          <input id="opacityRange" type="range" min="0" max="100" step="1" value="55" aria-label="悬浮字幕背景不透明度">
           <output id="opacityValue" for="opacityRange">55%</output>
         </label>
         <select class="engine-select" id="captionRows" aria-label="悬浮译文行数">
@@ -131,12 +131,22 @@
           <span>鼠标穿透</span>
         </label>
       </div>
+      <details class="sub-style">
+        <summary>字号和颜色</summary>
+        <div class="sub-style-grid">
+          <label>译文字号 <input type="number" id="fontSize" min="16" max="52" value="28"></label>
+          <label>原文字号 <input type="number" id="sourceSize" min="12" max="36" value="17"></label>
+          <label>译文颜色 <input type="color" id="fontColor" value="#ffffff"></label>
+          <label>原文颜色 <input type="color" id="sourceColor" value="#d4e8ff"></label>
+          <label>背景颜色 <input type="color" id="backgroundColor" value="#0d1322"></label>
+        </div>
+      </details>
       <label class="through-control" id="autoOverlayRow" hidden>
         <input id="autoOverlay" type="checkbox" checked>
         <span class="through-track" aria-hidden="true"></span>
         <span>开始翻译时自动显示悬浮字幕</span>
       </label>
-      <p class="lyrics-hint" id="lyricsHint">独立的置顶字幕窗，可拖到任意位置；开启穿透后点击会落到下方窗口，可随时回到这里关闭。</p>
+      <p class="lyrics-hint" id="lyricsHint">拖动可改变位置，右键可调样式。开启鼠标穿透后，可回到这里关闭。</p>
       <div class="inline-error lyrics-error" id="lyricsError" role="alert" hidden></div>
     </section>
 

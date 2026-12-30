@@ -3,7 +3,7 @@
 class JapaneseCapture extends AudioWorkletProcessor {
   constructor() {
     super()
-    this.packet = new Int16Array(2048)
+    this.packet = new Int16Array(4096)
     this.used = 0
     this.energy = 0
     this.waiting = 0
@@ -20,12 +20,14 @@ class JapaneseCapture extends AudioWorkletProcessor {
       for (let c = 0; c < count; c++) v += channels[c][i]
       v = Math.max(-1, Math.min(1, v / count))
       this.energy += v * v
-      this.packet[this.used++] = Math.round(v * (v < 0 ? 32768 : 32767))
-      if (this.used === this.packet.length) {
+      const side=count<2 ? 0 : Math.max(-1,Math.min(1,(channels[0][i]-channels[1][i])*.5))
+      this.packet[2*this.used] = Math.round(v * (v < 0 ? 32768 : 32767))
+      this.packet[2*this.used+1] = Math.round(side * (side < 0 ? 32768 : 32767))
+      if (++this.used === 2048) {
         if (this.waiting < 6) {
           const pcm = this.packet
-          this.port.postMessage({ pcm, rms: Math.sqrt(this.energy / this.used), gap: this.gap }, [pcm.buffer])
-          this.packet = new Int16Array(2048)
+          this.port.postMessage({ pcm, midSide:true, rms: Math.sqrt(this.energy / this.used), gap: this.gap }, [pcm.buffer])
+          this.packet = new Int16Array(4096)
           this.waiting++
           this.gap = false
         } else this.gap = true

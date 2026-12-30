@@ -91,6 +91,10 @@ function status() {
     shell, base: origin, active: s.capture.active, asr: s.asr.phase, ready: asrOK, missing: needed.filter(([name])=>!offline.length || !name.startsWith('opus-ja-zh/')).length,
     installed: localInstalled || offline.includes('sakura'), compact:compactInstalled, packs:offline,
     cloudReady:cloud.enabled, apiModel:cloud.config?.model||'', assist:!!cloud.config?.songAssist, probeStatus, probeSeq,
+    captionStyle:{fontSize:s.lyrics.fontSize,sourceSize:s.lyrics.sourceSize,fontColor:s.lyrics.fontColor,
+      sourceColor:s.lyrics.sourceColor,backgroundColor:s.lyrics.backgroundColor,backgroundOpacity:s.lyrics.backgroundOpacity,
+      clickThrough:s.lyrics.clickThrough,autoOverlay},
+    searchSeconds:s.song.searchSeconds,backingAttempts:s.song.backingAttempts,backingKind:s.song.backingKind,
     lines:s.lyrics.lines, showSource:s.lyrics.showSource, stage:s.song.stage, attempts:s.song.attempts, wordAttempts:s.song.wordAttempts, canStart:s.song.canStart,
     light:s.translation.compact.phase, lastMs:s.translation.compact.lastMs,
     local: local.phase, device: local.device, installing, progress, notice,
@@ -128,6 +132,12 @@ async function post(path, data = {}) {
   const answer = await response.json()
   if (!response.ok || !answer.ok) throw Error(answer.message || answer.error || '操作失败')
 }
+async function applyCaptions(args) {
+  const {autoOverlay:auto,...style}=args.captionStyle||{}
+  await post('/lyrics/settings',{...style,lines:args.lines,showSource:args.showSource})
+  if (typeof auto==='boolean') autoOverlay=auto
+}
+
 async function sceneMode() {
   songMode=scenes.quiet?'off':liveSong
   if(scenes.quiet)queuedLyrics=null
@@ -186,10 +196,12 @@ async function command(cmd) {
       if(songModes.includes(args.song))liveSong=args.song
       await sceneMode()
       if(args.api)cloud.set(cloudSettings(args.api))
-      await post('/lyrics/settings',{lines:args.lines,showSource:args.showSource})
+      await applyCaptions(args)
       if(args.engine && (offline.includes(args.engine)||args.engine==='cloud'&&cloud.enabled&&!scenes.meeting||args.engine==='source'))
         await command('engine '+args.engine)
       else if(!compactInstalled && !localInstalled && offline.length) await command('engine '+offline[0])
+    } else if (args.action==='captions') {
+      await applyCaptions(args)
     } else if (args.action==='scenes' && receivedPreferences) {
       sceneError=false
       try{

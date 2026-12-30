@@ -30,7 +30,7 @@ public static class JpLyricsNative {
 $script:xaml = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Japanese Live Lyrics" Width="1040" MinHeight="94" SizeToContent="Height"
+        Title="Floating subtitles" Width="1040" MinHeight="94" SizeToContent="Height"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent"
         Topmost="True" ShowInTaskbar="False" ShowActivated="False"
         ResizeMode="NoResize" WindowStartupLocation="Manual"
@@ -53,7 +53,21 @@ $script:xaml = @'
             </TextBlock.Effect>
           </TextBlock>
         </StackPanel>
-        <Border x:Name="EngineBadge" HorizontalAlignment="Right" VerticalAlignment="Center"
+        <Button x:Name="QuickSettings" Foreground="#E6F5FF" Background="Transparent" BorderThickness="0"
+                Cursor="Hand" Content="&#xE713;" Width="24" Height="18" HorizontalAlignment="Right"
+                FontFamily="Segoe MDL2 Assets" FontSize="14" Focusable="False">
+          <Button.Style>
+            <Style TargetType="Button">
+              <Setter Property="Opacity" Value="0"/>
+              <Style.Triggers>
+                <DataTrigger Binding="{Binding IsMouseOver,ElementName=Backdrop}" Value="True">
+                  <Setter Property="Opacity" Value="1"/>
+                </DataTrigger>
+              </Style.Triggers>
+            </Style>
+          </Button.Style>
+        </Button>
+        <Border x:Name="EngineBadge" Margin="0,0,28,0" MaxWidth="270" HorizontalAlignment="Right" VerticalAlignment="Center"
                 CornerRadius="8" Padding="8,2" Background="#73000000" Visibility="Collapsed">
           <TextBlock x:Name="EngineText" FontSize="10.5" Foreground="#F2E8F3FF"/>
         </Border>
@@ -67,7 +81,7 @@ $script:xaml = @'
 '@
 
 $script:misses = 0
-$script:lastOpacity = -1.0
+$script:lastStyle = ''
 $script:lastTextKey = ''
 $script:clickThroughApplied = $false
 $script:pollUrl = "$Origin/api/jp-live-translate/lyrics/live"
@@ -82,7 +96,7 @@ function Initialize-CaptionRows {
 <StackPanel xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
             Margin="0,5,0,2" Visibility="Collapsed">
-  <Viewbox Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Center" Height="37">
+  <Viewbox x:Name="MainLine" Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Center" Height="37">
     <TextBlock x:Name="Zh" FontSize="28" FontWeight="SemiBold" Foreground="#FFFFFFFF" TextWrapping="NoWrap">
       <TextBlock.Effect>
         <DropShadowEffect Color="#FF000000" BlurRadius="9" ShadowDepth="1.6" Direction="270" Opacity="0.95"/>
@@ -102,19 +116,104 @@ function Initialize-CaptionRows {
   $script:captionRows = @(foreach ($i in 1..6) {
     $root = [System.Windows.Markup.XamlReader]::Parse($template)
     [void]$container.Children.Add($root)
-    [pscustomobject]@{ root=$root; zh=$root.FindName('Zh'); ja=$root.FindName('Ja'); original=$root.FindName('Original') }
+    [pscustomobject]@{ root=$root; main=$root.FindName('MainLine'); zh=$root.FindName('Zh'); ja=$root.FindName('Ja'); original=$root.FindName('Original') }
   })
 }
 
-function Set-BackgroundOpacity([double]$percent) {
-  if ($percent -lt 0) { $percent = 0 }
-  if ($percent -gt 100) { $percent = 100 }
-  if ([Math]::Abs($percent - $script:lastOpacity) -lt 0.001) { return }
-  $script:lastOpacity = $percent
-  $alpha = [int][Math]::Round($percent * 2.55)
+function Set-CaptionStyle($settings) {
+  $styleKey = "$($settings.backgroundOpacity)|$($settings.backgroundColor)|$($settings.fontSize)|$($settings.sourceSize)|$($settings.fontColor)|$($settings.sourceColor)|$($settings.lines)|$($settings.showSource)"
+  if ($styleKey -eq $script:lastStyle) { return }
+  $bg = if ($settings.backgroundColor) { $settings.backgroundColor } else { '#0D1322' }
+  $zh = if ($settings.fontColor) { $settings.fontColor } else { '#FFFFFF' }
+  $ja = if ($settings.sourceColor) { $settings.sourceColor } else { '#D4E8FF' }
+  $size = if ($settings.fontSize) { [double]$settings.fontSize } else { 28.0 }
+  $small = if ($settings.sourceSize) { [double]$settings.sourceSize } else { 17.0 }
+  $alpha = [int][Math]::Round([double]$settings.backgroundOpacity * 255.0 / 100)
   $edge = [int][Math]::Round($alpha * 0.22)
-  $script:backdrop.Background = New-Object System.Windows.Media.SolidColorBrush ([System.Windows.Media.Color]::FromArgb($alpha, 13, 19, 34))
-  $script:backdrop.BorderBrush = New-Object System.Windows.Media.SolidColorBrush ([System.Windows.Media.Color]::FromArgb($edge, 255, 255, 255))
+  $script:backdrop.Background = [System.Windows.Media.Brush]('#{0:X2}{1}' -f $alpha,$bg.Substring(1))
+  $script:backdrop.BorderBrush = New-Object System.Windows.Media.SolidColorBrush ([System.Windows.Media.Color]::FromArgb($edge,255,255,255))
+  $primary = [System.Windows.Media.Brush]$zh
+  $source = [System.Windows.Media.Brush]$ja
+  $h = $size*1.33
+  if ($settings.showSource -ne $false) { $h += $small*1.4 }
+  $available = ($script:window.MaxHeight-58)/[Math]::Max(1,[int]$settings.lines)-8
+  $factor = [Math]::Max(0.28,[Math]::Min(1.0,$available/$h))
+  foreach ($slot in $script:captionRows) {
+    $slot.zh.FontSize = $size
+    $slot.ja.FontSize = $small
+    $slot.main.Height = [Math]::Round($size*1.33*$factor)
+    $slot.original.Height = [Math]::Round($small*1.4*$factor)
+    $slot.zh.Foreground = $primary
+    $slot.ja.Foreground = $source
+  }
+  $script:idleLabel.Foreground = $primary
+  $script:idleLabel.FontSize = [Math]::Min(30.0,$size)
+  $script:lastStyle = $styleKey
+}
+
+function Send-CaptionOption($sender) {
+  $request = [System.Net.WebRequest]::Create("$Origin/api/jp-live-translate/lyrics/settings")
+  $request.Method = 'POST'
+  $request.Proxy = $null
+  $request.ContentType = 'application/json'
+  $request.Timeout = 1000
+  $request.ReadWriteTimeout = 1000
+  $bytes = [Text.Encoding]::UTF8.GetBytes(($sender.Tag | ConvertTo-Json -Compress))
+  $request.ContentLength = $bytes.Length
+  try {
+    $stream = $request.GetRequestStream()
+    try { $stream.Write($bytes,0,$bytes.Length) } finally { $stream.Dispose() }
+    $response = $request.GetResponse()
+    $response.Dispose()
+  } catch { $script:idleLabel.Text = [string]$script:captionMenu.failed }
+}
+
+function Add-CaptionChoice($parent,$title,$key,$value,$selected) {
+  $item = New-Object System.Windows.Controls.MenuItem
+  $item.Header = [string]$title
+  $item.Tag = @{$key=$value}
+  $item.IsChecked = $selected
+  $item.Add_Click({ param($sender,$ev) Send-CaptionOption $sender })
+  [void]$parent.Items.Add($item)
+}
+
+function New-CaptionMenu {
+  $m = $script:captionMenu
+  $prefs = $script:captionPrefs
+  if (!$m -or !$prefs -or $script:clickThroughApplied) { return }
+  $menu = New-Object System.Windows.Controls.ContextMenu
+  $menu.FontFamily = 'Microsoft YaHei UI'
+  $menu.FontSize = 13
+  foreach ($k in 'fontSize','sourceSize','fontColor','sourceColor','backgroundColor','backgroundOpacity','lines') {
+    $group = New-Object System.Windows.Controls.MenuItem
+    $group.Header = $m.$k
+    $choices = switch ($k) {
+      'fontSize' { 16,20,24,28,32,36,40,44,48,52 }
+      'sourceSize' { 12,14,17,20,24,28,32,36 }
+      'backgroundOpacity' { 0,15,30,45,55,70,85,100 }
+      'lines' { 1,2,3,4,5,6 }
+      default { $m.colors }
+    }
+    foreach ($option in $choices) {
+      if ($k -like '*Color') { $v=$option[0]; $text=$option[1] }
+      else { $v=$option; $text=[string]$option; if ($k -eq 'backgroundOpacity') { $text+='%' } }
+      Add-CaptionChoice $group $text $k $v ($v -eq $prefs.$k)
+    }
+    [void]$menu.Items.Add($group)
+  }
+  [void]$menu.Items.Add((New-Object System.Windows.Controls.Separator))
+  Add-CaptionChoice $menu $m.showSource 'showSource' (!$prefs.showSource) $prefs.showSource
+  Add-CaptionChoice $menu $m.clickThrough 'clickThrough' $true $false
+  return $menu
+}
+
+function Open-CaptionMenu {
+  $menu = New-CaptionMenu
+  if (!$menu) { return }
+  $menu.PlacementTarget = $script:window
+  $menu.Placement = 'MousePoint'
+  $script:quickMenu = $menu
+  $menu.IsOpen = $true
 }
 
 function Set-ClickThrough([bool]$enabled) {
@@ -137,8 +236,9 @@ function Set-ClickThrough([bool]$enabled) {
 
 function Update-LyricView($data) {
   if ($null -eq $data -or $null -eq $data.settings) { return }
-  $opacity = [double]$data.settings.backgroundOpacity
-  Set-BackgroundOpacity $opacity
+  $script:captionPrefs = $data.settings
+  $script:captionMenu = $data.menu
+  Set-CaptionStyle $data.settings
   $passThrough = [bool]$data.settings.clickThrough
   if ($script:clickThroughApplied -ne $passThrough) { Set-ClickThrough $passThrough }
 
@@ -206,6 +306,9 @@ try {
   $script:engineBadge = $script:window.FindName('EngineBadge')
   $script:engineText = $script:window.FindName('EngineText')
   Initialize-CaptionRows
+  $gear = $script:window.FindName('QuickSettings')
+  $gear.Add_Click({ Open-CaptionMenu })
+  $script:window.Add_MouseRightButtonUp({ Open-CaptionMenu })
 
   $work = [System.Windows.SystemParameters]::WorkArea
   $width = 1040
@@ -249,7 +352,7 @@ try {
     }
   }
   $script:window.Add_MouseLeftButtonDown({
-    if (-not $script:clickThroughApplied) {
+    if (-not $script:clickThroughApplied -and -not $gear.IsMouseOver) {
       try { $script:window.DragMove() } catch {}
     }
   })

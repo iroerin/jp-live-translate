@@ -25,6 +25,7 @@ internal static partial class DesktopApp {
         public Dictionary<string,ApiProfile> profiles {get;set;}
         public int lines {get;set;}
         public bool showSource {get;set;}
+        public CaptionStyle captionStyle {get;set;}
         public string song {get;set;}
         public string engine {get;set;}
         public Options(){profiles=new Dictionary<string,ApiProfile>();lines=2;showSource=true;song="local";engine="compact";}
@@ -75,7 +76,7 @@ internal static partial class DesktopApp {
         foreach (object id in (System.Collections.IEnumerable)d["packs"]) installed.Add((string)id);
         if(hasSakura) installed.Add("sakura");
         if(!light)installed.Remove("compact");
-        rows=Convert.ToInt32(d["lines"]);showOriginal=(bool)d["showSource"];
+        refreshCaptions(d);
         chosen=(string)d["translation"];systemSource=(string)d["deviceMode"]=="system";
         cloudReady=(bool)d["cloudReady"];cloudModel=(string)d["apiModel"];
         installBusy=(bool)d["installing"];
@@ -108,7 +109,7 @@ internal static partial class DesktopApp {
             options.profiles.TryGetValue(options.provider??"",out selected);
             canWrite=true;
             sendObject(new{action="preferences",lines=Math.Min(6,Math.Max(1,options.lines)),
-                 showSource=options.showSource,song=options.song,engine=options.engine,api=selected,personal=options.personal,scenes=options.scenes});
+                 showSource=options.showSource,captionStyle=options.captionStyle,song=options.song,engine=options.engine,api=selected,personal=options.personal,scenes=options.scenes});
         } catch {
             canWrite=false;
             options=new Options();
@@ -122,7 +123,7 @@ internal static partial class DesktopApp {
         }
         string temp=configFile+"."+Guid.NewGuid().ToString("N")+".tmp";
         try {
-            options.lines=rows;options.showSource=showOriginal;options.song=songOption;
+            options.lines=rows;options.showSource=showOriginal;options.captionStyle=captionStyle;options.song=songOption;
             options.engine=chosen=="bing"?"compact":chosen;
             Directory.CreateDirectory(Path.GetDirectoryName(configFile));
             File.WriteAllBytes(temp,protectSettings(options));
@@ -138,7 +139,7 @@ internal static partial class DesktopApp {
     static void packEvents(string[] args) {
         foreach(var t in tiers) {
             var pack=t;
-            var wake=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\JPTranslate015-"+pack[0]);
+            var wake=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\JPTranslate016-"+pack[0]);
             requests.Add(wake);
             ThreadPool.RegisterWaitForSingleObject(wake,(state,timedOut)=>{
                 if(!closing)window.Dispatcher.BeginInvoke(new Action(()=>requestPack(pack)));
@@ -155,18 +156,6 @@ internal static partial class DesktopApp {
           "将从 Hugging Face 和 GitHub 下载并校验所需文件。是否继续？";
         if(MessageBox.Show(window,pack[2]+"\n"+pack[3]+"\n\n"+prompt,"选择离线模型",MessageBoxButton.OKCancel,MessageBoxImage.Information)==MessageBoxResult.OK)
             send((installed.Contains(pack[0])?"engine ":"pack ")+pack[0]);
-    }
-    static void rowMenu(){
-        var menu=new ContextMenu();
-        for(int n=1;n<=6;n++) {
-            int i=n;
-            var line=new MenuItem{Header=showOriginal ? "中日对照 "+n+" 组" : "译文最多 "+n+" 行",IsChecked=rows==n,Padding=new Thickness(10,5,12,5)};
-            line.Click+=(s,e)=>send("lines "+i);menu.Items.Add(line);
-        }
-        menu.Items.Add(new Separator());
-        var sub=new MenuItem{Header="每行译文下方显示日文原文",IsChecked=showOriginal,Padding=new Thickness(10,6,12,6)};
-        sub.Click+=(s,e)=>send("sourceLine");menu.Items.Add(sub);
-        menu.PlacementTarget=button("Rows");menu.IsOpen=true;
     }
     static void modelMenu(){
         var menu=new ContextMenu();

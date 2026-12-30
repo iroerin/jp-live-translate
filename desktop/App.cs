@@ -16,7 +16,7 @@ using System.Runtime.InteropServices;
 
 [assembly:System.Reflection.AssemblyTitle("日语同传")]
 [assembly:System.Reflection.AssemblyProduct("JP Live Translate")]
-[assembly:System.Reflection.AssemblyVersion("0.15.0.0")]
+[assembly:System.Reflection.AssemblyVersion("0.16.0.0")]
 
 internal static partial class DesktopApp {
     static readonly string root = AppDomain.CurrentDomain.BaseDirectory;
@@ -26,7 +26,6 @@ internal static partial class DesktopApp {
     static Process service;
     static bool closing, rendering, hasSakura, light, active, online;
     static string lastResults = "";
-    static readonly System.Windows.Threading.DispatcherTimer opacityTimer = new System.Windows.Threading.DispatcherTimer { Interval=TimeSpan.FromMilliseconds(260) };
     static Application app;
     static string lastError = "";
     static string file(string path) { return Path.Combine(root, path); }
@@ -65,30 +64,31 @@ internal static partial class DesktopApp {
           (native ? (yes("inputReady") ? "正在听系统播放声" : "正在连接音频设备") : "正在听标签页") : "待机");
         field<System.Windows.Shapes.Ellipse>("Dot").Fill = paint(!ready ? "#F7C67C" : active ? "#56EBC5" : "#95B5FF");
         label("Headline", text("title").Length > 0 ? (yes("tentative") ? "候选   " : "♫   ") + text("title") + (text("artist").Length > 0 ? "  ·  " + text("artist") : "") : yes("singing") ? "♫   歌声转写" : yes("draft") ? "实时草稿" : hasText && !active ? "上次字幕" : "实时字幕");
-        string main = hasText ? text("text") : !ready ? "先下载识别和翻译模型" : active ? "正在聆听，等待第一句日语…" : system ? "播放日语直播，点一下开始翻译" : "只听一个 Chrome 标签页";
+        string main = hasText ? text("text") : !ready ? "先下载识别和翻译模型" : active ? "正在聆听，等待第一句日语…" : system ? "准备好听日语了" : "只听一个 Chrome 标签页";
+        bool wave=!hasText && !active && ready;
+        field<Viewbox>("IdleWave").Visibility=wave?Visibility.Visible:Visibility.Collapsed;
+        field<ScrollViewer>("Scroll").Margin=new Thickness(0,6,wave?160:0,8);
         if (field<TextBlock>("Translation").Text != main) {
             label("Translation", main);
             field<ScrollViewer>("Scroll").ScrollToTop();
         }
         label("Source", hasText ? text("sub") : !ready ? "下载到当前目录，已有的文件会保留。" : active ?
               "可将主窗口最小化，字幕会在语音停顿后出现。" : system ?
-              "直接采集默认播放设备，不使用麦克风。其他正在播放的应用声音也会混入。" : "需要 Chrome 确认分享，适合同一时间播放多个直播。");
+              "播放直播后点「开始翻译」。系统声音会混入其他应用的音频。" : "需要 Chrome 确认分享，适合同一时间播放多个直播。");
         field<Border>("Level").Width = Math.Min(92, Convert.ToDouble(d["level"]) * .92);
         button("Mode").Content = stable ? "稳定字幕 · 只出定稿" : "实时草稿 · 会修订";
         button("Input").Content = system ? "音源 · 系统播放声" : "音源 · Chrome 标签页";
         button("Translate").Content = modelLabel(text("translation")) + "  ▾";
         button("Translate").IsEnabled = button("Models").IsEnabled = !downloading;
-        button("Rows").Content = (showOriginal ? "中日对照 · " + rows + " 组" : "译文 " + rows + " 行") + "  ▾";
-        button("Rows").IsEnabled = !downloading;
-        button("Auto").Content = "自动悬浮 · " + (yes("autoOverlay") ? "开" : "关");
-        button("Through").Content = "鼠标穿透 · " + (yes("through") ? "开" : "关");
-        button("Overlay").Content = yes("overlay") ? "收起悬浮字幕" : "显示悬浮字幕";
+        button("CaptionPanel").IsEnabled=!downloading;
+        button("Overlay").Content=yes("overlay")?"收起字幕":"显示字幕";
         button("Clear").IsEnabled = hasText && !downloading;
         button("Input").IsEnabled = !active && !downloading && !yes("tabWindow");
         button("Capture").IsEnabled = ready && !downloading && (native || !active && !yes("tabWindow")) && text("shell") != "opening";
         button("Capture").Content = native ? "停止翻译" : active || yes("tabWindow") ? "请在标签页操作" :
           text("shell") == "opening" ? "正在打开…" : !system ? "选择标签页" : text("translation") == "source" ? "开始日文识别" : "开始翻译";
-        button("Capture").Background = paint(native ? "#A4465D" : "#516EE9");
+        button("Capture").Background = paint(native ? "#B54C67" : "#69E3C7");
+        button("Capture").Foreground = paint(native ? "#FFFFFF" : "#082D2A");
         button("Mode").IsEnabled = button("Overlay").IsEnabled = !downloading && ready;
         button("SongMode").Content = (covers ? "网易云 · 翻唱" : text("song") == "netease" ? "网易云 · 指纹" : online ? "Shazam 识曲" : text("song") == "off" ? "歌回关闭" : "仅本机 · 不识曲") + "  ▾";
         button("Identify").IsEnabled = button("Find").IsEnabled = online && native && !yes("songBusy");
@@ -100,9 +100,6 @@ internal static partial class DesktopApp {
         label("Offset", "校时  " + (Convert.ToInt32(d["adjustment"])/1000).ToString("+0;-0;0") + " 秒");
         rendering = true;
         try {
-            var slider = field<Slider>("Opacity");
-            if (!slider.IsMouseCaptureWithin && !opacityTimer.IsEnabled) slider.Value = Convert.ToDouble(d["opacity"]);
-            label("OpacityText", slider.Value.ToString("0")+"%");
             var results=field<ComboBox>("Results");
             string signature=text("synced")+"|"+text("currentIndex")+"|"+json.Serialize(d["results"]);
             if (signature!=lastResults) {
@@ -127,18 +124,20 @@ internal static partial class DesktopApp {
             yes("singing") ? "♫  检测到歌声" : "歌回辅助";
         if (!yes("synced") && text("title").Length > 0) detail = "♫  " + text("title");
         if (online && active && text("stage").Length>0 && !yes("synced")) detail = text("stage") + (Convert.ToInt32(d["attempts"])>0 ? "   ·   第 " + d["attempts"] + " 次" : "");
-        if (covers && active && yes("singing") && !yes("synced") && Convert.ToInt32(d["attempts"])>0)
-            detail = text("stage")+"   ·   指纹 "+d["attempts"]+" / 唱词 "+d["wordAttempts"];
+        if (online && active && yes("singing") && !yes("synced")) {
+            int sec=Convert.ToInt32(d["searchSeconds"]);
+            detail=(sec<30 ? "识曲中  "+sec+" 秒" : "继续查找")+"   ·   混音 "+d["attempts"]+"   伴奏 "+d["backingAttempts"]+(covers?"   唱词 "+d["wordAttempts"]:"");
+        }
         if (active && yes("synced")) {
             int seconds=Convert.ToInt32(d["elapsed"]);
             detail=(yes("soft") ? "轻声跟随" : "已锁定")+"  "+trackTime(seconds)+" / "+trackTime(Convert.ToInt32(d["duration"]))+
                 "   ·   "+text("lineNumber")+" / "+text("lineCount")+" 句";
-        } else if (active && yes("soft")) detail="轻声或间奏 · 保持歌回";
-        else if (active && yes("locating")) detail="正在定位唱到哪一句";
+        } else if (active && yes("locating") && !yes("tentative")) detail="正在确认起点";
+        else if (!online && active && yes("soft")) detail="轻声或间奏 · 保持歌回";
         field<TextBlock>("Headline").ToolTip = text("title");
         string help = !ready ? "下载语音和本地翻译模型后即可使用，已有文件会保留。" :
             !system ? "标签页模式请在 Chrome 分享页面调整歌回与字幕设置。" :
-            covers ? "指纹未命中时用最多两句日文向网易云找歌。匹配后自动锁定，只在开头定位一次。" :
+            covers ? "开唱后同时核对混音和伴奏。指纹未命中时，最多用两句日文向网易云找歌。" :
             online ? "开唱后自动匹配音频指纹。直播翻唱可切换「网易云 · 翻唱」，也可以按歌名查词。" :
             text("song")=="off" ? "已关闭歌声检测。可以切回本机检测，或开启联网识曲。" :
             "当前只检测歌声和翻译唱词。点「仅本机 · 不识曲」可选网易云翻唱识别。";
@@ -194,14 +193,13 @@ internal static partial class DesktopApp {
         button("Scenes").Click+=(s,e)=>showScenes();
         button("Personal").Click += (s,e)=>showPersonal();
         button("Models").Click += (s,e)=> showModels(false);
-        button("Rows").Click += (s,e)=> rowMenu();
+        button("CaptionPanel").Click += (s,e)=>showStudio(true,false);
         button("StartSong").Click += (s,e)=>send("startSelected");
         button("RestartSong").Click += (s,e)=>send("startSelected");
         button("FinishSong").Click += (s,e)=>send("finish");
         button("Capture").Click += (s,e) => { button("Capture").IsEnabled=false; send("capture"); };
         button("Input").Click += (s,e) => send("input");
-        button("Auto").Click += (s,e) => send("autoOverlay");
-        button("Through").Click += (s,e) => send("through");
+        button("CheckUpdate").Click += (s,e)=>showStudio(false,true);
         button("Identify").Click += (s,e) => send("identify");
         button("Advance").Click += (s,e) => send("adjust 2000");
         button("Delay").Click += (s,e) => send("adjust -2000");
@@ -210,11 +208,11 @@ internal static partial class DesktopApp {
             var m = new ContextMenu();
             choice(m,"本机检测歌声并翻译唱词", "song local",true);
             onlineChoice(m,"网易云 · 翻唱   ·   指纹未命中时按唱词找歌","netease-cover",
-                "先向网易云音乐发送声音指纹。未命中时，每次最多发送两条本机识别的日文短句，每条最多 18 个字。查词使用歌曲编号、歌名、歌手或报出的曲名。此模式不调用 AI 猜歌，识曲仅使用网易云。非官方接入。");
+                "开唱后向网易云音乐发送混音和伴奏指纹。未命中时，每次最多发送两条本机识别的日文短句，每条最多 18 个字。查词使用歌曲编号、歌名、歌手或报出的曲名。此模式不调用 AI 猜歌，识曲仅使用网易云。非官方接入。");
             onlineChoice(m,"网易云 · 指纹   ·   不按唱词搜索","netease",
-                "检测到歌声或手动识曲时，将本机生成的声音指纹发送到网易云音乐。查词会使用歌曲编号、歌名、歌手或主播报出的曲名。此为非官方接入。");
+                "检测到歌声或手动识曲时，将本机生成的混音和伴奏指纹发送到网易云音乐。查词会使用歌曲编号、歌名、歌手或主播报出的曲名。此为非官方接入。");
             onlineChoice(m,"Shazam   ·   LRCLIB 查词","auto",
-                "检测到歌声或手动识曲时，向 Shazam 发送声音指纹。用识别出的歌名、歌手或主播明确报出的曲名向 LRCLIB 查词。");
+                "检测到歌声或手动识曲时，向 Shazam 发送混音和伴奏指纹。用识别出的歌名、歌手或主播明确报出的曲名向 LRCLIB 查词。");
             choice(m,"关闭歌回辅助", "song off",true);
             m.PlacementTarget=button("SongMode");m.IsOpen=true;
         };
@@ -241,17 +239,11 @@ internal static partial class DesktopApp {
                 sendData(new {action="import",files=files});
             } catch(Exception ex){MessageBox.Show(window,ex.Message,"歌词导入");}
         };
-        field<Slider>("Opacity").ValueChanged += (s,e) => {
-            if (rendering) return;
-            label("OpacityText",e.NewValue.ToString("0")+"%");
-            opacityTimer.Stop();opacityTimer.Start();
-        };
-        opacityTimer.Tick += (s,e)=>{opacityTimer.Stop();send("opacity "+(int)field<Slider>("Opacity").Value);};
         button("Mode").Click += (s,e) => send("mode");
         button("Clear").Click += (s,e) => send("clear");
         button("Overlay").Click += (s,e) => send("overlay");
         button("Folder").Click += (s,e) => { Directory.CreateDirectory(file("models")); open(file("models")); };
-        button("Guide").Click += (s,e) => open(file("desktop\\使用说明.txt"));
+        button("Guide").Click += (s,e) => showStudio(false,false);
         button("Install").Click += (s,e) => {
             if (installBusy) { send("cancelInstall");return; }
             if (MessageBox.Show(window, "从 Hugging Face 和 GitHub 下载缺少的识别、翻译和歌声检测模型，完整下载约 490 MB。文件将保存在应用旁的 models 文件夹，已有文件不会被替换。\n\n继续下载吗？",
@@ -304,6 +296,7 @@ internal static partial class DesktopApp {
         var songPng=new PngBitmapEncoder(); songPng.Frames.Add(BitmapFrame.Create(songPreview));
         using (var stream=File.Create(output+".song.png")) songPng.Save(stream);
         render(domestic.Result);
+        checkStudio(output);
         checkSettings(output);
         checkPersonal(output);
         send("mode");
@@ -345,8 +338,8 @@ internal static partial class DesktopApp {
             launch();
             if (testing) { check(args[1]); return 0; }
             app = new Application { ShutdownMode=ShutdownMode.OnMainWindowClose };
-            window = new Window { Title="日语同传", Content=view, Width=720, Height=722, MinHeight=630,
-                MinWidth=665, WindowStartupLocation=WindowStartupLocation.CenterScreen, Background=paint("#0C1120") };
+            window = new Window { Title="日语同传", Content=view, Width=742, Height=724, MinHeight=655,
+                MinWidth=665, WindowStartupLocation=WindowStartupLocation.CenterScreen, Background=paint("#0B111B") };
             app.MainWindow = window;
             bool announced=false;
             window.ContentRendered+=(s,e)=>{if(!announced){announced=true;packEvents(args);}};

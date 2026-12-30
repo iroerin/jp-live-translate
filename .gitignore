@@ -21,6 +21,7 @@
 !/recognition.js
 !/translator.js
 !/song-worker.js
+!/song-backing.js
 !/song-catalog.js
 !/song-lines.js
 !/song-session.js
@@ -34,6 +35,8 @@
 !/desktop/
 /desktop/*
 !/desktop/App.cs
+!/desktop/Studio.cs
+!/desktop/studio.xaml
 !/desktop/build.ps1
 !/desktop/host.js
 !/desktop/models.js
@@ -78,6 +81,8 @@
 !/tests/cover-search.mjs
 !/tests/song-position.mjs
 !/tests/song-lock.mjs
+!/tests/song-speed.mjs
+!/tests/playback-layout.ps1
 !/sound-events.js
 !/personal.js
 !/tests/sound-filter.mjs

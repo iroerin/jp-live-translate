@@ -98,13 +98,14 @@ export async function findNetEaseLyrics(title, artist, signal, hit) {
 
 // NetEase lyric index (type 1006) searches inside timed text, not titles.
 // Only retain identifiers and metadata. Never use an arbitrary result URL.
-export async function findByPhrases(phrases, signal) {
+export async function findByPhrases(phrases, signal, onFirstPage) {
   if (!Array.isArray(phrases) || !phrases.length || phrases.length>2 ||
       phrases.some(p=>typeof p!=='string' || !/^[ぁ-んァ-ヶー一-龯々]{7,18}$/u.test(p) || !/[ぁ-んァ-ヶ]/u.test(p)))
     throw Error('Invalid lyric search')
+  const searchSignal=AbortSignal.any([signal,AbortSignal.timeout(3500)])
   const lookups=await Promise.allSettled([...new Set(phrases)].map(s=>netease('search/get/web', {
     s, type:'1006', limit:'5', offset:'0', total:'true',
-  },signal)))
+  },searchSignal)))
   signal.throwIfAborted()
   const limited=lookups.find(r=>r.reason?.message==='HTTP 429')
   if (limited) throw limited.reason
@@ -137,11 +138,13 @@ export async function findByPhrases(phrases, signal) {
   // Limit simultaneous lookups and give up promptly on cancellation/limits.
   for (let i=0;i<chosen.length;i+=2) {
     signal.throwIfAborted()
-    const page=await Promise.allSettled(chosen.slice(i,i+2).map(s=>neteaseLines(s,signal)))
+    const pageSignal=AbortSignal.any([signal,AbortSignal.timeout(3000)])
+    const page=await Promise.allSettled(chosen.slice(i,i+2).map(s=>neteaseLines(s,pageSignal)))
     signal.throwIfAborted()
     const blocked=page.find(r=>r.reason?.message==='HTTP 429')
     if (blocked) throw blocked.reason
     results.push(...page)
+    if (!i && chosen.length>2) onFirstPage?.(results.map(r=>r.value).filter(Boolean))
   }
   if (results.length && results.every(r=>r.status==='rejected')) throw results[0].reason
   return results.map(r=>r.value).filter(Boolean)

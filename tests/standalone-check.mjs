@@ -78,6 +78,16 @@ try {
   if (process.env.JP_TEST_PREVIEW) {
     await page.screenshot({path:process.env.JP_TEST_PREVIEW,fullPage:true})
   }
+  assert.equal(await page.textContent('#lyricsBar .lyrics-title'),'悬浮字幕')
+  await page.click('#lyricsBar summary')
+  await page.fill('#fontSize','34')
+  await page.locator('#fontSize').press('Tab')
+  await waitFor(()=>last.captionStyle?.fontSize===34,4000)
+  await page.locator('#backgroundColor').evaluate(el=>{
+    el.value='#142536';el.dispatchEvent(new Event('change',{bubbles:true}))
+  })
+  await waitFor(()=>last.captionStyle?.backgroundColor==='#142536',4000)
+  await page.click('#lyricsBar summary')
   await page.selectOption('#songMode','netease')
   assert.match(await page.textContent('#songPrivacy'),/网易云/)
   assert.equal(await page.isVisible('#songIdentify'),true)

@@ -135,7 +135,8 @@ export function mount(ctx, desktop = false) {
     captionMode: CAPTION_MODES.includes(requestedCaptionMode) ? requestedCaptionMode : 'final',
   }
   let managedOverlay = false
-  const lyricsSettings = { backgroundOpacity: 55, clickThrough: false, lines:2, showSource:true }
+  const lyricsSettings = { backgroundOpacity:55, backgroundColor:'#0D1322', fontSize:28, sourceSize:17,
+    fontColor:'#FFFFFF', sourceColor:'#D4E8FF', clickThrough:false, lines:2, showSource:true }
   const cloud=desktop ? ctx.cloud : null
   const personal=desktop ? ctx.personal : null
   const scenes=desktop ? ctx.scenes : null
@@ -191,7 +192,7 @@ export function mount(ctx, desktop = false) {
   // translation conditions; this window itself makes no network requests.
   const lyrics = {
     phase: LYRICS_SUPPORTED ? 'stopped' : 'unavailable',
-    message: LYRICS_SUPPORTED ? '' : '桌面歌词需要 Windows 桌面环境。',
+    message: LYRICS_SUPPORTED ? '' : '悬浮字幕需要 Windows 桌面环境。',
     lastError: '', child: null, pid: 0, hwnd: '', stderr: '', stdoutBuffer: '', readyTimer: null,
     info() {
       return {
@@ -213,7 +214,7 @@ export function mount(ctx, desktop = false) {
         ], { env: { ...process.env }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
       } catch (error) {
         this.phase = 'error'; this.lastError = cleanText(error.message || String(error), 400)
-        this.message = '无法启动桌面歌词窗口。'; bump(); return false
+        this.message = '无法启动悬浮字幕窗口。'; bump(); return false
       }
       child.intentionalStop = false
       this.child = child; this.pid = child.pid || 0
@@ -244,7 +245,7 @@ export function mount(ctx, desktop = false) {
         this.phase = 'error'; this.pid = 0; this.hwnd = ''
         this.lastError = detail || `进程${signal ? `被信号 ${signal} 终止` : `退出（代码 ${code}）`}`
         this.message = this.lastError && this.lastError !== ''
-          ? `桌面歌词窗口已关闭。${detail ? `（${detail}）` : ''}` : '桌面歌词窗口已关闭。'
+          ? `悬浮字幕窗口已关闭。${detail ? `（${detail}）` : ''}` : '悬浮字幕窗口已关闭。'
         bump()
       })
       this.readyTimer = setTimeout(() => {
@@ -253,7 +254,7 @@ export function mount(ctx, desktop = false) {
         child.intentionalStop = true; this.child = null
         try { child.kill() } catch {}
         this.phase = 'error'; this.pid = 0; this.hwnd = ''
-        this.lastError = 'startup_timeout'; this.message = '桌面歌词启动超时，请点击重试。'; bump()
+        this.lastError = 'startup_timeout'; this.message = '悬浮字幕启动超时，请点击重试。'; bump()
       }, 15000)
       bump(); return true
     },
@@ -267,7 +268,7 @@ export function mount(ctx, desktop = false) {
       }
       const was = this.phase
       this.phase = LYRICS_SUPPORTED ? 'stopped' : 'unavailable'
-      this.message = LYRICS_SUPPORTED ? '' : '桌面歌词需要 Windows 桌面环境。'
+      this.message = LYRICS_SUPPORTED ? '' : '悬浮字幕需要 Windows 桌面环境。'
       this.lastError = ''; this.pid = 0; this.hwnd = ''
       if (!disposed && (child || was !== this.phase)) bump()
     },
@@ -796,8 +797,19 @@ export function mount(ctx, desktop = false) {
     queueEntry(entry)
   }
 
-  function acceptPcm(id, pcm, gap = false) {
+  function acceptPcm(id, pcm, gap = false, midSide = false) {
     if (disposed || !capture.active || !id || id !== capture.sessionId) return false
+    let side=null
+    if (midSide) {
+      if (pcm.length%4) return false
+      const mix=Buffer.allocUnsafe(pcm.length/2)
+      if (song.online && !song.current) side=Buffer.allocUnsafe(mix.length)
+      for (let i=0;i<mix.length;i+=2) {
+        mix.writeInt16LE(pcm.readInt16LE(i*2),i)
+        if (side) side.writeInt16LE(pcm.readInt16LE(i*2+2),i)
+      }
+      pcm=mix
+    }
     const now = Date.now()
     capture.lastSeen = now; capture.lastAudioAt = now; capture.bytes += pcm.length; capture.chunks++
     let sum = 0
@@ -806,7 +818,7 @@ export function mount(ctx, desktop = false) {
     const rms = Math.sqrt(sum / count)
     const meter = Math.min(100, Math.round(rms * 520))
     capture.level = Math.round(capture.level * 0.55 + meter * 0.45)
-    song.feed(pcm, gap)
+    song.feed(pcm, gap, side)
     if (gap || !useContext()) conversation.reset()
     else if (conversation.pending?.ask) {
       const reply=conversation.audio(rms,pcm.length/32)
@@ -826,7 +838,7 @@ export function mount(ctx, desktop = false) {
     const method = req.method || 'GET'
 
     if (method === 'GET' && route === '/state') { sendJson(res, 200, publicState(new URL(req.url, origin).searchParams.has('compact'))); return }
-    if (method === 'GET' && route === '/health') { sendJson(res, 200, { ok: true, version: '0.15.0', api: API, origin, asr: asr.phase, capture: capture.active, lyrics: lyrics.phase }); return }
+    if (method === 'GET' && route === '/health') { sendJson(res, 200, { ok: true, version: '0.16.0', api: API, origin, asr: asr.phase, capture: capture.active, lyrics: lyrics.phase }); return }
     if (method === 'GET' && route === '/icon.svg') { sendFile(res, join(HERE, 'icon.svg'), 'image/svg+xml'); return }
     if (method === 'GET' && route === '/helper') { sendFile(res, join(HERE, 'helper.html'), 'text/html; charset=utf-8'); return }
     if (method === 'GET' && route === '/audio-worklet.js') { sendFile(res, join(HERE, 'audio-worklet.js'), 'application/javascript; charset=utf-8'); return }
@@ -836,9 +848,14 @@ export function mount(ctx, desktop = false) {
     if (method === 'GET' && route === '/demo.wav') { sendFile(res, DEMO_WAV, 'audio/wav'); return }
     if (method === 'GET' && route === '/lyrics/live') {
       sendJson(res, 200, {
-        revision, now: Date.now(), title: '日语同传 · 桌面歌词',
+        revision, now: Date.now(), title: '悬浮字幕',
         settings: { ...lyricsSettings }, latest: latestLyric(),
-        idleText: capture.active ? '正在聆听，等待第一句字幕…' : '桌面歌词待命 · 开始采集后显示字幕',
+        menu: {fontSize:'译文字号',sourceSize:'原文字号',fontColor:'译文颜色',sourceColor:'原文颜色',
+          backgroundColor:'背景颜色',backgroundOpacity:'背景不透明度',lines:'字幕组数',showSource:'显示日文原文',
+          clickThrough:'开启鼠标穿透（在主窗口关闭）',failed:'修改失败，请在主窗口重试。',
+          colors:[['#FFFFFF','白色'],['#D4E8FF','浅蓝'],['#82F0D4','薄荷'],['#FFE89C','淡黄'],['#FFC9DA','浅粉'],
+            ['#C8BCFF','薰衣草'],['#0D1322','墨蓝'],['#000000','黑色']]},
+        idleText: capture.active ? '正在聆听，等待第一句字幕…' : '悬浮字幕待命 · 开始采集后显示字幕',
       })
       return
     }
@@ -856,6 +873,18 @@ export function mount(ctx, desktop = false) {
       if (body.clickThrough !== undefined && typeof body.clickThrough !== 'boolean') {
         sendJson(res, 400, { error: 'invalid_click_through' }); return
       }
+      for (const [key,min,max] of [['fontSize',16,52],['sourceSize',12,36]]) {
+        const size=body[key]
+        if (size!==undefined && (!Number.isInteger(size) || size<min || size>max)) {
+          sendJson(res,400,{error:'invalid_caption_size'});return
+        }
+      }
+      for (const key of ['fontColor','sourceColor','backgroundColor']) {
+        const value=body[key]
+        if (value!==undefined && (typeof value!=='string' || !/^#[0-9A-Fa-f]{6}$/.test(value))) {
+          sendJson(res,400,{error:'invalid_caption_color'});return
+        }
+      }
       let changed = false
       if (body.backgroundOpacity !== undefined && body.backgroundOpacity !== lyricsSettings.backgroundOpacity) {
         lyricsSettings.backgroundOpacity = body.backgroundOpacity; changed = true
@@ -863,7 +892,7 @@ export function mount(ctx, desktop = false) {
       if (body.clickThrough !== undefined && body.clickThrough !== lyricsSettings.clickThrough) {
         lyricsSettings.clickThrough = body.clickThrough; changed = true
       }
-      for(const key of ['lines','showSource']) {
+      for(const key of ['lines','showSource','fontSize','sourceSize','fontColor','sourceColor','backgroundColor']) {
         if(body[key]!==undefined && body[key]!==lyricsSettings[key]) {lyricsSettings[key]=body[key];changed=true}
       }
       if (changed) bump()
@@ -1047,7 +1076,11 @@ export function mount(ctx, desktop = false) {
       if (pcm.length === 0 || pcm.length % 2 !== 0) { sendJson(res, 400, { error: 'invalid_pcm' }); return }
       if (pcm.length > 128 * 1024) { sendJson(res, 413, { error: 'chunk_too_large' }); return }
       if (Number(req.headers['x-jp-sample-rate']) !== 16000) { sendJson(res, 415, { error: 'sample_rate_must_be_16000' }); return }
-      const accepted = acceptPcm(sessionId, pcm, req.headers['x-jp-gap'] === '1')
+      const layout=req.headers['x-jp-layout'] || 'mono'
+      if (!['ms16','mono'].includes(layout) || (layout==='ms16' && pcm.length%4)) {
+        sendJson(res,400,{error:'invalid_pcm_layout'}); return
+      }
+      const accepted = acceptPcm(sessionId, pcm, req.headers['x-jp-gap'] === '1',layout==='ms16')
       sendJson(res, 200, { ok: accepted, asr: asr.phase })
       return
     }

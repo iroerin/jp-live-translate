@@ -291,10 +291,13 @@
       const format=s=>Math.floor(s/60)+':'+String(s%60).padStart(2,'0')
       $('songStatus').textContent=(state.soft?'轻声跟随':'已锁定')+' · '+format(state.elapsed||0)+' / '+format(state.duration||0)+
         ' · 第 '+state.lineNumber+' / '+state.lineCount+' 句  '+(state.message||'')
+    } else if (online && state?.singing) {
+      $('songStatus').textContent=(state.searchSeconds<30?'识曲中 '+state.searchSeconds+' 秒':'继续核对')+
+        ' · 混音 '+state.attempts+' / 伴奏 '+(state.backingAttempts||0)+' / 唱词 '+state.wordAttempts+'  '+(state.message||'')
     } else if (state?.soft) $('songStatus').textContent='轻声或间奏 · 保持歌回'
     $('songStatus').className = 'lyrics-status' + (state?.synced ? ' ready' : '')
     $('songPrivacy').textContent = mode === 'netease-cover'
-      ? '先用网易云指纹识曲。未命中时仅向网易云发送最多两条本机识别的短句，每条最多 18 字。可能混入其他声音。识曲不发录音，不调用 AI 猜歌。非官方接入。'
+      ? '先核对混音和伴奏指纹。未命中时仅向网易云发送最多两条本机识别的短句，每条最多 18 字。可能混入其他声音。识曲不发录音，不调用 AI 猜歌。非官方接入。'
       : mode === 'netease'
       ? '检测到歌声或手动识曲时，向网易云音乐发送声音指纹，不上传原始音频。查词会用歌曲编号、歌名和歌手，也可能用主播报出的曲名。非官方接入。'
       : online
@@ -386,15 +389,15 @@
 
   function lyricsSummary(info) {
     if (pollFailures > 0) return { tone: 'error', text: '无法连接同传服务，等待恢复…' }
-    if (!info) return { tone: 'loading', text: '正在读取悬浮歌词状态…' }
-    if (info.supported === false || info.phase === 'unavailable') return { tone: 'error', text: '当前系统不支持桌面悬浮歌词（仅支持 Windows）' }
+    if (!info) return { tone: 'loading', text: '正在读取悬浮字幕状态…' }
+    if (info.supported === false || info.phase === 'unavailable') return { tone: 'error', text: '当前系统不支持悬浮字幕（仅支持 Windows）' }
     if (info.phase === 'running' || info.running) {
       return info.clickThrough
         ? { tone: 'ready', text: '正在显示 · 鼠标穿透已开启' }
-        : { tone: 'ready', text: '正在显示 · 可拖动歌词窗，或开启鼠标穿透' }
+        : { tone: 'ready', text: '正在显示 · 可拖动字幕窗，或开启鼠标穿透' }
     }
     if (info.phase === 'starting') return { tone: 'loading', text: '正在打开桌面悬浮窗…' }
-    if (info.phase === 'error') return { tone: 'error', text: '桌面悬浮歌词未能启动：' + (info.lastError || info.message || '未知错误') }
+    if (info.phase === 'error') return { tone: 'error', text: '悬浮字幕未能启动：' + (info.lastError || info.message || '未知错误') }
     return { tone: 'idle', text: '未开启 · 可调背景不透明度，再点开启' }
   }
 
@@ -411,7 +414,7 @@
     el.lyricsStatus.className = 'lyrics-status ' + summary.tone
     el.lyricsStatus.title = summary.text
     el.lyricsToggleBtn.disabled = !supported || offline || starting || !!lyricsBusy
-    el.lyricsToggleBtn.textContent = lyricsBusy === 'toggle' ? '正在处理…' : starting ? '正在打开…' : running ? '关闭悬浮歌词' : info && info.phase === 'error' ? '重试悬浮歌词' : '开启悬浮歌词'
+    el.lyricsToggleBtn.textContent = lyricsBusy === 'toggle' ? '正在处理…' : starting ? '正在打开…' : running ? '关闭悬浮字幕' : info && info.phase === 'error' ? '重试悬浮字幕' : '开启悬浮字幕'
     if (appState?.desktop) el.lyricsToggleBtn.textContent = running ? '关闭字幕' : starting ? '正在开启…' : '显示字幕'
     const opacity = lyricsDraftOpacity !== null ? lyricsDraftOpacity : (info && typeof info.backgroundOpacity === 'number' ? info.backgroundOpacity : 55)
     el.opacityRange.value = String(opacity)
@@ -420,13 +423,18 @@
     const through = lyricsDraftThrough !== null ? lyricsDraftThrough : !!(info && info.clickThrough)
     $('captionRows').value=String(info?.lines || 2)
     $('extraSource').checked=info?.showSource!==false
+    for (const key of ['fontSize','sourceSize','fontColor','sourceColor','backgroundColor']) {
+      const field=$(key)
+      if (info?.[key]!=null && field!==document.activeElement)field.value=String(info[key])
+      field.disabled=!supported || offline || starting
+    }
     el.clickThroughToggle.checked = through
     el.clickThroughToggle.disabled = !supported || offline || starting || !!lyricsBusy
     el.lyricsHint.textContent = !supported
-      ? '桌面悬浮歌词是独立的 Windows 置顶字幕窗。'
+      ? '悬浮字幕是独立的 Windows 置顶字幕窗。'
       : through
-        ? '已开启鼠标穿透：点击会穿过歌词窗、落到下方窗口。可随时回到这里关闭。'
-        : '独立的置顶字幕窗，可按住拖动位置；开启穿透后点击会落到下方窗口，可随时回到这里关闭。'
+        ? '已开启鼠标穿透，点击会落到下方窗口。可随时回到这里关闭。'
+        : '拖动可改变位置，右键点击字幕可调整样式。'
   }
 
   async function refreshLyricsState() {
@@ -447,7 +455,7 @@
     try {
       await postJson(running ? '/lyrics/stop' : '/lyrics/start', {})
     } catch (error) {
-      setLyricsNotice('无法' + (running ? '关闭' : '打开') + '桌面悬浮歌词，请重试。')
+      setLyricsNotice('无法' + (running ? '关闭' : '打开') + '悬浮字幕，请重试。')
     } finally {
       await refreshLyricsState()
       lyricsBusy = ''
@@ -468,7 +476,7 @@
     } catch (error) {
       if (lyricsPendingOpacity === null) {
         lyricsDraftOpacity = null
-        setLyricsNotice('保存悬浮歌词背景失败：' + (error.message || String(error)))
+        setLyricsNotice('保存悬浮字幕背景失败：' + (error.message || String(error)))
       }
     } finally {
       lyricsSaving = false
@@ -695,7 +703,7 @@
     const input = event.inputBuffer
     const length = input.length
     const channels = input.numberOfChannels
-    const pcm = new Int16Array(length)
+    const pcm = new Int16Array(length*2)
     const data = []
     for (let c = 0; c < channels; c++) data.push(input.getChannelData(c))
     let sum = 0
@@ -704,18 +712,20 @@
       for (let c = 0; c < channels; c++) v += data[c][i]
       v /= channels
       if (v > 1) v = 1; else if (v < -1) v = -1
-      pcm[i] = v < 0 ? Math.round(v * 32768) : Math.round(v * 32767)
+      const side=channels<2 ? 0 : Math.max(-1,Math.min(1,(data[0][i]-data[1][i])*.5))
+      pcm[2*i] = v < 0 ? Math.round(v * 32768) : Math.round(v * 32767)
+      pcm[2*i+1] = Math.round(side*(side<0 ? 32768 : 32767))
       sum += v * v
     }
-    enqueueAudio(pcm, Math.sqrt(sum / length), false)
+    enqueueAudio(pcm, Math.sqrt(sum / length), false, true)
   }
 
-  function enqueueAudio(pcm, rms, gap) {
+  function enqueueAudio(pcm, rms, gap, midSide=false) {
     if (!isSharing) return
     lastAudioAt = Date.now()
     level = level * 0.6 + Math.min(1, rms * 5.2) * 0.4
     if (gap) { sendQueue = []; missedAudio = true }
-    sendQueue.push(pcm)
+    sendQueue.push({pcm,midSide})
     if (sendQueue.length > 16) { sendQueue.shift(); missedAudio = true }
     void pumpQueue()
   }
@@ -728,20 +738,21 @@
         const sid = sessionId
         if (registrationLost && !(await registerAgain(sid))) break
         if (sid !== sessionId || !isSharing || !sendQueue.length) continue
-        const pcm = sendQueue.shift()
+        const packet = sendQueue.shift()
+        const {pcm,midSide}=packet
         const gap = missedAudio
         missedAudio = false
         try {
           const response = await timedFetch(API + '/audio', {
             method: 'POST', cache: 'no-store',
-            headers: { 'Content-Type': 'application/octet-stream', 'X-JP-Session': sid, 'X-JP-Sample-Rate': '16000', 'X-JP-Gap': gap ? '1' : '0' },
+            headers: { 'Content-Type': 'application/octet-stream', 'X-JP-Session': sid, 'X-JP-Sample-Rate': '16000', 'X-JP-Layout': midSide?'ms16':'mono', 'X-JP-Gap': gap ? '1' : '0' },
             body: pcm.buffer,
           })
           const result = await response.json()
           if (sid !== sessionId) continue
           if (response.status === 409) {
             registrationLost = true
-            if (sendQueue.length < 16) sendQueue.unshift(pcm)
+            if (sendQueue.length < 16) sendQueue.unshift(packet)
             else missedAudio = true
             missedAudio ||= gap
           } else if (!response.ok || !result.ok) {
@@ -893,7 +904,7 @@
         worklet.port.onmessage = ({ data }) => {
           if (processorNode !== worklet) return
           worklet.port.postMessage(1)
-          enqueueAudio(data.pcm, data.rms, data.gap)
+          enqueueAudio(data.pcm, data.rms, data.gap, data.midSide)
         }
         worklet.onprocessorerror = () => {
           if (!isSharing || processorNode !== worklet) return
@@ -938,6 +949,20 @@
   }
 
   el.startBtn.addEventListener('click', () => { void startCapture() })
+  for(const key of ['fontSize','sourceSize','fontColor','sourceColor','backgroundColor']) $(key).addEventListener('change',async()=>{
+    const control=$(key)
+    const value=control.type==='number'?Number(control.value):control.value
+    if (!control.value || !control.checkValidity()) {
+      setLyricsNotice('字号超出范围，请输入 '+control.min+' 到 '+control.max+' 之间的整数。')
+      control.value=appState.lyrics[key]
+      return
+    }
+    try{
+      const reply=await postJson('/lyrics/settings',{[key]:value})
+      if(appState)appState.lyrics=reply.lyrics
+      setLyricsNotice('')
+    }catch{setLyricsNotice('保存字幕样式失败，请重试。')}
+  })
   for (const id of ['captionRows','extraSource']) $(id).addEventListener('change',async()=>{
     try{
       const r=await postJson('/lyrics/settings',id==='captionRows'?{lines:Number($(id).value)}:{showSource:$(id).checked})

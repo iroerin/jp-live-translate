@@ -34,6 +34,28 @@ $surface.Measure([Windows.Size]::new(790,600))
 $surface.Arrange([Windows.Rect]::new(0,0,790,$surface.DesiredSize.Height))
 $surface.UpdateLayout()
 if ($surface.DesiredSize.Height -gt 500 -or $script:captionRows[-1].zh.Text -ne $fixture.latest.pairs[-1].primary){throw 'Long line lost'}
+$fixture.settings.fontSize=52
+$fixture.settings.sourceSize=36
+$fixture.settings.fontColor='#FFE89C'
+$fixture.settings.sourceColor='#82F0D4'
+$fixture.settings.backgroundColor='#182433'
+$fixture.settings.backgroundOpacity=100
+$script:window.MaxHeight=540
+$fixture.menu='{"fontSize":"Size","sourceSize":"Original","fontColor":"Main","sourceColor":"Secondary","backgroundColor":"Backdrop","backgroundOpacity":"Opacity","lines":"Rows","colors":[["#FFFFFF","White"],["#82F0D4","Mint"]],"showSource":"Show","clickThrough":"Through"}'|ConvertFrom-Json
+Update-LyricView $fixture
+$slot=$script:captionRows[0]
+if($slot.zh.FontSize -ne 52 -or $slot.ja.FontSize -ne 36 -or $slot.zh.Foreground.ToString() -ne '#FFFFE89C' -or $slot.ja.Foreground.ToString() -ne '#FF82F0D4'){throw 'Size or colour not applied'}
+if ($script:backdrop.Background.ToString() -ne '#FF182433'){throw 'Invalid background'}
+$surface.Measure([Windows.Size]::new(760,540))
+$surface.Arrange([Windows.Rect]::new(0,0,760,$surface.DesiredSize.Height))
+$surface.UpdateLayout()
+if ($surface.DesiredSize.Height -gt 540){throw 'Six large groups overflow'}
+$menu=New-CaptionMenu
+if ($menu.Items.Count -ne 10 -or $menu.Items[2].Items[1].Tag.fontColor -ne '#82F0D4' -or $menu.Items[9].Tag.clickThrough -ne $true) {throw 'Missing quick adjustments'}
+$fixture.settings.backgroundOpacity=0
+Update-LyricView $fixture
+if ($script:backdrop.Background.Color.A -ne 0) {throw 'Transparency failed'}
+'Live font, colour, background, quick settings and six large groups PASS'
 $fixture.latest=@{primary='only source';secondary=''}
 Update-LyricView $fixture
 if ($script:captionRows[0].original.Visibility -ne 'Collapsed' -or $script:captionRows[0].zh.Text -ne 'only source'){throw 'Source duplicated'}

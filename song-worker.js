@@ -2,6 +2,7 @@
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
+import { backingClip } from './song-backing.js'
 
 const require = createRequire(import.meta.url)
 const dir = fileURLToPath(new URL('./models/song-tags/', import.meta.url))
@@ -74,7 +75,7 @@ async function neteaseFingerprint(pcm) {
   return { provider: 'netease', rawdata }
 }
 
-process.on('message', async ({ pcm, signature, force, provider, holding }) => {
+process.on('message', async ({ pcm, signature, force, provider, holding, compare, side, lead }) => {
   try {
     const tags = force ? null : classify(pcm, holding)
     let print = null, encoderFailed = false
@@ -82,7 +83,18 @@ process.on('message', async ({ pcm, signature, force, provider, holding }) => {
       try { print = provider === 'netease' ? await neteaseFingerprint(pcm) : fingerprint(pcm) }
       catch (err) { encoderFailed = !/too short/i.test(String(err)) }
     }
-    process.send({ tags, print, encoderFailed, rss: process.memoryUsage.rss() })
+    let backing=null
+    if (compare && signature && holding && !force) {
+      try {
+        const second=backingClip(pcm,side,lead)
+        if (second) {
+          const extra=provider==='netease' ? await neteaseFingerprint(second.pcm) : fingerprint(second.pcm)
+          if (extra && (extra.rawdata || extra.uri)!==(print?.rawdata || print?.uri))
+            backing={print:extra,kind:second.kind}
+        }
+      } catch {} // An optional fingerprint cannot break the primary path.
+    }
+    process.send({ tags, print, backing, encoderFailed, rss: process.memoryUsage.rss() })
   } catch {
     process.send({ failed: true })
   }

@@ -13,7 +13,7 @@ Windows x64 桌面应用与 DeepSeek Harness 插件。桌面版可以直接听�
 
 ## 桌面版场景包
 
-主窗口底部点 **场景 · 通用直播**。停止翻译后选择场景，程序自动保存选择。六个场景已随桌面版安装，也可以[单独下载全部 JSON 词表](https://github.com/iroerin/jp-live-translate/releases/download/v0.15.0/JP-Scene-Packs-v0.15.0.zip)。
+主窗口底部点 **场景 · 通用直播**。停止翻译后选择场景，程序自动保存选择。六个场景已随桌面版安装，也可以[单独下载全部 JSON 词表](https://github.com/iroerin/jp-live-translate/releases/download/v0.16.0/JP-Scene-Packs-v0.16.0.zip)。
 
 | 场景 | 用途 |
 | --- | --- |
@@ -72,16 +72,22 @@ Windows x64 桌面应用与 DeepSeek Harness 插件。桌面版可以直接听�
 
 ## 四档离线翻译与悬浮字幕
 
-先解压 [Windows x64 主程序](https://github.com/iroerin/jp-live-translate/releases/download/v0.15.0/JP-Live-Translate-v0.15.0-windows-x64.zip)。下面是四个可选下载入口，均不含权重。
+先解压 [Windows x64 主程序](https://github.com/iroerin/jp-live-translate/releases/download/v0.16.0/JP-Live-Translate-v0.16.0-windows-x64.zip)。下面是四个可选下载入口，均不含权重。
 
 | 档位 | 模型与翻译权重大小 | GitHub 下载入口 |
 | --- | --- | --- |
-| CPU 轻量 | OPUS-MT INT8，约 80 MB | [下载 OPUS](https://github.com/iroerin/jp-live-translate/releases/download/v0.15.0/JP-Model-CPU-Lite-OPUS.exe) |
-| CPU 高配 | [混元翻译 1.8B](https://huggingface.co/tencent/HY-MT1.5-1.8B-GGUF)，约 1.1 GB | [下载 HY-MT](https://github.com/iroerin/jp-live-translate/releases/download/v0.15.0/JP-Model-CPU-High-HY-MT.exe) |
-| GPU 轻量 | [Qwen3 4B Instruct](https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF)，约 2.3 GB | [下载 Qwen3](https://github.com/iroerin/jp-live-translate/releases/download/v0.15.0/JP-Model-GPU-Lite-Qwen3.exe) |
-| GPU 高配 | Sakura GalTransl 7B，约 4.3 GB | [下载 Sakura](https://github.com/iroerin/jp-live-translate/releases/download/v0.15.0/JP-Model-GPU-High-Sakura.exe) |
+| CPU 轻量 | OPUS-MT INT8，约 80 MB | [下载 OPUS](https://github.com/iroerin/jp-live-translate/releases/download/v0.16.0/JP-Model-CPU-Lite-OPUS.exe) |
+| CPU 高配 | [混元翻译 1.8B](https://huggingface.co/tencent/HY-MT1.5-1.8B-GGUF)，约 1.1 GB | [下载 HY-MT](https://github.com/iroerin/jp-live-translate/releases/download/v0.16.0/JP-Model-CPU-High-HY-MT.exe) |
+| GPU 轻量 | [Qwen3 4B Instruct](https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF)，约 2.3 GB | [下载 Qwen3](https://github.com/iroerin/jp-live-translate/releases/download/v0.16.0/JP-Model-GPU-Lite-Qwen3.exe) |
+| GPU 高配 | Sakura GalTransl 7B，约 4.3 GB | [下载 Sakura](https://github.com/iroerin/jp-live-translate/releases/download/v0.16.0/JP-Model-GPU-High-Sakura.exe) |
 
-点「中日对照 · 2 组」可选 1 到 6 组悬浮字幕。每组上方是中文译文，下方是对应的日文原文，两行一起滚动。长句单独缩放。取消「每行译文下方显示日文原文」可只看译文。稳定字幕只显示定稿，实时草稿会在句尾修订。
+点主窗口的「悬浮字幕设置」即可预览和调整样式。每组上方是译文，下方是对应的日文原文，最多显示 6 组。可分别设置两种文字的字号与颜色、背景色和不透明度，也可隐藏原文、设置自动显示或恢复默认。长句和屏幕放不下的多行会适当缩小。正常退出桌面版会保留设置。
+
+拖动悬浮窗可移动位置，右键或点齿轮可快速调整。开启鼠标穿透后，点击会落到下面的程序。要移动字幕，请在主窗口的「悬浮字幕设置」里关闭穿透。
+
+右上角「使用指南」提供快速开始、歌回识曲、场景与隐私和版本更新入口。「检查更新」会按需访问 GitHub 最新正式版，检测到新版可在浏览器下载。更新前请退出应用，解压后保留原来的 models 文件夹。
+
+稳定字幕只显示定稿，实时草稿会在句尾修订。
 
 在「模型与 API」里切换或下载离线模型。默认 CPU 轻量使用 OPUS-MT，CPU 高配使用混元翻译，GPU 轻量使用 Qwen3 4B，GPU 高配使用 Sakura 7B。GPU 模式需要 NVIDIA 显卡和支持 CUDA 12.4 的驱动。显存不足时 Qwen3 暂停，Sakura 可在已安装 CPU 推理组件时回退。打开应用不会预加载大模型。
 
@@ -97,6 +103,8 @@ GitHub 发布页也提供四个 JP-Model 开头的入口。先打开同一版本
 
 主窗口在「歌回辅助」右侧点开菜单，直播翻唱推荐选「网易云 · 翻唱」。新安装默认只在本机检测歌声。正常退出会记住选择。联网模式在检测到连续歌声后自动识曲，也可以点「识曲一次」。未命中会换一段重试，期间照常翻译。
 
+- 开唱后的前 30 秒优先识别。网易云最快在积累 6 秒有效唱段后开始核对，未命中时会换段重试。前奏清晰时可利用开唱前的音乐，立体声会尝试提取左右声道的差异，单声道会尝试保留重复出现的声音。原混音仍用于转写。伴奏命中后需结合唱词或报出的歌名确认。30 秒是目标，受曲库、网络、混音和翻唱版本影响，不能保证每次命中。证据不足时保留候选并继续同传。
+- 联网识曲仅向所选服务发送混音与伴奏的指纹，不发送录音。额外的伴奏核对最多三轮，锁定歌曲后停止。仅本机模式不联网识曲。
 - 网易云 · 翻唱先尝试指纹。未命中时，程序在本机挑选最近的日文唱词，用网易云歌词检索找歌，每次最多两条，每条不超过 18 个字，间隔至少 20 秒。没有可用分句时会复用本机语音模型补听最近 5 秒。系统混音可能夹入其他应用的声音。该模式的识曲只使用网易云，不会调用 AI 猜歌，也不上传录音。翻译服务仍由你单独选择。
 - 匹配度高时会自动选歌。证据相近的不同曲目保留为候选，期间继续同传。可以直接选中正确歌曲。程序用最近几句和本机短时缓冲确定一次起点。已确认曲目仍对不上时，会按检测到的开唱时间估算，并在界面提示。
 - 显示「已锁定」后，歌词按收到的音频时长滚动。轻唱、停顿、间奏、重复副歌和听错词都不会触发重新定位。直播变速、跳段或从中途开始听可能导致偏差，可用「提前 2 秒」「推迟 2 秒」手动调整，或点「从首句跟词」重新开始。
@@ -162,6 +170,8 @@ node tests/netease-test.mjs
 node tests/cover-search.mjs
 node tests/song-position.mjs
 node tests/song-lock.mjs
+node tests/song-speed.mjs
+powershell.exe -NoProfile -File tests/playback-layout.ps1
 node tests/api-test.mjs
 node tests/pressure-test.mjs
 .\desktop\package.ps1

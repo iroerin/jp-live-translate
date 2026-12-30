@@ -61,6 +61,12 @@ button:focus-visible, a:focus-visible { outline:2px solid var(--accent); outline
 .through-control:has(input:disabled) { cursor:not-allowed; opacity:.7; }
 .lyrics-hint { margin:8px 1px 0; color:#7f90b2; font-size:11.5px; line-height:1.6; }
 .lyrics-error { margin-top:8px; }
+.sub-style { margin:12px 0; font-size:12px; color:#c5d4ed; }
+.sub-style summary { color:#8ce2ce; cursor:pointer; }
+.sub-style-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:9px 18px; margin:12px 0; }
+.sub-style label { display:flex; align-items:center; justify-content:space-between; gap:6px; }
+.sub-style input { color:inherit; width:56px; height:28px; background:#172537; border:1px solid #354762; border-radius:7px; padding:2px 5px; }
+.sub-style input[type=color] { cursor:pointer; }
 .song-bar { margin-bottom:2px; }
 .song-track { color:var(--accent-2); margin-left:6px; overflow-wrap:anywhere; }
 .song-tools { display:flex; flex-wrap:wrap; align-items:center; gap:8px; font-size:12px; color:#b3c4e5; min-width:0; }

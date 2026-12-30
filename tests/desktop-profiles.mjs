@@ -34,8 +34,23 @@ try {
   const get=async path=>(await fetch(api+path)).text()
   const sendJson=async(path,obj)=>fetch(api+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(obj)})
   const conf={url:'http://127.0.0.1:'+mock.address().port+'/v1',model:'fixture',key}
-  data({action:'preferences',song:'netease-cover',lines:5,showSource:false,engine:'compact',api:conf})
+  const captionStyle={fontSize:38,sourceSize:20,fontColor:'#FFE89C',sourceColor:'#82F0D4',
+    backgroundColor:'#142439',backgroundOpacity:48,clickThrough:true,autoOverlay:false}
+  data({action:'preferences',song:'netease-cover',lines:5,showSource:false,engine:'compact',api:conf,captionStyle})
   await wait(s=>s.lines===5 && !s.showSource && s.song==='netease-cover' && s.cloudReady)
+  assert.deepEqual(last.captionStyle,captionStyle)
+  assert.ok(!last.autoOverlay && last.through && last.opacity===48)
+  data({action:'captions',lines:4,showSource:false,captionStyle:{...captionStyle,fontSize:50,autoOverlay:true,clickThrough:false}})
+  await wait(s=>s.captionStyle.fontSize===50 && !s.through && s.autoOverlay && s.lines===4)
+  for(const bad of [{fontSize:1},{fontSize:53},{sourceSize:37},{fontSize:17.2},{fontColor:'#ABC'},
+    {sourceColor:'red'},{backgroundColor:[]},{fontColor:'123456'}]){
+    assert.equal((await sendJson('/lyrics/settings',{...bad,backgroundOpacity:10})).status,400)
+  }
+  const styles=JSON.parse(await get('/lyrics/live'))
+  assert.equal(styles.settings.backgroundOpacity,48)
+  assert.equal(styles.settings.fontColor,captionStyle.fontColor)
+  assert.equal(styles.title,'悬浮字幕')
+  console.log('Caption preferences, style updates, validation and transparency PASS')
   assert.equal(profile.enabled,false)
   const personal=async (op,params={})=>{
     const seq=last.personalEdit

@@ -27,7 +27,7 @@ export class SystemAudio {
   }
   open(sid) {
     if (!sid || this.session !== sid) return
-    const child = this.child = spawn(tapExe,['--capture'],{
+    const child = this.child = spawn(tapExe,['--capture-ms'],{
       windowsHide:true,stdio:['pipe','pipe','pipe'],
     })
     this.ready = false
@@ -62,10 +62,10 @@ export class SystemAudio {
     child.stdout.on('data', data => {
       if (this.session !== sid || child !== this.child) return
       if (prev.length) data = Buffer.concat([prev,data])
-      prev = data.length % 2 ? data.subarray(-1) : Buffer.alloc(0)
-      data = data.subarray(0, data.length - prev.length)
-      if (!data.length) return
-      if (!this.accept(sid, data, gap)) { void this.stop(); return }
+      const whole=data.length-data.length%4
+      prev=data.subarray(whole)
+      if (!whole) return
+      if (!this.accept(sid, data.subarray(0,whole), gap, true)) { void this.stop(); return }
       gap = false
     })
   }

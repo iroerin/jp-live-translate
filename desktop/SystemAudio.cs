@@ -11,26 +11,31 @@ class SystemAudio {
     static readonly AutoResetEvent stop = new AutoResetEvent(false);
     static Stream output;
     static int rate, channels, stride, width, accumulated;
-    static bool floats;
-    static double integral;
+    static bool floats, withSide;
+    static double integral, difference;
     static readonly byte[] block = new byte[2048];
     static int length;
     static long last;
 
-    static void Mono(double sample) {
+    static void WriteSample(double integralValue) {
+        int pcm = Math.Max(-32768, Math.Min(32767,(int)Math.Round(integralValue * 32768.0 / rate)));
+        block[length++] = (byte)pcm;
+        block[length++] = (byte)(pcm >> 8);
+    }
+    static void Resample(double sample, double side) {
         // Fractional box filter for 44.1 / 48 / 96 kHz device clocks.
         int remain = 16000;
         while (remain > 0) {
             int take = Math.Min(rate - accumulated, remain);
             integral += sample * take;
+            difference += side * take;
             accumulated += take;
             remain -= take;
             if (accumulated == rate) {
-                int pcm = Math.Max(-32768, Math.Min(32767,(int)Math.Round(integral * 32768.0 / rate)));
-                integral = 0;
+                WriteSample(integral);
+                if (withSide) WriteSample(difference);
+                integral = difference = 0;
                 accumulated = 0;
-                block[length++] = (byte)pcm;
-                block[length++] = (byte)(pcm >> 8);
                 if (length == block.Length) {
                     output.Write(block, 0, length);
                     output.Flush();
@@ -46,15 +51,21 @@ class SystemAudio {
                 if(data.BytesRecorded == 0) return;
                 last = Stopwatch.GetTimestamp();
                 for (int pos=0; pos+stride<=data.BytesRecorded; pos+=stride) {
-                    double total = 0;
+                    double total=0, side=0;
                     for(int c=0; c<channels; c++) {
                         int i=pos + c*width;
-                        if (floats) total += BitConverter.ToSingle(b,i);
-                        else if (width==2) total += BitConverter.ToInt16(b,i)/32768.0;
-                        else if (width==4) total += BitConverter.ToInt32(b,i)/2147483648.0;
-                        else total += ((b[i]<<8)|(b[i+1]<<16)|(b[i+2]<<24))/2147483648.0;
+                        double value;
+                        if (floats) value=BitConverter.ToSingle(b,i);
+                        else if (width==2) value=BitConverter.ToInt16(b,i)/32768.0;
+                        else if (width==4) value=BitConverter.ToInt32(b,i)/2147483648.0;
+                        else value=((b[i]<<8)|(b[i+1]<<16)|(b[i+2]<<24))/2147483648.0;
+                        total+=value;
+                        if (c==0) side=value;
+                        if (c==1) side-=value;
                     }
-                    Mono(total/channels);
+                    // Preserve the original downmix for captions. The second
+                    // sample is the front L/R difference for song matching.
+                    Resample(total/channels,channels>1 ? side*.5 : 0);
                 }
             }
         } catch { exit=true;stop.Set(); }
@@ -65,11 +76,12 @@ class SystemAudio {
             (fmt is WaveFormatExtensible && ((WaveFormatExtensible)fmt).SubFormat.ToString().StartsWith("00000003"));
         if (rate<8000 || rate>384000 || channels<1 || stride < width*channels ||
             width<2 || width>4 || (floats && width!=4)) throw new Exception("Unsupported render format");
-        length=accumulated=0;integral=0;
+        length=accumulated=0;integral=difference=0;
     }
     static int Main(string[] args) {
         bool probe = args.Length==1 && args[0]=="--probe";
-        if (!probe && (args.Length!=1 || args[0]!="--capture")) return 2;
+        withSide=args.Length==1 && args[0]=="--capture-ms";
+        if (!probe && !withSide && (args.Length!=1 || args[0]!="--capture")) return 2;
         if (!probe) {
             output=Console.OpenStandardOutput();
             var thread=new Thread(() => {try {Console.ReadLine();} finally {exit=true;stop.Set();}});
@@ -98,7 +110,8 @@ class SystemAudio {
                     lock(block) {
                         if (Stopwatch.GetTimestamp()-last>Stopwatch.Frequency*27/100) {
                             if(length>0){output.Write(block,0,length);length=0;}
-                            output.Write(new byte[2560],0,2560);
+                            int bytes=withSide ? 5120 : 2560;
+                            output.Write(new byte[bytes],0,bytes);
                             output.Flush();
                         }
                     }
