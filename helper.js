@@ -288,9 +288,9 @@
         (imported.length ? '已选 ' + imported.length + ' 份歌词，等待匹配唱词' :
           isSharing ? (online ? '正在本机检测歌声' : '导入日文或双语 LRC 后自动匹配唱词') : '开始采集后自动启用'))
     if (state?.synced) {
-      const seconds=state.elapsed||0
-      $('songStatus').textContent=(state.soft?'轻声跟随':'同步中')+' · '+Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0')+
-        ' · 第 '+state.lineNumber+' / '+state.lineCount+' 句'
+      const format=s=>Math.floor(s/60)+':'+String(s%60).padStart(2,'0')
+      $('songStatus').textContent=(state.soft?'轻声跟随':'已锁定')+' · '+format(state.elapsed||0)+' / '+format(state.duration||0)+
+        ' · 第 '+state.lineNumber+' / '+state.lineCount+' 句  '+(state.message||'')
     } else if (state?.soft) $('songStatus').textContent='轻声或间奏 · 保持歌回'
     $('songStatus').className = 'lyrics-status' + (state?.synced ? ' ready' : '')
     $('songPrivacy').textContent = mode === 'netease-cover'
@@ -300,15 +300,16 @@
       : online
       ? '检测到歌声或点「识曲一次」后，只向 Shazam 发送音频指纹，不上传原始音频。用歌名和歌手向 LRCLIB 查词。歌词按上方引擎翻译。'
       : '按唱词在导入的歌词里匹配，不发送指纹、不联网查歌。日文歌词按上方引擎翻译。'
-    $('songIdentify').hidden = !online
+    $('songIdentify').hidden = !online || !!state?.synced
+    $('songStart').hidden = !state?.canStart && !state?.synced
     $('songIdentify').disabled = !isSharing || !!state?.busy || songBusy
     $('songLoad').disabled = songBusy
     $('songTiming').hidden = !state?.synced
     $('songOffset').textContent = state?.adjustment ? (state.adjustment > 0 ? '提前 ' : '推迟 ') + Math.abs(state.adjustment / 1000) + ' 秒' : ''
     $('songSearch').hidden = !online
     $('songFind').disabled = !isSharing || !!state?.busy || songBusy
-    const options = active && online && state?.results || []
-    const key = JSON.stringify(options)
+    const options = active && state?.results || []
+    const key = JSON.stringify([options,state?.currentIndex])
     if (lastSongs !== key) {
       lastSongs = key
       $('songResults').replaceChildren()
@@ -317,7 +318,8 @@
         const btn = document.createElement('button')
         btn.type = 'button'
         btn.className = 'btn btn-quiet btn-compact'
-        btn.textContent = [track.title, track.artist].filter(Boolean).join(' · ')
+        btn.disabled = state.currentIndex===index
+        btn.textContent = (btn.disabled ? '当前 · ' : state.synced ? '换歌 · ' : '选择 · ') + [track.title, track.artist].filter(Boolean).join(' · ')
         btn.onclick = () => songAction('select', { index })
         $('songResults').appendChild(btn)
       })
@@ -354,6 +356,8 @@
   $('songAdvance').onclick = () => songAction('adjust', { delta: 2000 })
   $('songDelay').onclick = () => songAction('adjust', { delta: -2000 })
   $('songIdentify').onclick = () => songAction('identify')
+  $('songStart').onclick = () => songAction('startSelected')
+  $('songFinish').onclick = () => songAction('finish')
   $('songSearch').onsubmit = event => {
     event.preventDefault()
     if (isSharing && !songBusy) void songAction('search', { title: $('songQuery').value.trim() })

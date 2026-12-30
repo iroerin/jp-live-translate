@@ -308,6 +308,11 @@ export function mount(ctx, desktop = false) {
     onLaugh() {
       if (sounds.process('',{event:'Laughter'}).kind==='laugh') laughOnce()
     },
+    onChat(text) {
+      if (disposed || !capture.active) return
+      lastSpeech=Date.now()
+      onFinal({id:-1,learnable:false},text)
+    },
     onUnaligned(text) {
       if (disposed || !capture.active || !text) return
       lastSpeech = Date.now()
@@ -324,8 +329,8 @@ export function mount(ctx, desktop = false) {
         if (suppress) clearDrafts()
         asr.configure()
       }
-      // A fully translated track needs only the speech timing reference.
-      const direct = !!song.current?.bilingual && !song.fallback
+      // A bilingual track needs no translation worker during playback.
+      const direct = !!song.current?.bilingual
       if (direct !== readingBilingual) {
         readingBilingual = direct
         if (direct) scheduleLocalStop()
@@ -432,6 +437,7 @@ export function mount(ctx, desktop = false) {
     const pairs = [{ id: shown.id, primary, secondary }]
     for (let i = confirmed.indexOf(shown) - 1; i >= 0 && pairs.length < lyricsSettings.lines; i--) {
       const e = confirmed[i]
+      if (e.songTitle!==shown.songTitle) break
       if (e.draft || e.status === 'translating') continue
       const done = e.status === 'done' && !!e.translation
       pairs.unshift({ id: e.id, primary: done ? e.translation : e.source, secondary: done ? e.source : '' })
@@ -820,7 +826,7 @@ export function mount(ctx, desktop = false) {
     const method = req.method || 'GET'
 
     if (method === 'GET' && route === '/state') { sendJson(res, 200, publicState(new URL(req.url, origin).searchParams.has('compact'))); return }
-    if (method === 'GET' && route === '/health') { sendJson(res, 200, { ok: true, version: '0.14.1', api: API, origin, asr: asr.phase, capture: capture.active, lyrics: lyrics.phase }); return }
+    if (method === 'GET' && route === '/health') { sendJson(res, 200, { ok: true, version: '0.15.0', api: API, origin, asr: asr.phase, capture: capture.active, lyrics: lyrics.phase }); return }
     if (method === 'GET' && route === '/icon.svg') { sendFile(res, join(HERE, 'icon.svg'), 'image/svg+xml'); return }
     if (method === 'GET' && route === '/helper') { sendFile(res, join(HERE, 'helper.html'), 'text/html; charset=utf-8'); return }
     if (method === 'GET' && route === '/audio-worklet.js') { sendFile(res, join(HERE, 'audio-worklet.js'), 'application/javascript; charset=utf-8'); return }
@@ -884,6 +890,7 @@ export function mount(ctx, desktop = false) {
           case 'import': song.load(body.files); break
           case 'identify': song.requestMatch(); break
           case 'startSelected': song.startSelected(); break
+          case 'finish': song.finish(); break
           case 'search': await song.search(cleanText(body.title, 120)); break
           case 'select':
             if (!Number.isInteger(body.index)) throw new Error('无效的歌词选择。')
@@ -945,7 +952,10 @@ export function mount(ctx, desktop = false) {
       return
     }
     if (method === 'POST' && route === '/clear') {
-      entries = []; resetTranslationFlow(); song.reset(); song.changed(); asr.reset(); bump(); sendJson(res, 200, { ok: true }); return
+      entries = []; resetTranslationFlow()
+      if (song.current) { song.history=[]; song.lastTalk=null }
+      else song.reset()
+      song.changed(); asr.reset(); bump(); sendJson(res, 200, { ok: true }); return
     }
     if (method === 'POST' && route === '/open-helper') {
       const url = `${origin}${API}/helper`

@@ -72,7 +72,7 @@ function similarity(heard, ref) {
 
 // Match the same reference in chronological order. A repetition of a short
 // phrase, or two rival titles with identical evidence, must not start playback.
-export function verifyCover(tracks, heard, now, {trusted=false, automatic=false, expected=null}={}) {
+export function verifyCover(tracks, heard, now, {trusted=false, automatic=false, expected=null, pickRepeat=false}={}) {
   const samples = heard.slice(-6)
     .filter(s => s.at<=now && now-s.at<=28000)
     .map(s => ({...s, key:soundText(s.text).slice(0,64)}))
@@ -113,7 +113,7 @@ export function verifyCover(tracks, heard, now, {trusted=false, automatic=false,
         const picked=trusted && ((common>=5 && score===1) || (common>=7 && score>=.79))
         if (!support && !strong && !clear && !picked) continue
         if (now-s.at>=14000 || now-start>track.lines.at(-1).at+7000) continue
-        const near=Number.isFinite(expected) ? Math.max(0,1-Math.abs(expected-start)/8500)*.28 : 0
+        const near=!pickRepeat && Number.isFinite(expected) ? Math.max(0,1-Math.abs(expected-start)/8500)*.28 : 0
         const rank=score+support+near-Math.min(.36,(now-s.at)/30000)+Math.min(.08,common/240)
         ranked.push({track,start,rank,at:s.at,index:i,score,corroborated:support>0})
       }
@@ -123,10 +123,16 @@ export function verifyCover(tracks, heard, now, {trusted=false, automatic=false,
   ranked.sort((a,b)=>b.rank-a.rank || b.at-a.at)
   const best=ranked[0]
   if (!best) return null
+  let chosen=best
   for (const other of ranked.slice(1)) {
     if (best.rank-other.rank>.055) break
     if (soundText(other.track.title)!==soundText(best.track.title)) return null
-    if (Math.abs(best.start-other.start)>8500 && other.at===best.at) return null
+    if (Math.abs(best.start-other.start)>8500 && other.at===best.at) {
+      if (!pickRepeat) return null
+      // A repeated passage can make the time ambiguous even with a clear
+      // title. Resolve it only within that title, never between rivals.
+      if (Number.isFinite(expected) && Math.abs(other.start-expected)<Math.abs(chosen.start-expected)) chosen=other
+    }
   }
-  return best
+  return chosen
 }

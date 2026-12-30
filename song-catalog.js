@@ -48,7 +48,8 @@ function neteaseSong(song) {
   const artist = Array.isArray(credits)
     ? short(credits.slice(0, 6).map(a => short(a?.name)).filter(Boolean).join(' / '))
     : short(song.artistName)
-  return { id, title, artist }
+  const durationMs = song.duration ?? song.dt
+  return { id, title, artist, ...(Number.isFinite(durationMs) ? { durationMs } : {}) }
 }
 
 async function identifyNetEase({ rawdata }, signal) {
@@ -76,7 +77,7 @@ async function neteaseLines(song, signal) {
 
 export async function findNetEaseLyrics(title, artist, signal, hit) {
   if (hit?.provider === 'netease' && /^[1-9]\d{0,14}$/.test(hit.id)) {
-    const direct = await neteaseLines({ id: hit.id, title: short(title), artist: short(artist) }, signal)
+    const direct = await neteaseLines({ id: hit.id, title: short(title), artist: short(artist), durationMs: hit.durationMs }, signal)
     return direct ? [direct] : []
   }
   const target = normalize(title)
@@ -176,6 +177,7 @@ export async function findLyrics(title, artist, signal) {
   const singer = normalize(artist)
   return data.map(item => ({
     title: short(item.trackName), artist: short(item.artistName),
+    durationMs: Number.isFinite(item.duration) ? item.duration * 1000 : undefined,
     lrc: typeof item.syncedLyrics === 'string' ? item.syncedLyrics.slice(0, 64000) : '',
   })).filter(item => item.title && item.lrc && (!singer || (normalize(item.title) === target &&
     normalize(item.artist) === singer)))

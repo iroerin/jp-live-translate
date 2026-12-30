@@ -80,7 +80,7 @@ try{
   assert.deepEqual(words,[q2,q1])
   assert.deepEqual(requests,['/api/music/audio/match','/api/search/get/web','/api/search/get/web','/api/song/lyric','/api/song/lyric'])
   assert.equal(ai,0)
-  s.updateTags(chat);s.updateTags(chat)
+  for (let i=0;i<4;i++){ s.clock+=2000;s.updateTags(chat) }
   assert.ok(!s.info().synced && !s.singing)
   s.setMode('off')
   await assert.rejects(findByPhrases([q1,q2,q3],signal))
@@ -111,7 +111,7 @@ try{
   assert.deepEqual(sigs,[['netease',false]])
   assert.ok(stream.info().synced)
   tags=chat
-  for(let i=0;i<6;i++)stream.feed(second)
+  for(let i=0;i<8;i++)stream.feed(second)
   assert.ok(!stream.info().synced && !stream.singing)
   stream.setMode('off')
   const unique=setup()

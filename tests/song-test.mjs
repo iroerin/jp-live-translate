@@ -47,8 +47,10 @@ session.feed(Buffer.alloc(3 * 32000))
 session.adjust(2000)
 session.feed(Buffer.alloc(2 * 32000))
 assert.deepEqual(displayed, [0, 4000, 8000])
+const beforeGap=session.position
 session.feed(Buffer.alloc(3200), true)
-assert.equal(session.info().synced, false)
+assert.equal(session.info().synced, true)
+assert.equal(session.position,beforeGap+100)
 assert.equal(session.info().count, 1)
 assert.equal(session.used,3200)
 assert.equal(session.ring?.length,12*32000)
@@ -66,8 +68,10 @@ assert.equal(session.info().synced, true)
 assert.equal(session.position, 2000)
 session.clock += 7000
 session.tick()
-session.updateTags(speech)
-session.updateTags(speech)
+for (let i=0;i<4;i++) {
+  session.clock+=2000
+  session.updateTags(speech)
+}
 assert.equal(session.singing, false)
 assert.equal(session.info().synced, false)
 assert.equal(session.transcript('いらっしゃいませ', 2), false)
@@ -77,6 +81,9 @@ session.select(0)
 assert.equal(session.info().results.length, 0)
 assert.equal(session.transcript('準備ができました', 1), true)
 session.transcript('こんばんは！', 1)
+assert.equal(session.transcript('今日は何をしますか', 2), true)
+assert.ok(session.current)
+session.finish()
 assert.equal(session.transcript('今日は何をしますか', 2), false)
 session.setMode('off')
 
@@ -114,12 +121,14 @@ try {
     }
     assert.equal(new URL(url).hostname, 'lrclib.net')
     return Response.json([{ trackName: 'other', artistName: 'other', syncedLyrics: file.lrc },
-      { trackName: track.title, artistName: track.artist, syncedLyrics: file.lrc }])
+      { trackName: track.title, artistName: track.artist, syncedLyrics: file.lrc, duration: 23.5 }])
   }
   const signal = new AbortController().signal
   assert.equal(await identify({ uri: 'data:audio/wav;base64,AA', samplems: 10 }, signal), null)
   assert.equal((await identify(print, signal)).position, 12140)
-  assert.equal((await findLyrics(track.title, track.artist, signal)).length, 1)
+  const rows=await findLyrics(track.title, track.artist, signal)
+  assert.equal(rows.length, 1)
+  assert.equal(parseLrc(rows[0]).durationMs,23500)
   assert.equal(sent, 2)
 } finally { globalThis.fetch = original }
 console.log('Lyrics parsing, timing, chat recovery, request cancellation and lookup routing PASS')
@@ -160,6 +169,22 @@ try {
   assert.equal(requests, 1)
   assert.ok(worker.info().synced)
   console.log('Real speech detection, limited buffer and fingerprint worker with mock hit PASS')
+  // Losing only the classifier must leave the timeline intact. Restart it
+  // on the next samples and verify that real speech can end the lock.
+  worker.load([{title:'駅の案内',lrc:'[00:00]切符を確認します\n[01:30]本日のご案内は以上です'}])
+  worker.select(0)
+  const base=worker.start
+  worker.child.kill()
+  await waitFor(()=>worker.child===null)
+  assert.ok(worker.info().synced && worker.start===base)
+  const audio=Buffer.concat(Array(Math.ceil(24*32000/pcm.length)).fill(pcm))
+  for(let i=0;i<24 && worker.current;i++){
+    worker.feed(audio.subarray(i*32000,(i+1)*32000))
+    await waitFor(()=>!worker.working)
+  }
+  assert.ok(worker.child && !worker.current && !worker.singing && worker.clock-base<90000)
+  assert.equal(requests,1)
+  console.log('Classifier restart, preserved timing and real speech return to conversation PASS')
 } finally { worker.setMode('off') }
 assert.equal(worker.child, null)
 assert.ok(!worker.ring)

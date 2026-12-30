@@ -46,7 +46,7 @@
         </Border>
         <StackPanel Margin="13,0,0,0" VerticalAlignment="Center">
           <TextBlock Text="日语同传" FontSize="20" FontWeight="DemiBold"/>
-          <TextBlock Text="JP LIVE TRANSLATE    /    0.14.1" FontFamily="Segoe UI Semibold" FontSize="10" Foreground="#879DCB" Margin="1,2,0,0"/>
+          <TextBlock Text="JP LIVE TRANSLATE    /    0.15.0" FontFamily="Segoe UI Semibold" FontSize="10" Foreground="#879DCB" Margin="1,2,0,0"/>
         </StackPanel>
       </StackPanel>
       <Border HorizontalAlignment="Right" Background="#172339" CornerRadius="15" Padding="13,7" VerticalAlignment="Center">
@@ -114,15 +114,34 @@
           </StackPanel>
           <TextBlock x:Name="Detail" VerticalAlignment="Center" FontSize="13" Foreground="#AAF0DC" FontWeight="DemiBold" Text="歌回辅助" TextTrimming="CharacterEllipsis"/>
         </DockPanel>
-        <TextBlock x:Name="Hint" FontSize="12" Foreground="#A4B4D8" Margin="0,6,0,0" LineHeight="19" TextWrapping="Wrap" MinHeight="38" MaxHeight="58"/>
-        <DockPanel x:Name="FindRow" Margin="0,6,0,0" Visibility="Collapsed">
-          <Button x:Name="Find" Content="查歌词" DockPanel.Dock="Right" Padding="12,6"/>
-          <TextBox x:Name="Query" ToolTip="输入歌名，搜索带时间轴的歌词" Background="#101B31" Foreground="#E6EEFF" CaretBrush="White" MaxLength="120" Padding="8,5" BorderBrush="#425879" Margin="0,0,8,0"/>
+        <TextBlock x:Name="Hint" FontSize="12" Foreground="#A4B4D8" Margin="0,6,0,0" LineHeight="19" TextWrapping="Wrap" MinHeight="19" MaxHeight="58"/>
+        <DockPanel>
+          <ComboBox x:Name="Results" DockPanel.Dock="Right" Visibility="Collapsed" Margin="8,6,0,0"
+                    Height="31" Width="270" Padding="8,5" ToolTip="选择后立即改用该歌曲或版本"/>
+          <DockPanel x:Name="FindRow" Margin="0,6,0,0" Visibility="Collapsed">
+            <Button x:Name="Find" Content="查歌词" DockPanel.Dock="Right" Padding="12,6"/>
+            <Grid Margin="0,0,8,0">
+              <TextBox x:Name="Query" ToolTip="输入歌名，搜索带时间轴的歌词" Background="#101B31" Foreground="#E6EEFF" CaretBrush="White" MaxLength="120" Padding="8,5" BorderBrush="#425879"/>
+              <TextBlock VerticalAlignment="Center" Foreground="#899BC4" Margin="10,0" IsHitTestVisible="False" Text="找歌或换歌，输入歌名">
+                <TextBlock.Style>
+                  <Style TargetType="TextBlock">
+                    <Setter Property="Visibility" Value="Collapsed"/>
+                    <Style.Triggers>
+                      <DataTrigger Binding="{Binding Text, ElementName=Query}" Value="">
+                        <Setter Property="Visibility" Value="Visible"/>
+                      </DataTrigger>
+                    </Style.Triggers>
+                  </Style>
+                </TextBlock.Style>
+              </TextBlock>
+            </Grid>
+          </DockPanel>
         </DockPanel>
-        <ComboBox x:Name="Results" Visibility="Collapsed" Margin="0,8,0,0" Height="30"/>
         <StackPanel Orientation="Horizontal" x:Name="Timing" Visibility="Collapsed" Margin="0,5,0,0">
           <Button x:Name="Advance" Content="提前 2 秒" Style="{StaticResource Quiet}"/>
           <Button x:Name="Delay" Content="推迟 2 秒" Style="{StaticResource Quiet}"/>
+          <Button x:Name="RestartSong" Content="从首句跟词" Style="{StaticResource Quiet}"/>
+          <Button x:Name="FinishSong" Content="回到杂谈" Style="{StaticResource Quiet}" Foreground="#80E4CF" ToolTip="结束当前歌曲，保留歌声检测"/>
           <TextBlock x:Name="Offset" Foreground="#A5BBE6" VerticalAlignment="Center" Margin="8,0,0,0"/>
         </StackPanel>
       </StackPanel>

@@ -13,8 +13,8 @@ export function singingTag({ singing, music, speech }) {
 }
 
 export class SongSession {
-  constructor({ changed, display, recognize = identify, lookup, readSong, onUnaligned, onLaugh, findWords = findByPhrases, suggest, assistEnabled = () => false }) {
-    Object.assign(this, { changed, display, recognize, suggest, assistEnabled, readSong, onUnaligned, onLaugh, findWords })
+  constructor({ changed, display, recognize = identify, lookup, readSong, onUnaligned, onChat, onLaugh, findWords = findByPhrases, suggest, assistEnabled = () => false }) {
+    Object.assign(this, { changed, display, recognize, suggest, assistEnabled, readSong, onUnaligned, onChat, onLaugh, findWords })
     this.lookup = lookup || ((...args) => (this.domestic ? findNetEaseLyrics : findLyrics)(...args))
     this.mode = 'off'
     this.tracks = []
@@ -32,9 +32,11 @@ export class SongSession {
     const track = this.current || this.found
     return {
       attempts:this.attempts, wordAttempts:this.wordAttempts, stage:this.stage, canStart:!!this.selected && !this.current,
-      mode: this.mode, singing: this.singing, soft:this.soft && this.singing, synced: !!this.current && !this.fallback,
-      locating: !!this.seeking || this.fallback, tentative: !!this.seeking && !this.seeking.trusted,
-      lineNumber: this.current && !this.fallback ? this.index+1 : 0,
+      mode: this.mode, singing: this.singing, soft:this.soft && this.singing, synced: !!this.current,
+      locating: !!this.seeking, tentative: !!this.seeking && !this.seeking.trusted,
+      duration: this.current ? Math.ceil(this.current.durationMs/1000) : 0,
+      currentIndex: this.results.indexOf(this.current),
+      lineNumber: this.current ? this.index+1 : 0,
       lineCount: this.current?.lines.length || 0,
       elapsed: this.current ? Math.floor(Math.max(0,this.position)/1000) : 0,
       title: track?.title || '', artist: track?.artist || '', message: this.message,
@@ -47,13 +49,16 @@ export class SongSession {
   reset() {
     this.stopPositioning()
     this.history=[]
+    this.lastTalk=null
     this.lastFinalAt=this.lastDisplay=-Infinity
     this.lastProbeText=''
-    this.fallback=false
+    this.results=[]
+    this.chatCueAt=this.chatSince=-Infinity
+    this.listenAfter=0
     this.request?.abort()
     this.request = this.autoRequest = null
     this.manual = false
-    this.streak = this.quiet = this.misses = this.chat = 0
+    this.streak = this.quiet = this.chat = 0
     this.soft=false
     this.vocalLevel=0
     this.lastSoftAt=this.lastMusicAt=-Infinity
@@ -103,9 +108,16 @@ export class SongSession {
     const next = files.filter(f => typeof f?.lrc === 'string').map(parseLrc).filter(Boolean)
     if (!next.length) throw new Error('未找到有效的时间轴，请选择包含至少两行时间戳的 LRC 文件。')
     if (this.mode === 'off') this.setMode('local')
+    this.request?.abort()
+    this.request=this.autoRequest=null
+    this.manual=false
+    if (this.seeking) { this.stopPositioning(); this.found=null; this.stage='' }
+    for (const track of next) track.local=true
     this.add(next)
-    if (next.length === 1) this.selected = next[0]
-    this.message = '已导入 ' + next.length + ' 首，唱到匹配的歌词后自动跟随。'
+    this.results=next
+    if (!this.current) this.selected = next.length===1 ? next[0] : null
+    this.message = this.current ? '已导入歌词。选择新版本后再切换，当前歌曲继续滚动。' :
+      '已导入 ' + next.length + ' 首，匹配后自动跟随，也可以手动选择。'
     this.changed()
   }
 
@@ -123,18 +135,25 @@ export class SongSession {
     if (!query?.trim()) throw new Error('请填写歌名。')
     if (this.request) throw new Error('正在查询，请稍候。')
     const task = this.request = new AbortController()
-    this.results = []
     this.message = '正在查找同步歌词…'
-    this.stage='按歌名查词'
+    if (!this.current) this.stage='按歌名查词'
+    this.changed()
     try {
       const hits = await this.lookup(query, '', task.signal)
       if (task.signal.aborted) return
-      this.results = hits.map(parseLrc).filter(Boolean)
-      if (this.results.length) {
-        const exact=this.results.filter(t=>soundText(t.title)===soundText(query))
-        this.locate(exact.length ? exact : this.results, { trusted:exact.length===1 })
+      const tracks = hits.map(parseLrc).filter(Boolean)
+      if (tracks.length) {
+        this.results=tracks
+        if (this.current) {
+          this.message='选中候选后切换歌曲，当前歌词会继续滚动。'
+        } else {
+          const exact=tracks.filter(t=>soundText(t.title)===soundText(query))
+          this.locate(exact.length ? exact : tracks, { trusted:exact.length===1 })
+        }
       } else this.message='未找到同步歌词，可以换个歌名或导入 LRC。'
-    } catch { if (!task.signal.aborted) this.message = '歌词服务暂时不可用，继续普通同传。' }
+    } catch {
+      if (!task.signal.aborted) this.message = this.current ? '查词失败，当前歌词继续滚动。' : '歌词服务暂不可用，继续普通同传。'
+    }
     finally { if (this.request === task) this.request = null; this.changed() }
   }
 
@@ -144,8 +163,7 @@ export class SongSession {
     this.request?.abort()
     this.request=this.autoRequest=null
     this.manual=false
-    this.results=[]
-    this.locate([track], {trusted:true, manual:true})
+    if (this.current!==track) this.locate([track], {trusted:true, manual:true})
     this.changed()
   }
 
@@ -158,7 +176,7 @@ export class SongSession {
 
   requestMatch() {
     if (!this.online) throw new Error('请先开启联网识曲。')
-    if (this.request || this.manual) return
+    if (this.current || this.seeking?.confirmed || this.request || this.manual) return
     if (this.clock < this.limitedUntil) throw Error('识曲服务请求受限，请稍后再试。')
     this.release('正在收集识曲所需的声音特征…')
     this.manual = true
@@ -168,15 +186,36 @@ export class SongSession {
 
   release(message) {
     if (this.seeking || this.current) this.results=[]
+    this.selected=null
     this.stopPositioning()
-    this.fallback=false
     this.current = this.found = null
     this.stage = ''
     this.index = -1
     this.adjustment = 0
-    this.misses = 0
     this.message = message
     this.changed()
+  }
+
+  // The next song starts with fresh evidence. No pending lookup, old speech
+  // window or trailing ASR result should bring back the previous song.
+  finish(message='已结束跟词，继续普通同传。') {
+    if (!this.current && !this.seeking && !this.singing) return
+    this.request?.abort()
+    this.request=this.autoRequest=null
+    this.manual=this.singing=this.soft=false
+    this.streak=this.chat=this.quiet=this.cueUntil=0
+    this.chatSince=this.chatCueAt=this.lastVocalAt=this.lastSoftAt=this.lastMusicAt=-Infinity
+    this.history=[]
+    this.lastTalk=null
+    this.results=[]
+    this.selected=this.intro=null
+    this.heard=[]
+    this.recentWords=[]
+    this.lastProbeText=''
+    this.listenAfter=this.clock+5000
+    this.nextLookup=this.listenAfter
+    this.used=this.cursor=0
+    this.release(message)
   }
 
   adjust(delta) {
@@ -192,7 +231,17 @@ export class SongSession {
   // capture therefore cannot silently race ahead of the singer.
   feed(pcm, gap) {
     if (this.mode === 'off') return
-    if (gap) { this.reset(); this.results=[]; this.changed() }
+    if (gap) {
+      if (this.seeking?.confirmed) this.completePass(this.seeking)
+      if (this.current) {
+        // A discontinuity invalidates the classifier window, not the track.
+        this.stopWorker()
+        this.used=this.cursor=this.chat=0
+        this.history=[]
+        this.lastTalk=null
+        this.chatCueAt=this.chatSince=-Infinity
+      } else { this.reset(); this.changed() }
+    }
     this.clock += pcm.length / 32
     if (pcm.length > WINDOW) pcm = pcm.subarray(-WINDOW)
     this.tick()
@@ -202,7 +251,7 @@ export class SongSession {
     if (first < pcm.length) pcm.copy(this.ring, 0, first)
     this.used = Math.min(WINDOW, this.used + pcm.length)
     this.cursor = (this.cursor + pcm.length) % WINDOW
-    if (this.seeking || this.current) this.checkPosition()
+    if (this.seeking) this.checkPosition()
     if (this.clock < this.nextCheck || this.working || this.used < 128000) return
     const force = this.manual && this.used >= 8 * 32000
     // Fingerprint only the song section. A long chat preceding the first
@@ -224,6 +273,14 @@ export class SongSession {
     const fail = () => {
       this.stopWorker()
       this.manual = false
+      if (this.seeking?.confirmed) this.completePass(this.seeking)
+      if (this.current) {
+        this.chat=0
+        this.nextCheck=this.clock+8000
+        this.message='检测暂不可用，歌词继续滚动。停唱时可点「回到杂谈」。'
+        this.changed()
+        return
+      }
       this.nextCheck = this.clock + 30000
       this.singing = false
       this.streak = 0
@@ -251,6 +308,7 @@ export class SongSession {
         // tagger between jobs if it stays large. Keep current lyric timing.
         this.highMemory = reply.rss > 384 * 1048576 ? this.highMemory + 1 : 0
         if (this.highMemory >= 3) this.stopWorker()
+        if (at<this.listenAfter) return
         if (reply.tags) this.updateTags(reply.tags)
         if (job.force) this.manual = false
         if (job.signature && (job.force || this.singing) && !this.current && !this.seeking && !this.request) {
@@ -280,7 +338,10 @@ export class SongSession {
       if (tags.rms>.0009) this.vocalLevel=was ? Math.max(this.vocalLevel*.96,tags.rms) : tags.rms
     }
     const afterIntro = this.clock < this.cueUntil && tags.music > .60 && tags.speech < .18
+    if (!was && this.clock<this.listenAfter) return
     if (singingTag(tags) || afterIntro) {
+      this.lastTalk=null
+      this.chatCueAt=this.chatSince=-Infinity
       this.soft=false
       if (!this.streak && !was) this.singingAt = Math.max(0, this.clock - 3000)
       this.streak++
@@ -301,37 +362,34 @@ export class SongSession {
       // short breaks. A low level alone is not evidence of a conversation.
       const talk=tags.speech>.76 && tags.singing<.035 ||
         tags.speech>.59 && tags.music<.20 && tags.singing<.016
+      if (talk && !this.chat) this.chatSince=this.clock
       this.chat=talk ? this.chat+1 : 0
-      const held=!!(this.current || this.seeking || this.found)
+      const held=!!(this.seeking || this.found)
       const volumeDrop=tags.rms>0 && tags.rms<Math.min(.032,this.vocalLevel*.4)
       this.soft=was && (!talk || volumeDrop)
       const faint=tags.singing>=.013 && tags.speech<.48
       if (was && faint) this.lastSoftAt=this.lastMusicAt=this.clock
+      if (this.current) {
+        // Four-second classifier windows overlap. A single spoken aside,
+        // silence, a breath or a long instrumental is not a song boundary.
+        const cue=this.clock-this.chatCueAt<=5500 && this.chatCueAt>=this.chatSince-2000
+        const required=cue ? 2 : volumeDrop ? 6 : tags.music>.42 ? 5 : 4
+        if (this.chat>=required && this.clock-this.chatSince>=(required-1)*1500) {
+          // Return the latest complete utterance from the transition once.
+          // Do not replay an aside if the performance has already resumed.
+          const recent=this.lastTalk
+          this.finish('已听到持续说话，回到杂谈。')
+          if (recent && this.clock-recent.at<=6000) this.onChat?.(recent.text)
+        } else if (wasSoft!==this.soft) this.changed()
+        return
+      }
       const sinceMusic=this.clock-this.lastMusicAt
-      const sinceVocal=this.clock-Math.max(this.lastVocalAt,this.lastSoftAt,this.current?this.lastMatch:-Infinity)
+      const sinceVocal=this.clock-Math.max(this.lastVocalAt,this.lastSoftAt)
       const extended=sinceMusic>=(held?22000:16000) || sinceVocal>=(held?46000:28000)
       if (this.chat>=(volumeDrop?5:2) || (was && extended && this.quiet>=6)) {
-        this.soft=false
-        this.singing = false
-        if (this.autoRequest) {
-          this.autoRequest.abort()
-          if (this.request === this.autoRequest) this.request = null
-          this.autoRequest = null
-        }
-        if (was || (this.current && this.clock - this.lastMatch > 6000)) {
-          this.release('已切回普通同传，继续监听歌声。')
-        }
+        if (was) this.finish('已切回普通同传，继续监听歌声。')
+        return
       }
-    }
-    if (was && !this.singing) {
-      this.lastVocalAt=this.lastSoftAt=-Infinity
-      this.history=[]
-      this.selected=null
-      this.results=[]
-      this.heard=[]
-      if (this.byWords) this.recentWords=[]
-      this.intro=null
-      this.nextLookup = Math.min(this.nextLookup, this.clock + 6000)
     }
     if (was !== this.singing || wasSoft!==this.soft) this.changed()
   }
@@ -354,30 +412,45 @@ export class SongSession {
 
   locate(tracks, {trusted=false,manual=false}={}) {
     if (!tracks.length) return
+    const track=tracks[0]
+    const sameTitle=this.current && soundText(track.title)===soundText(this.current.title)
+    const estimate=sameTitle ? this.start-this.adjustment :
+      (this.singing ? this.singingAt : this.clock)-track.lines[0].at
     this.stopPositioning()
     this.current=null
-    this.fallback=false
     this.index=-1
     this.adjustment=0
-    this.selected=this.found=tracks[0]
-    this.seeking={tracks:tracks.slice(0,8),trusted,manual,until:this.clock+(manual?26000:18000)}
-    this.stage=manual?'已选版本 · 定位中':trusted?'已识别 · 定位中':'自动核对进度'
-    this.message='正在核对最近的唱词和时间轴，无需选择版本。定位时继续同传。'
+    this.selected=this.found=track
+    // A manual choice or a known recording during singing needs just one
+    // bounded initial pass. An uncertain title may need more evidence.
+    const confirmed=trusted && (manual || this.singing)
+    this.seeking={tracks:tracks.slice(0,8),trusted,confirmed,estimate,until:this.clock+(confirmed?3200:18000)}
+    this.stage=manual?'已选歌曲 · 首次定位':trusted?'已识别 · 首次定位':'自动核对候选'
+    this.message=confirmed ? '正在用刚才的唱词确定起点，只定位一次。' : '正在核对候选，匹配后自动跟词，也可手动选择。'
     this.nextLookup=this.clock+8000
     if (this.tryPosition()) return
     this.nextProbe=this.clock
-    this.changed()
     this.checkPosition()
+    this.changed()
   }
 
-  tryPosition() {
+  tryPosition(pickRepeat=false) {
     const job=this.seeking
     if (!job) return false
-    const match=verifyCover(job.tracks,this.history,this.clock,{trusted:job.trusted,automatic:true})
+    const match=verifyCover(job.tracks,this.history,this.clock,{
+      trusted:job.trusted,automatic:true,pickRepeat,expected:pickRepeat ? job.estimate : null,
+    })
     if (!match) return false
-    this.add([match.track])
     this.lock(match.track,match.start)
     return true
+  }
+
+  completePass(job) {
+    if (this.seeking!==job || this.tryPosition(true) || !job.confirmed) return
+    const track=job.tracks[0]
+    const start=this.clock-job.estimate < track.durationMs-2000 ?
+      job.estimate : this.clock-track.lines[0].at
+    this.lock(track,start,true)
   }
 
   clipAt(endAgo, bytes) {
@@ -388,7 +461,10 @@ export class SongSession {
   }
 
   checkPosition() {
-    if (this.seeking && this.clock>=this.seeking.until) {
+    const job=this.seeking
+    if (!job) return
+    if (this.clock>=job.until) {
+      if (job.confirmed) { this.completePass(job); return }
       this.stopPositioning()
       this.found=null
       this.stage='换段定位'
@@ -397,15 +473,13 @@ export class SongSession {
       this.changed()
       return
     }
-    if (!this.readSong || this.probe || this.clock<this.nextProbe || this.used<5*32000) return
-    if (this.current && (!this.singing || (!this.fallback && this.clock-this.lastMatch<12000))) return
-    if (this.current && this.soft && this.clock-this.lastMusicAt>5500) return
+    if (this.probe || this.clock<this.nextProbe) return
+    this.nextProbe=this.clock+4500
+    if (!this.readSong || this.used<5*32000) { this.completePass(job); return }
     const task=this.probe=new AbortController()
     const at=this.clock
-    const job=this.seeking
-    const before=!!job && !job.sampled && this.used>=10*32000
-    if (job) job.sampled=true
-    this.nextProbe=at+(job || this.fallback ? 4500 : 12000)
+    const before=!job.sampled && this.used>=10*32000
+    job.sampled=true
     const recent=this.clipAt(0,5*32000)
     // Copy only the older slice, as the ring keeps advancing during decode.
     const earlier=before ? Buffer.from(this.clipAt(5*32000,5*32000)) : null
@@ -416,17 +490,12 @@ export class SongSession {
         const text=await this.readSong(pcm,task.signal)
         if (task.signal.aborted || this.probe!==task || !text || this.clock-end>13500) continue
         this.rememberLine(text,end,5000)
-        if (this.seeking) {
-          if (this.tryPosition()) return
-        } else if (this.current) {
-          const hit=verifyCover([this.current],this.history,this.clock,{trusted:true,expected:this.start})
-          if (hit && hit.at===end) this.correct(hit.start,hit.index,hit.score,hit.corroborated)
-        }
+        if (this.tryPosition()) return
         if (end===at) fallback=text
       }
       // Speech VAD can miss singing altogether. A failed positioning pass
       // may still yield a useful local caption. Do not double-publish ASR.
-      if (!task.signal.aborted && (this.seeking || this.fallback) && this.singing &&
+      if (!task.signal.aborted && !job.confirmed && this.seeking && this.singing &&
           this.clock-this.lastFinalAt>4500 && this.clock-this.lastDisplay>4100 &&
           /[ぁ-んァ-ヶ]/.test(fallback) && soundText(fallback).length>=6 &&
           this.lastProbeText!==soundText(fallback)) {
@@ -435,7 +504,11 @@ export class SongSession {
         this.onUnaligned?.(fallback)
       }
     }
-    void run().catch(()=>{}).finally(()=>{ if (this.probe===task) this.probe=null })
+    void run().catch(()=>{}).finally(()=>{
+      if (this.probe!==task) return
+      this.probe=null
+      this.completePass(job)
+    })
   }
 
   async lookupWords(task) {
@@ -565,7 +638,9 @@ export class SongSession {
       if (!track) {
         const hits = await this.lookup(hit.title, hit.artist, task.signal, hit)
         if (task.signal.aborted || this.current) return
-        track = hits.map(parseLrc).find(Boolean)
+        const tracks = hits.map(parseLrc).filter(Boolean)
+        if (tracks.length>1) this.results=tracks
+        track = tracks[0]
       }
       if (!track && (hit.artist || hit.id)) {
         // Covers and localized artist credits often differ from the listing.
@@ -589,8 +664,8 @@ export class SongSession {
       this.selected=track
       this.stage='等待唱词校时'
       const position = hit.position
-      if (!Number.isFinite(position) || position < 0 || position > track.lines.at(-1).at + 8000) {
-        this.locate([track],{trusted:true})
+      if (!Number.isFinite(position) || position < 0 || position >= track.durationMs) {
+        this.locate([track],{trusted:true,manual:force})
         return
       }
       this.lock(track, at - position)
@@ -613,49 +688,29 @@ export class SongSession {
     }
   }
 
-  lock(track, start) {
+  lock(track, start, estimated=false) {
     this.stopPositioning()
+    this.request?.abort()
+    this.request=this.autoRequest=null
+    this.manual=false
+    this.add([track])
+    if (!this.singing) this.singingAt=this.clock
+    this.singing=true
+    this.listenAfter=0
     this.current=this.selected=this.found=track
-    this.fallback=false
-    this.stage='已同步'
-    if (this.results.length<=1 || !this.results.includes(track)) this.results=[]
+    this.stage='已锁定'
+    if (!this.results.includes(track) || this.results.length===1) this.results=[]
     this.start=start
-    this.adjustment=0
+    this.adjustment=this.lastAdjustment=0
     this.index=-1
-    this.misses=this.quiet=0
-    this.lastMatch=this.lastDisplay=this.clock
-    this.lastCorrection=-1
-    this.nextProbe=this.clock+12000
-    this.message='正在跟随歌词'
+    this.quiet=this.chat=0
+    this.lastTalk=null
+    this.chatSince=this.chatCueAt=-Infinity
+    this.intro=null
+    this.heard=[]
+    this.message=estimated ? '已锁定歌曲，起点为估算值。可从首句开始，或手动调整时间。' :
+      '已锁定歌曲，按时间轴滚动。唱完或持续说话后回到杂谈。'
     this.tick()
-    this.changed()
-  }
-
-  correct(start,index,score,supported=false) {
-    if (!this.current || index===this.lastCorrection) return
-    const drift=start-this.start
-    if (Math.abs(drift)>7500 && !supported && (score<.91 || index<this.index)) return
-    // Do not keep moving a repeated line's start forward on every transcript.
-    this.lastCorrection=index
-    this.lastMatch=this.clock
-    this.misses=0
-    if (Math.abs(drift)<=3800) {
-      this.start+=Math.max(-900,Math.min(900,Math.round(drift*.42)))
-      if (index>this.index && score>=.84)
-        this.start=Math.min(this.start,this.clock-this.current.lines[index].at)
-    } else if (supported || (score>=.91 && index>this.index)) {
-      this.start=start
-      if (index<this.index) this.index=-1
-    }
-    this.tick()
-  }
-
-  resumeCaptioning() {
-    if (this.fallback) return
-    this.fallback=true
-    this.stage='重新定位'
-    this.message='歌词暂时没有推进，继续同传并在本机重新定位。'
-    this.nextProbe=this.clock
     this.changed()
   }
 
@@ -663,33 +718,33 @@ export class SongSession {
     const track=this.current
     if (!track) return
     const position=this.position
-    if (position>track.lines.at(-1).at+8000 ||
-        (!this.singing && this.clock-this.lastMatch>20000)) {
-      this.release('本段跟唱结束，已切回普通同传。')
+    if (position>=track.durationMs) {
+      this.finish('歌曲时间轴已结束，回到杂谈。')
       return
     }
     const index=lineAt(track,position)
-    const old=index<0 || index===this.index || (index<this.index && this.lastAdjustment===this.adjustment)
-    if (old || position-track.lines[index].at>=8000) {
-      if (this.clock-this.lastDisplay>=6500) this.resumeCaptioning()
-      return
-    }
+    if (index===this.index || (index<this.index && this.lastAdjustment===this.adjustment)) return
     this.lastAdjustment=this.adjustment
     this.index=index
+    // A rest between timestamps is part of the track. Never schedule a new
+    // search or replace the anchor because a line is missing or repeated.
+    if (index<0 || position-track.lines[index].at>=8000) return
     this.lastDisplay=this.clock
-    if (this.fallback) {
-      this.fallback=false
-      this.stage='已同步'
-      this.message='正在跟随歌词'
-      this.changed()
-    }
     this.display(track,track.lines[index])
   }
 
-  // ASR is also a timing reference. This works for a live cover whose
-  // accompaniment or key differs from the studio recording.
   transcript(text, duration) {
     if (this.mode === 'off') return false
+    const ending=/ありがとうございました|拍手ありがとう|次の曲|コメント読|お疲れ様|続いての曲|ワンコーラス|一番だけ|ここまでにし|ここまでです/.test(text)
+    if (this.current) {
+      // Only an explicit change of song can use this small local history.
+      // A phrase alone may belong to the performance. Require spoken audio.
+      this.rememberLine(text,this.clock,Math.min(7000,(duration||2)*1000))
+      if (ending) this.chatCueAt=this.clock
+      if (this.chat>0) this.lastTalk={text:text.slice(0,240),at:this.clock}
+      if (!(ending && this.chat>=2 && this.clock-this.chatSince>=1500)) return true
+      this.finish('已听到结束语，回到杂谈。')
+    }
     if (this.online) {
       const intro=text.match(/(?:次の曲は|次に歌うのは|お聴きください|曲名は)[、\s]*[「『]([^」』]{2,48})[」』]/u)
       const announced = intro || text.match(/^(?:それでは|では|えーと|えっと)?[、\s]*(?:次の曲は|次に歌うのは|曲名は)[、\s]*([^。、！？「」]{2,32}?)(?:です|になります|を歌います)[。！\s]*$/u)
@@ -704,21 +759,13 @@ export class SongSession {
       }
     }
     if (/次の曲|歌いま[すし]|歌ってみ|聴いてください|聞いてください|曲目|歌わせて/.test(text)) this.cueUntil = this.clock + 26000
-    if ((this.current || this.singing) && /ありがとうございました|拍手ありがとう|次の曲|コメント読|お疲れ様|続いての曲/.test(text)) {
-      this.singing = false
-      this.streak = 0
-      this.autoRequest?.abort()
-      if (this.autoRequest === this.request) this.request = null
-      this.autoRequest = null
-      this.lastVocalAt=this.lastSoftAt=-Infinity
-      this.history=[]
-      this.selected=null
-      this.results=[]
-      this.heard=[]
-      this.recentWords=[]
-      this.release('回到聊天，等待下一首。')
+    if (this.singing && ending && !this.seeking?.confirmed) {
+      const intro=this.intro
+      this.finish('回到聊天，等待下一首。')
+      this.intro=intro
       return false
     }
+    if (this.clock<this.listenAfter && !this.seeking) return false
     this.lastFinalAt=this.clock
     this.rememberLine(text,this.clock,Math.min(7000,(duration||2)*1000))
     if (this.seeking) {
@@ -726,35 +773,13 @@ export class SongSession {
       if (this.lastProbeText===soundText(text) && this.clock-this.lastDisplay<3100) return true
       return false
     }
-    const hit = matchLine(this.current ? [this.current] : this.tracks, text, this.current, this.current ? this.position : 0)
-    if (hit) {
-      const elapsed = Math.max(500, Math.min(6300, duration * 1000 || 2000))
-      const start = this.clock - hit.line.at - elapsed
-      if (this.current !== hit.track) {
-        this.request?.abort()
-        this.request = this.autoRequest = null
-        // Show the matched line now even when the trailing silence ran long.
-        const next = hit.track.lines[hit.index + 1]
-        const lag = next ? Math.min(elapsed, Math.max(0, next.at - hit.line.at - 300)) : elapsed
-        this.lock(hit.track, this.clock - hit.line.at - lag)
-      } else {
-        this.correct(start,hit.index,hit.score)
-      }
-      return !this.fallback
-    }
-    if (!this.current) return false
-    this.misses++
-    if ((!this.singing && this.misses>=2) || (!this.soft && this.chat>=2 && this.lastSpeechTag>.75)) {
-      this.release('唱词未对上，已切回普通同传。')
-      return false
-    }
-    if (this.misses>=2 || this.clock-this.lastDisplay>3700) this.resumeCaptioning()
-    if (this.misses>=4 && this.singing && !this.soft) {
-      this.history=this.history.filter(s=>s.at>this.lastMatch)
-      this.locate([this.current],{trusted:true})
-      return false
-    }
-    if (this.fallback) return false
+    const available=this.singing ? this.tracks : this.tracks.filter(t=>t.local)
+    const hit = matchLine(available, text, null, 0)
+    if (!hit) return false
+    const elapsed = Math.max(500, Math.min(6300, duration * 1000 || 2000))
+    const next = hit.track.lines[hit.index + 1]
+    const lag = next ? Math.min(elapsed, Math.max(0, next.at - hit.line.at - 300)) : elapsed
+    this.lock(hit.track, this.clock - hit.line.at - lag)
     return true
   }
 }

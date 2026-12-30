@@ -16,7 +16,7 @@ using System.Runtime.InteropServices;
 
 [assembly:System.Reflection.AssemblyTitle("日语同传")]
 [assembly:System.Reflection.AssemblyProduct("JP Live Translate")]
-[assembly:System.Reflection.AssemblyVersion("0.14.1.0")]
+[assembly:System.Reflection.AssemblyVersion("0.15.0.0")]
 
 internal static partial class DesktopApp {
     static readonly string root = AppDomain.CurrentDomain.BaseDirectory;
@@ -35,6 +35,10 @@ internal static partial class DesktopApp {
     static Button button(string name) { return field<Button>(name); }
     static Brush paint(string color) { return (Brush)new BrushConverter().ConvertFromString(color); }
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int key, ref int flag, int size);
+
+    static string trackTime(int seconds) {
+        return (seconds/60).ToString("00")+":"+(seconds%60).ToString("00");
+    }
 
     static void render(string line) {
         var d = json.Deserialize<Dictionary<string,object>>(line);
@@ -89,7 +93,7 @@ internal static partial class DesktopApp {
         button("SongMode").Content = (covers ? "网易云 · 翻唱" : text("song") == "netease" ? "网易云 · 指纹" : online ? "Shazam 识曲" : text("song") == "off" ? "歌回关闭" : "仅本机 · 不识曲") + "  ▾";
         button("Identify").IsEnabled = button("Find").IsEnabled = online && native && !yes("songBusy");
         button("SongMode").IsEnabled = button("Import").IsEnabled = system && !downloading;
-        button("Identify").Visibility = online && system ? Visibility.Visible : Visibility.Collapsed;
+        button("Identify").Visibility = online && system && !yes("synced") ? Visibility.Visible : Visibility.Collapsed;
         button("StartSong").Visibility = native && yes("canStart") ? Visibility.Visible : Visibility.Collapsed;
         field<DockPanel>("FindRow").Visibility = online && system ? Visibility.Visible : Visibility.Collapsed;
         field<StackPanel>("Timing").Visibility = yes("synced") && native ? Visibility.Visible : Visibility.Collapsed;
@@ -100,18 +104,20 @@ internal static partial class DesktopApp {
             if (!slider.IsMouseCaptureWithin && !opacityTimer.IsEnabled) slider.Value = Convert.ToDouble(d["opacity"]);
             label("OpacityText", slider.Value.ToString("0")+"%");
             var results=field<ComboBox>("Results");
-            string signature=json.Serialize(d["results"]);
+            string signature=text("synced")+"|"+text("currentIndex")+"|"+json.Serialize(d["results"]);
             if (signature!=lastResults) {
                 lastResults=signature;
                 results.Items.Clear();
-                results.Items.Add("自动对词中 · 可手动更换版本");
+                results.Items.Add(yes("synced") ? "歌曲不对？在这里换歌或换版本" : "自动匹配中 · 也可以手动选歌");
+                int current=Convert.ToInt32(d["currentIndex"]), rowIndex=0;
                 foreach (var row in (System.Collections.IEnumerable)d["results"]) {
                     var item=(Dictionary<string,object>)row;
-                    results.Items.Add(item["title"] + "   ·   " + item["artist"]);
+                    string artist=Convert.ToString(item["artist"]);
+                    results.Items.Add((current==rowIndex++ ? "当前   " : "") + item["title"] + (artist.Length>0 ? "   ·   "+artist : ""));
                 }
                 results.SelectedIndex=0;
             }
-            results.Visibility=online && native && results.Items.Count>1 ? Visibility.Visible : Visibility.Collapsed;
+            results.Visibility=native && results.Items.Count>1 ? Visibility.Visible : Visibility.Collapsed;
         } finally { rendering=false; }
         button("Install").Visibility = downloading || Convert.ToInt32(d["missing"]) > 0 ? Visibility.Visible : Visibility.Collapsed;
         button("Install").IsEnabled = !active;
@@ -121,18 +127,18 @@ internal static partial class DesktopApp {
             yes("singing") ? "♫  检测到歌声" : "歌回辅助";
         if (!yes("synced") && text("title").Length > 0) detail = "♫  " + text("title");
         if (online && active && text("stage").Length>0 && !yes("synced")) detail = text("stage") + (Convert.ToInt32(d["attempts"])>0 ? "   ·   第 " + d["attempts"] + " 次" : "");
-        if (covers && active && !yes("synced") && Convert.ToInt32(d["attempts"])>0)
+        if (covers && active && yes("singing") && !yes("synced") && Convert.ToInt32(d["attempts"])>0)
             detail = text("stage")+"   ·   指纹 "+d["attempts"]+" / 唱词 "+d["wordAttempts"];
         if (active && yes("synced")) {
             int seconds=Convert.ToInt32(d["elapsed"]);
-            detail=(yes("soft") ? "轻声跟随" : "同步中")+"  "+(seconds/60).ToString("00")+":"+(seconds%60).ToString("00")+
-                "   ·   第 "+text("lineNumber")+" / "+text("lineCount")+" 句";
+            detail=(yes("soft") ? "轻声跟随" : "已锁定")+"  "+trackTime(seconds)+" / "+trackTime(Convert.ToInt32(d["duration"]))+
+                "   ·   "+text("lineNumber")+" / "+text("lineCount")+" 句";
         } else if (active && yes("soft")) detail="轻声或间奏 · 保持歌回";
         else if (active && yes("locating")) detail="正在定位唱到哪一句";
         field<TextBlock>("Headline").ToolTip = text("title");
         string help = !ready ? "下载语音和本地翻译模型后即可使用，已有文件会保留。" :
             !system ? "标签页模式请在 Chrome 分享页面调整歌回与字幕设置。" :
-            covers ? "先匹配指纹，未命中时用最多两句日文向网易云找歌。自动选版本并定位，轻唱时保持歌回。" :
+            covers ? "指纹未命中时用最多两句日文向网易云找歌。匹配后自动锁定，只在开头定位一次。" :
             online ? "开唱后自动匹配音频指纹。直播翻唱可切换「网易云 · 翻唱」，也可以按歌名查词。" :
             text("song")=="off" ? "已关闭歌声检测。可以切回本机检测，或开启联网识曲。" :
             "当前只检测歌声和翻译唱词。点「仅本机 · 不识曲」可选网易云翻唱识别。";
@@ -190,6 +196,8 @@ internal static partial class DesktopApp {
         button("Models").Click += (s,e)=> showModels(false);
         button("Rows").Click += (s,e)=> rowMenu();
         button("StartSong").Click += (s,e)=>send("startSelected");
+        button("RestartSong").Click += (s,e)=>send("startSelected");
+        button("FinishSong").Click += (s,e)=>send("finish");
         button("Capture").Click += (s,e) => { button("Capture").IsEnabled=false; send("capture"); };
         button("Input").Click += (s,e) => send("input");
         button("Auto").Click += (s,e) => send("autoOverlay");
@@ -213,7 +221,10 @@ internal static partial class DesktopApp {
         button("Find").Click += (s,e) => sendData(new {action="search",title=field<TextBox>("Query").Text});
         field<ComboBox>("Results").SelectionChanged += (s,e) => {
             int i = field<ComboBox>("Results").SelectedIndex;
-            if (!rendering && i > 0) send("select "+(i-1));
+            if (!rendering && i > 0) {
+                field<ComboBox>("Results").SelectedIndex=0;
+                send("select "+(i-1));
+            }
         };
         button("Import").Click += (s,e) => {
             var dlg = new Microsoft.Win32.OpenFileDialog {Filter="LRC 歌词|*.lrc;*.txt",Multiselect=true};
@@ -276,6 +287,23 @@ internal static partial class DesktopApp {
         pixels.Render(view);
         var png = new PngBitmapEncoder(); png.Frames.Add(BitmapFrame.Create(pixels));
         using (var stream = File.Create(output)) png.Save(stream);
+        var songCheck=json.Deserialize<Dictionary<string,object>>(domestic.Result);
+        foreach (string key in new [] {"native","active","synced","singing","ready"}) songCheck[key]=true;
+        songCheck["inputReady"]=true; songCheck["text"]="请注意脚下。"; songCheck["sub"]="足元にご注意ください。";
+        songCheck["title"]="案内放送"; songCheck["elapsed"]=67; songCheck["duration"]=189;
+        songCheck["lineNumber"]=15; songCheck["lineCount"]=48;
+        songCheck["currentIndex"]=0; songCheck["message"]="已锁定歌曲，按时间轴滚动。唱完或持续说话后回到杂谈。";
+        songCheck["results"]=new [] {new {title="案内放送",artist="試験"},new {title="別の案内",artist=""}};
+        render(json.Serialize(songCheck));
+        view.Measure(new Size(682,652)); view.Arrange(new Rect(0,0,682,652)); view.UpdateLayout();
+        if (field<StackPanel>("Timing").Visibility!=Visibility.Visible || field<ComboBox>("Results").Items.Count!=3 ||
+            !field<TextBlock>("Detail").Text.Contains("01:07 / 03:09") || button("FinishSong").ActualWidth<60)
+            throw new Exception("Locked song controls missing");
+        var songPreview=new RenderTargetBitmap(682,652,96,96,PixelFormats.Pbgra32);
+        songPreview.Render(view);
+        var songPng=new PngBitmapEncoder(); songPng.Frames.Add(BitmapFrame.Create(songPreview));
+        using (var stream=File.Create(output+".song.png")) songPng.Save(stream);
+        render(domestic.Result);
         checkSettings(output);
         checkPersonal(output);
         send("mode");

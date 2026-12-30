@@ -34,7 +34,7 @@ if (process.argv.includes('--probe')) {
   console.log('Live anonymous endpoint returned no match for random noise PASS')
 }
 
-const song = { name:'列車の案内', id:777, artists:[{ name:'テスト' }] }
+const song = { name:'列車の案内', id:777, dt:30000, artists:[{ name:'テスト' }] }
 const lrc = '[00:00]ここは東京駅です\n[00:04]電車を待っています\n[00:08]次は品川です'
 const zh = '[00:00]这里是东京站\n[00:04.15]我在等电车\n[00:08]下一站是品川\n[00:11]额外行'
 // Also exercise the actual automatic path with a prepared singing state,
@@ -94,11 +94,12 @@ const s = new SongSession({ ...callbacks, display:(_,line)=>displayed.push(line)
 try {
   globalThis.fetch=mock
   const hit = await identify(print, signal)
-  assert.deepEqual(hit,{title:song.name,artist:'テスト',id:'777',provider:'netease',position:null})
+  assert.deepEqual(hit,{title:song.name,artist:'テスト',id:'777',durationMs:30000,provider:'netease',position:null})
   const [result]=await findNetEaseLyrics(hit.title,hit.artist,signal,hit)
   assert.deepEqual(calls, ['/api/music/audio/match','/api/song/lyric'])
   const track=parseLrc(result)
   assert.ok(track.bilingual)
+  assert.equal(track.durationMs,30000)
   assert.deepEqual(track.lines.map(l=>l.chinese),['这里是东京站','我在等电车','下一站是品川'])
   assert.equal(parseLrc({...result,translationLrc:'[00:01]不对应'}).bilingual,false)
   s.setMode('netease')
@@ -112,11 +113,16 @@ try {
   s.tick()
   assert.equal(displayed[1].text,'電車を待っています')
   s.transcript('ありがとうございました',1)
+  assert.ok(s.info().synced)
+  for (let i=0;i<2;i++) {
+    s.clock+=2000
+    s.updateTags({music:.04,speech:.91,singing:.003})
+  }
   assert.ok(!s.info().synced && !s.singing)
   s.setMode('off')
   s.setMode('netease')
   await s.query(print,s.clock,true)
-  assert.ok(!s.info().synced && s.info().canStart)
+  assert.ok(s.info().synced && !s.info().locating && !s.info().canStart)
   assert.equal(s.info().title,song.name)
   assert.ok(s.transcript('ここは東京駅です',1))
   assert.ok(s.info().synced)

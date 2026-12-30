@@ -36,7 +36,23 @@ function timedRows(lrc) {
   return rows
 }
 
-export function parseLrc({ lrc, translationLrc = '', title = '', artist = '' }) {
+// A recorded duration includes the outro. Disregard conflicting metadata
+// from a different arrangement, then try a final blank timestamp or a tail.
+function endOfTrack(lrc, durationMs, last) {
+  const length = tag(lrc, 'length').match(/^(\d{1,3}):([0-5]\d)(?:\.(\d{1,3}))?$/)
+  const declared = length && (+length[1] * 60 + +length[2]) * 1000 + +(length[3] || '').padEnd(3, '0')
+  const valid = value => Number.isFinite(value) && value >= last + 1000 && value <= last + 120000
+  for (const value of [durationMs, declared]) if (valid(value)) return Math.round(value)
+  const offset = Math.min(60000, Math.max(-60000, Number(tag(lrc, 'offset')) || 0))
+  let end = 0
+  for (const [, min, sec, fraction=''] of lrc.matchAll(/^[ \t]*\[(\d{1,3}):([0-5]\d)(?:[.:](\d{1,3}))?\][ \t]*\r?$/gm)) {
+    const ms = (+min * 60 + +sec) * 1000 + +fraction.padEnd(3, '0') - offset
+    if (valid(ms)) end = Math.max(ms, end)
+  }
+  return end || last + 8000
+}
+
+export function parseLrc({ lrc, translationLrc = '', title = '', artist = '', durationMs }) {
   const rows = timedRows(lrc)
   if (!rows) return null
   lrc = lrc.replace(/^\uFEFF/, '')
@@ -77,6 +93,7 @@ export function parseLrc({ lrc, translationLrc = '', title = '', artist = '' }) 
   return {
     title: tag(lrc, 'ti') || String(title || '本地歌词').replace(/\.lrc$/i, '').slice(0, 100),
     artist: tag(lrc, 'ar') || String(artist).slice(0, 100), lines,
+    durationMs: endOfTrack(lrc, durationMs, lines.at(-1).at),
     bilingual: lines.every(line => !!line.chinese),
   }
 }

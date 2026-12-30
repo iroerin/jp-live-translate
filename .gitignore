@@ -77,6 +77,7 @@
 !/tests/netease-test.mjs
 !/tests/cover-search.mjs
 !/tests/song-position.mjs
+!/tests/song-lock.mjs
 !/sound-events.js
 !/personal.js
 !/tests/sound-filter.mjs

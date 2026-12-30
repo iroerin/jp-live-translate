@@ -96,7 +96,7 @@ function status() {
     local: local.phase, device: local.device, installing, progress, notice,
     autoOverlay, native:!!sound.session, tabWindow:windows.size > 0, deviceMode,
     inputReady:sound.ready || false, through:s.lyrics.clickThrough, opacity:s.lyrics.backgroundOpacity,
-    soft:s.song.soft, locating:s.song.locating, tentative:s.song.tentative, elapsed:s.song.elapsed, lineNumber:s.song.lineNumber, lineCount:s.song.lineCount,
+    duration:s.song.duration, currentIndex:s.song.currentIndex, soft:s.song.soft, locating:s.song.locating, tentative:s.song.tentative, elapsed:s.song.elapsed, lineNumber:s.song.lineNumber, lineCount:s.song.lineCount,
     singing:s.song.singing, adjustment:s.song.adjustment, results:s.song.results, songBusy:s.song.busy, count:s.song.count,
     translation: s.settings.translate ? s.settings.engine : 'source',
     mode: s.settings.captionMode, overlay: s.lyrics.running, song: s.capture.active ? s.song.mode : songMode, synced: s.song.synced,
@@ -237,7 +237,7 @@ async function command(cmd) {
       else notice='已选择歌词，开始翻译后自动对词。'
     } else if (sound.session && args.action === 'search') await songAction('search',{title:args.title})
   }
-  if (cmd==='startSelected' && sound.session) await songAction('startSelected')
+  if (['startSelected','finish'].includes(cmd) && sound.session) await songAction(cmd)
   if (cmd === 'identify' && sound.session) await songAction('identify')
   if (cmd.startsWith('select ') && sound.session) await songAction('select',{index:Number(cmd.slice(7))})
   if (cmd.startsWith('adjust ') && sound.session) await songAction('adjust',{delta:Number(cmd.slice(7))})
