@@ -13,7 +13,7 @@ Windows x64 桌面应用与 DeepSeek Harness 插件。桌面版可以直接听�
 
 ## 桌面版场景包
 
-主窗口底部点 **场景 · 通用直播**。停止翻译后选择场景，程序自动保存选择。六个场景已随桌面版安装，也可以[单独下载全部 JSON 词表](https://github.com/iroerin/jp-live-translate/releases/download/v0.14.0/JP-Scene-Packs-v0.14.0.zip)。
+主窗口底部点 **场景 · 通用直播**。停止翻译后选择场景，程序自动保存选择。六个场景已随桌面版安装，也可以[单独下载全部 JSON 词表](https://github.com/iroerin/jp-live-translate/releases/download/v0.14.1/JP-Scene-Packs-v0.14.1.zip)。
 
 | 场景 | 用途 |
 | --- | --- |
@@ -58,7 +58,7 @@ Windows x64 桌面应用与 DeepSeek Harness 插件。桌面版可以直接听�
 
 翻译时，单独切出来的「で」「で。」「で？」不立即送给模型。若主播紧接着说下去，程序会根据上一句的结尾和下一句判断是否承接。离线模式可把附近的常见地点、工具等短词接回原句，例如「学校」＋「で」＋「待ち合わせしよう」。在线模式不会为此额外上传上一句。只有前文像完整陈述、识别出的「で？」后又持续安静时，才会单独显示「然后呢？」。
 
-已确认字幕保持原样，普通句子不增加等待时间。该处理默认开启，独立于个人学习。仅识别日文、歌声转写和已匹配的歌词保持原有处理方式。
+单独断开的「て」「と」也会跳过。只有一个音的旧自动学习条目会标为「已忽略」，保留原记录和手动指定的译法。已确认字幕保持原样，普通句子不增加等待时间。该处理默认开启，独立于个人学习。仅识别日文、歌声转写和已匹配的歌词保持原有处理方式。
 
 ## 笑声、杂音与个人学习
 
@@ -72,14 +72,14 @@ Windows x64 桌面应用与 DeepSeek Harness 插件。桌面版可以直接听�
 
 ## 四档离线翻译与悬浮字幕
 
-先解压 [Windows x64 主程序](https://github.com/iroerin/jp-live-translate/releases/download/v0.14.0/JP-Live-Translate-v0.14.0-windows-x64.zip)。下面是四个可选下载入口，均不含权重。
+先解压 [Windows x64 主程序](https://github.com/iroerin/jp-live-translate/releases/download/v0.14.1/JP-Live-Translate-v0.14.1-windows-x64.zip)。下面是四个可选下载入口，均不含权重。
 
 | 档位 | 模型与翻译权重大小 | GitHub 下载入口 |
 | --- | --- | --- |
-| CPU 轻量 | OPUS-MT INT8，约 80 MB | [下载 OPUS](https://github.com/iroerin/jp-live-translate/releases/download/v0.14.0/JP-Model-CPU-Lite-OPUS.exe) |
-| CPU 高配 | [混元翻译 1.8B](https://huggingface.co/tencent/HY-MT1.5-1.8B-GGUF)，约 1.1 GB | [下载 HY-MT](https://github.com/iroerin/jp-live-translate/releases/download/v0.14.0/JP-Model-CPU-High-HY-MT.exe) |
-| GPU 轻量 | [Qwen3 4B Instruct](https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF)，约 2.3 GB | [下载 Qwen3](https://github.com/iroerin/jp-live-translate/releases/download/v0.14.0/JP-Model-GPU-Lite-Qwen3.exe) |
-| GPU 高配 | Sakura GalTransl 7B，约 4.3 GB | [下载 Sakura](https://github.com/iroerin/jp-live-translate/releases/download/v0.14.0/JP-Model-GPU-High-Sakura.exe) |
+| CPU 轻量 | OPUS-MT INT8，约 80 MB | [下载 OPUS](https://github.com/iroerin/jp-live-translate/releases/download/v0.14.1/JP-Model-CPU-Lite-OPUS.exe) |
+| CPU 高配 | [混元翻译 1.8B](https://huggingface.co/tencent/HY-MT1.5-1.8B-GGUF)，约 1.1 GB | [下载 HY-MT](https://github.com/iroerin/jp-live-translate/releases/download/v0.14.1/JP-Model-CPU-High-HY-MT.exe) |
+| GPU 轻量 | [Qwen3 4B Instruct](https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF)，约 2.3 GB | [下载 Qwen3](https://github.com/iroerin/jp-live-translate/releases/download/v0.14.1/JP-Model-GPU-Lite-Qwen3.exe) |
+| GPU 高配 | Sakura GalTransl 7B，约 4.3 GB | [下载 Sakura](https://github.com/iroerin/jp-live-translate/releases/download/v0.14.1/JP-Model-GPU-High-Sakura.exe) |
 
 点「中日对照 · 2 组」可选 1 到 6 组悬浮字幕。每组上方是中文译文，下方是对应的日文原文，两行一起滚动。长句单独缩放。取消「每行译文下方显示日文原文」可只看译文。稳定字幕只显示定稿，实时草稿会在句尾修订。
 

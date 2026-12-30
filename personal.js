@@ -13,10 +13,13 @@ const count=x=>Number.isSafeInteger(x)?Math.max(0,Math.min(x,999999)):0
 const cleanPair=(s,t)=>typeof s==='string' && typeof t==='string' && s.length>0 && t.length>0 &&
   s.length<=32 && t.length<=48 && safe.test(s) && !sensitive.test(s) &&
   /^[\p{Letter}\p{Number} ー・？！，。、…！？,.!?~～]+$/u.test(t)
-const shortPair=(s,t)=>cleanPair(s,t) && s.length>=2 && s.length<=12 && t.length<=18 &&
+// A guessed question mark does not make a one-kana fragment a phrase.
+const singleSound=s=>s.replace(/[^\p{Letter}\p{Number}]|[ーっッ]/gu,'').length<2
+const blocked=row=>!row.manual && !row.tone && singleSound(row.source)
+const shortPair=(s,t)=>!singleSound(s) && cleanPair(s,t) && s.length>=2 && s.length<=12 && t.length<=18 &&
   /[ぁ-んァ-ヶ]/u.test(s) && /[一-龯]/u.test(t) && !/[ぁ-んァ-ヶ]/u.test(t) &&
   !/[、，。!！]/.test(s) && !/^(はい|うん|ええ|そう|いい|いや|ああ|ほんと|ありがとう|またね|です|大丈夫|これ|それ|なに|えっと)$/.test(s)
-const ready=row=>!!row && (row.manual || (row.count>=3 && row.votes>=2))
+const ready=row=>!!row && !blocked(row) && (row.manual || (row.count>=3 && row.votes>=2))
 const keyOf=(source,tone=false)=>(tone?'t':'p')+source
 
 export class PersonalStyle {
@@ -57,7 +60,7 @@ export class PersonalStyle {
   snapshot() {
     return {enabled:this.enabled,sessions:this.sessions,uses:this.uses,
       ...(this.names.size?{names:[...this.names].map(([name,count])=>({name,count}))}:{}),
-      rows:[...this.rows.values()].map(row=>({...row,ready:ready(row)}))}
+      rows:[...this.rows.values()].map(row=>({...row,ready:ready(row),blocked:blocked(row)}))}
   }
 
   familiar(name){return this.enabled && this.session && (this.names.get(name)||0)>=3}

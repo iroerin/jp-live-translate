@@ -33,6 +33,12 @@ export class SpeechContext {
     const start=Number.isFinite(startedAt)?Math.min(startedAt,endedAt):endedAt
     const prior=this.last && start-this.last.at<=linkMs ? this.last : null
     const held=this.pending && start-this.pending.at<=linkMs ? this.pending : null
+    // Short consonants next to a pause are often misheard as a separate
+    // て or と question. Do not let that fragment create a new caption.
+    if (/^[てと][ー… 、。，,.!?！？]*$/u.test(text)) {
+      if(!draft)this.pending=null
+      return null
+    }
     if(single.test(text)){
       if(!draft) this.hold(text,held||prior,endedAt)
       return null

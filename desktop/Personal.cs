@@ -16,6 +16,7 @@ internal static partial class DesktopApp {
         public bool tone {get;set;}
         public bool manual {get;set;}
         public bool ready {get;set;}
+        public bool blocked {get;set;}
         public int count {get;set;}
         public int votes {get;set;}
     }
@@ -98,7 +99,8 @@ internal static partial class DesktopApp {
         var row=selectedRow();
         bool tone=row!=null && row.tone, on=options.personal.enabled;
         member<Button>("Forget").IsEnabled=row!=null;
-        member<TextBlock>("Advice").Text=tone ?
+        member<TextBlock>("Advice").Text=row!=null && row.blocked ?
+            "单音片段容易误识别，已停止自动应用和学习。原条目仍保留，可手动指定译法或忘记选中。" : tone ?
             "这是反复出现的句尾。程序会根据上下文保留语气，选「忘记选中」可重置次数。下方可另行指定完整短语。" :
             "短语反复出现且译法稳定，或同一句尾出现 3 次后，才会用于后续翻译。选中短语可修改译法，指定译法优先。";
         if(fill){
@@ -126,7 +128,7 @@ internal static partial class DesktopApp {
             foreach(var row in p.rows.OrderByDescending(r=>r.manual).ThenByDescending(r=>r.ready)){
                 var dock=new DockPanel();
                 string kind=row.manual?"指定译法":row.tone?"句尾":"短语";
-                string progress=row.manual?"":row.ready?"  ·  "+row.count+" 次":"  ·  学习中";
+                string progress=row.manual?"":row.blocked?"  ·  已忽略":row.ready?"  ·  "+row.count+" 次":"  ·  学习中";
                 var tag=new TextBlock{Text=kind+progress,Foreground=paint(row.manual?"#B6C7FF":row.ready?"#80E4CF":"#EFC287"),VerticalAlignment=VerticalAlignment.Center};
                 DockPanel.SetDock(tag,Dock.Right);
                 dock.Children.Add(tag);

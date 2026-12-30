@@ -2,6 +2,18 @@ import assert from 'node:assert/strict'
 import { PersonalStyle } from '../personal.js'
 import { buildSakuraMessages } from '../translator.js'
 
+const previous=new PersonalStyle()
+previous.restore({enabled:true,rows:[{source:'と?',target:'怎么了？',count:4,votes:4}]})
+previous.begin('updated')
+assert.equal(previous.plan('と？').exact,'')
+assert.equal(previous.snapshot().rows[0].blocked,true)
+for(const word of ['で？','て？','と？','う？','あ？','え？']){
+  for(let i=0;i<5;i++)previous.finish(previous.plan(word),'怎么了？')
+  assert.equal(previous.plan(word).exact,'')
+}
+assert.equal(previous.snapshot().rows.length,1)
+previous.edit({op:'set',source:'と？',target:'还有呢？'})
+assert.equal(previous.plan('と？').exact,'还有呢？')
 const p=new PersonalStyle()
 p.restore(null)
 const hear=(s,t)=>p.finish(p.plan(s),t)

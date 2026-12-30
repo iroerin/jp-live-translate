@@ -9,7 +9,7 @@ import {mount} from '../index.js'
 
 const c=new SpeechContext()
 const at=(text,endedAt,args={})=>c.accept(text,{endedAt,local:true,...args})
-for (const s of ['で','で。','で？','で！','で、','でぇー…','で、で。','で?']) {
+for (const s of ['て？','と？','て。','と','で','で。','で？','で！','で、','でぇー…','で、で。','で?']) {
   c.reset()
   assert.equal(at(s,100),null)
   assert.equal(c.audio(0,2200),null)
@@ -89,6 +89,8 @@ try {
  }
  await speak('昨日は映画を見ました。')
  const first=JSON.stringify(view().entries[0])
+ await speak('と？')
+ await speak('て？')
  await speak('で？','draft')
  await speak('で？')
  assert.equal(requests.length,1)
