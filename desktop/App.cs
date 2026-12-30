@@ -16,7 +16,7 @@ using System.Runtime.InteropServices;
 
 [assembly:System.Reflection.AssemblyTitle("日语同传")]
 [assembly:System.Reflection.AssemblyProduct("JP Live Translate")]
-[assembly:System.Reflection.AssemblyVersion("0.16.0.0")]
+[assembly:System.Reflection.AssemblyVersion("0.17.0.0")]
 
 internal static partial class DesktopApp {
     static readonly string root = AppDomain.CurrentDomain.BaseDirectory;
@@ -78,7 +78,7 @@ internal static partial class DesktopApp {
         field<Border>("Level").Width = Math.Min(92, Convert.ToDouble(d["level"]) * .92);
         button("Mode").Content = stable ? "稳定字幕 · 只出定稿" : "实时草稿 · 会修订";
         button("Input").Content = system ? "音源 · 系统播放声" : "音源 · Chrome 标签页";
-        button("Translate").Content = modelLabel(text("translation")) + "  ▾";
+        button("Translate").Content = modelLabel(text("translation"));
         button("Translate").IsEnabled = button("Models").IsEnabled = !downloading;
         button("CaptionPanel").IsEnabled=!downloading;
         button("Overlay").Content=yes("overlay")?"收起字幕":"显示字幕";
@@ -90,7 +90,7 @@ internal static partial class DesktopApp {
         button("Capture").Background = paint(native ? "#B54C67" : "#69E3C7");
         button("Capture").Foreground = paint(native ? "#FFFFFF" : "#082D2A");
         button("Mode").IsEnabled = button("Overlay").IsEnabled = !downloading && ready;
-        button("SongMode").Content = (covers ? "网易云 · 翻唱" : text("song") == "netease" ? "网易云 · 指纹" : online ? "Shazam 识曲" : text("song") == "off" ? "歌回关闭" : "仅本机 · 不识曲") + "  ▾";
+        button("SongMode").Content = (covers ? "网易云 · 翻唱" : text("song") == "netease" ? "网易云 · 指纹" : online ? "Shazam 识曲" : text("song") == "off" ? "歌回关闭" : "仅本机 · 不识曲");
         button("Identify").IsEnabled = button("Find").IsEnabled = online && native && !yes("songBusy");
         button("SongMode").IsEnabled = button("Import").IsEnabled = system && !downloading;
         button("Identify").Visibility = online && system && !yes("synced") ? Visibility.Visible : Visibility.Collapsed;
@@ -175,12 +175,26 @@ internal static partial class DesktopApp {
         string encoded=Convert.ToBase64String(Encoding.UTF8.GetBytes(json.Serialize(data)));
         Task.Run(()=>send("data "+encoded));
     }
-    static void choice(ContextMenu m, string label, string cmd, bool enabled) {
-        var item=new MenuItem { Header=label, IsEnabled=enabled, IsChecked=cmd=="song "+songOption, Padding=new Thickness(10,6,12,6) };
+    static ContextMenu picker(string target) {
+        return new ContextMenu{Style=(Style)view.FindResource("Picker"),PlacementTarget=button(target),
+            Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom,VerticalOffset=4,HasDropShadow=false};
+    }
+    static ContextMenu stylePicker(ContextMenu m) {
+        var style=(Style)view.FindResource("PickerRow");
+        foreach(object child in m.Items){
+            var item=child as MenuItem;
+            if(item==null)continue;
+            item.Style=style;
+            if(item.IsChecked)item.Tag="当前使用";
+        }
+        return m;
+    }
+    static void choice(ContextMenu m, string label, string cmd, bool enabled, string note="") {
+        var item=new MenuItem { Header=label, IsEnabled=enabled, Tag=note,IsChecked=cmd=="song "+songOption || cmd=="engine "+chosen, Padding=new Thickness(10,6,12,6) };
         item.Click += (s,e) => send(cmd);m.Items.Add(item);
     }
     static void onlineChoice(ContextMenu m, string label, string mode, string description) {
-        var item = new MenuItem{Header=label,IsChecked=songOption==mode,Padding=new Thickness(10,6,12,6)};
+        var item = new MenuItem{Header=label,Tag=mode=="netease-cover"?"指纹 + 唱词":mode=="netease"?"仅指纹":"LRCLIB",IsChecked=songOption==mode,Padding=new Thickness(10,6,12,6)};
         item.Click += (s,e) => {
             if (songOption==mode) return;
             string privacy=description+"\n\n歌曲识别不上传原始音频。系统播放声可能混入其他应用。此选择会保存在本机。";
@@ -205,16 +219,16 @@ internal static partial class DesktopApp {
         button("Delay").Click += (s,e) => send("adjust -2000");
         button("Translate").Click += (s,e) => modelMenu();
         button("SongMode").Click += (s,e) => {
-            var m = new ContextMenu();
-            choice(m,"本机检测歌声并翻译唱词", "song local",true);
-            onlineChoice(m,"网易云 · 翻唱   ·   指纹未命中时按唱词找歌","netease-cover",
+            var m = picker("SongMode");
+            choice(m,"本机检测歌声", "song local",true,"离线转写");
+            onlineChoice(m,"网易云 · 翻唱","netease-cover",
                 "开唱后向网易云音乐发送混音和伴奏指纹。未命中时，每次最多发送两条本机识别的日文短句，每条最多 18 个字。查词使用歌曲编号、歌名、歌手或报出的曲名。此模式不调用 AI 猜歌，识曲仅使用网易云。非官方接入。");
-            onlineChoice(m,"网易云 · 指纹   ·   不按唱词搜索","netease",
+            onlineChoice(m,"网易云 · 指纹","netease",
                 "检测到歌声或手动识曲时，将本机生成的混音和伴奏指纹发送到网易云音乐。查词会使用歌曲编号、歌名、歌手或主播报出的曲名。此为非官方接入。");
-            onlineChoice(m,"Shazam   ·   LRCLIB 查词","auto",
+            onlineChoice(m,"Shazam 识曲","auto",
                 "检测到歌声或手动识曲时，向 Shazam 发送混音和伴奏指纹。用识别出的歌名、歌手或主播明确报出的曲名向 LRCLIB 查词。");
             choice(m,"关闭歌回辅助", "song off",true);
-            m.PlacementTarget=button("SongMode");m.IsOpen=true;
+            stylePicker(m).IsOpen=true;
         };
         button("Find").Click += (s,e) => sendData(new {action="search",title=field<TextBox>("Query").Text});
         field<ComboBox>("Results").SelectionChanged += (s,e) => {
@@ -296,6 +310,13 @@ internal static partial class DesktopApp {
         var songPng=new PngBitmapEncoder(); songPng.Frames.Add(BitmapFrame.Create(songPreview));
         using (var stream=File.Create(output+".song.png")) songPng.Save(stream);
         render(domestic.Result);
+        var modelList=makeModelMenu();
+        modelList.Measure(new Size(380,460));modelList.Arrange(new Rect(0,0,modelList.DesiredSize.Width,modelList.DesiredSize.Height));modelList.UpdateLayout();
+        if(modelList.ActualHeight<160 || modelList.ActualWidth<300)throw new Exception("Model menu layout failed");
+        var listImage=new RenderTargetBitmap((int)Math.Ceiling(modelList.ActualWidth),(int)Math.Ceiling(modelList.ActualHeight),96,96,PixelFormats.Pbgra32);
+        listImage.Render(modelList);
+        var listPng=new PngBitmapEncoder();listPng.Frames.Add(BitmapFrame.Create(listImage));
+        using(var stream=File.Create(output+".picker.png"))listPng.Save(stream);
         checkStudio(output);
         checkSettings(output);
         checkPersonal(output);

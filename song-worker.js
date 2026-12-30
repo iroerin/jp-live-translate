@@ -13,7 +13,7 @@ function classify(pcm, holding) {
     const { AudioTagging } = require('sherpa-onnx-node')
     tagger = new AudioTagging({
       model: { zipformer: { model: join(dir, 'model.int8.onnx') }, ced: '', numThreads: 1, provider: 'cpu' },
-      labels: join(dir, 'class_labels_indices.csv'), topK: 24,
+      labels: join(dir, 'class_labels_indices.csv'), topK: 48,
     })
   }
   const clip = pcm.subarray(-4 * 32000)
@@ -34,9 +34,12 @@ function classify(pcm, holding) {
   }
   const stream = tagger.createStream()
   stream.acceptWaveform({ sampleRate: 16000, samples })
-  const tags = tagger.compute(stream, 24)
+  const tags = tagger.compute(stream, 48)
   const score = (...ids) => Math.max(0, ...tags.filter(t => ids.includes(t.index)).map(t => t.prob))
-  return { rms, laughter:score(16,17,18,19,20,21), singing: score(27, 28, 32, 33, 34, 35, 36, 37, 254, 255), music: score(137), speech: score(0, 1, 2, 3) }
+  // Keep rhythm and speech-like vocal evidence separate from speech. The
+  // extra classes are part of the same inference, not a second model.
+  return { rms, rhythmic:score(30,35,36), beat:score(158,162,163,164,165,168,239,240,241,243,244,245,274),
+    laughter:score(16,17,18,19,20,21), singing: score(27, 28, 32, 33, 34, 35, 36, 37, 254, 255), music: score(137), speech: score(0, 1, 2, 3) }
 }
 
 function fingerprint(pcm) {

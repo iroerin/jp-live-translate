@@ -91,6 +91,11 @@
       <Button x:Name="Save" Grid.Column="3" Content="保存词条" VerticalAlignment="Bottom" Margin="12,0,0,0" Background="#506CE0" Foreground="White"/>
     </Grid>
     <StackPanel Grid.Row="5">
+      <DockPanel Margin="0,10,0,0">
+        <Button x:Name="Focus" DockPanel.Dock="Right" Content="设为本场主播" Margin="10,0,0,0" ToolTip="选择一位主播后点击。本场优先解析此人的简称，停止翻译后重置。"/>
+        <TextBlock DockPanel.Dock="Left" Text="简称" VerticalAlignment="Center" Foreground="#BCD0EC" Margin="0,0,10,0"/>
+        <TextBox x:Name="Nick" MaxLength="160" ToolTip="人名简称用 | 分开，例如 ちま|まちた。结合称呼或本场主播判断。"/>
+      </DockPanel>
       <TextBlock x:Name="State" TextWrapping="Wrap" Foreground="#98DCCD" Margin="0,9,0,8" MinHeight="20"/>
       <DockPanel LastChildFill="False">
         <Button x:Name="Delete" DockPanel.Dock="Left" Content="移除自定义" Foreground="#FFB3BC" Padding="6,8" Background="Transparent"/>

@@ -21,9 +21,11 @@ internal static partial class DesktopApp {
     }
     public sealed class SceneRow:SceneRule {
         public bool custom {get;set;}
+        public string extra {get;set;}
+        public string[] shortNames {get;set;}
         public string label {get{return custom?"自定义":kind=="hint"?"句型":kind=="name"?"主播":kind=="unit"?"组合候选":kind=="group"?"组合":kind=="exact"?"整句":"词语";}}
         public string line {get{return source+"    →    "+target;}}
-        public string tip {get{return line+"  "+(alias+" "+guard).Replace("|","  ").Trim();}}
+        public string tip {get{return line+"  "+(alias+" "+guard+" "+String.Join(" ",shortNames??new string[0])).Replace("|","  ").Trim();}}
     }
     public sealed class ScenePrefs {
         public string active {get;set;}
@@ -35,6 +37,7 @@ internal static partial class DesktopApp {
         public string title {get;set;}
         public string description {get;set;}
         public string date {get;set;}
+        public string speaker {get;set;}
         public int names {get;set;}
         public int groups {get;set;}
         public bool online {get;set;}
@@ -79,6 +82,8 @@ internal static partial class DesktopApp {
         string q=sc<TextBox>("Search").Text.Trim();
         sc<ListBox>("Terms").ItemsSource=scene.rows.Where(r=>q.Length==0||r.tip.IndexOf(q,StringComparison.OrdinalIgnoreCase)>=0).ToList();
         sc<Button>("Delete").IsEnabled=false;
+        sc<Button>("Focus").IsEnabled=!String.IsNullOrEmpty(scene.speaker)&&!sceneBusy;
+        sc<Button>("Focus").Content=String.IsNullOrEmpty(scene.speaker)?"设为本场主播":"恢复自动判断";
     }
     static void renderScene(){
         updatingScene=true;
@@ -86,8 +91,8 @@ internal static partial class DesktopApp {
             var chooser=sc<ComboBox>("Choices");
             int n=Array.IndexOf(sceneIds,scene.prefs.active);
             if(chooser.SelectedIndex!=n){
-                sc<TextBox>("Search").Clear();sc<TextBox>("From").Clear();sc<TextBox>("To").Clear();
-                sc<TextBlock>("Alias").Text="可按译名、日文或读音查找。手动指定的译法优先。";
+                sc<TextBox>("Search").Clear();sc<TextBox>("From").Clear();sc<TextBox>("To").Clear();sc<TextBox>("Nick").Clear();
+                sc<TextBlock>("Alias").Text="选中主播后可补充简称，多个写法用 | 分隔。指定译法优先。";
             }
             chooser.SelectedIndex=n;
             chooser.IsEnabled=!active&&!sceneBusy;
@@ -95,7 +100,7 @@ internal static partial class DesktopApp {
             sync.Visibility=scene.online?Visibility.Visible:Visibility.Collapsed;
             sync.Content=sceneBusy?"更新中…":"联网更新名单";
             sync.IsEnabled=!sceneBusy;
-            sc<TextBlock>("Desc").Text=scene.description;
+            sc<TextBlock>("Desc").Text=String.IsNullOrEmpty(scene.speaker)?scene.description:"本场主播    "+scene.speaker+"    ·    停止翻译后自动重置";
             int count=scene.prefs.items.Count(r=>r.pack==scene.prefs.active);
             sc<TextBlock>("Counts").Text=(scene.online?scene.names+" 位主播    ·    "+scene.groups+" 个组合及候选":scene.rows.Count+" 条词条")+
                 "    ·    自定义 "+count+" / 128"+(String.IsNullOrEmpty(scene.date)?"":"    ·    更新于 "+scene.date);
@@ -143,12 +148,20 @@ internal static partial class DesktopApp {
             if(row==null||updatingScene)return;
             sc<TextBox>("From").Text=row.source;
             sc<TextBox>("To").Text=row.target;
-            string aliases=(row.alias+" "+row.guard).Trim().Replace("|","  ·  ");
+            sc<TextBox>("Nick").Text=row.extra??"";
+            sc<Button>("Focus").IsEnabled=!sceneBusy && (row.kind=="name"||!String.IsNullOrEmpty(scene.speaker));
+            sc<Button>("Focus").Content=row.kind=="name"&&row.source!=scene.speaker?"设为本场主播":"恢复自动判断";
+            string aliases=String.Join("  ·  ",(row.alias+"|"+row.guard).Split('|').Concat(row.shortNames??new string[0]).Where(x=>x.Length>0).Distinct());
             sc<TextBlock>("Alias").Text=aliases.Length>0?"别名和读音    "+aliases:row.line;
             sc<TextBlock>("Alias").ToolTip=row.tip;
             sc<Button>("Delete").IsEnabled=row.custom&&!sceneBusy;
         };
-        sc<Button>("Save").Click+=(s,e)=>sendObject(new{action="scenes",op="set",source=sc<TextBox>("From").Text.Trim(),target=sc<TextBox>("To").Text.Trim()});
+        sc<TextBox>("From").TextChanged+=(s,e)=>{sc<TextBox>("Nick").Clear();};
+        sc<Button>("Focus").Click+=(s,e)=>{
+            var r=sc<ListBox>("Terms").SelectedItem as SceneRow;
+            sendObject(new{action="scenes",op="focus",source=r!=null&&r.kind=="name"&&r.source!=scene.speaker?r.source:""});
+        };
+        sc<Button>("Save").Click+=(s,e)=>sendObject(new{action="scenes",op="set",source=sc<TextBox>("From").Text.Trim(),target=sc<TextBox>("To").Text.Trim(),guard=sc<TextBox>("Nick").Text.Trim().Replace('｜','|')});
         sc<Button>("Delete").Click+=(s,e)=>{
             var row=sc<ListBox>("Terms").SelectedItem as SceneRow;
             if(row!=null&&row.custom)sendObject(new{action="scenes",op="remove",source=row.source});
@@ -166,7 +179,7 @@ internal static partial class DesktopApp {
         if(scenePanel!=null||scene==null)return;
         buildScenes();
         var w=new Window{Title="场景包与专用词表",Content=scenePanel,Owner=window,WindowStartupLocation=WindowStartupLocation.CenterOwner,
-            Width=612,Height=672,MinWidth=550,MinHeight=576,Background=paint("#0C1120")};
+            Width=626,Height=696,MinWidth=566,MinHeight=608,Background=paint("#0C1120")};
         try{w.ShowDialog();}finally{scenePanel=null;}
     }
     static void checkScenes(string output){

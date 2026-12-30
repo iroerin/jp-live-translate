@@ -62,5 +62,46 @@ if ($script:captionRows[0].original.Visibility -ne 'Collapsed' -or $script:capti
 $fixture.latest=$null
 Update-LyricView $fixture
 if ($script:idleLabel.Visibility -ne 'Visible' -or @($script:captionRows | Where-Object {$_.zh.Text -or $_.ja.Text}).Count){throw 'Stale subtitles'}
+# Exercise the in-window controls without sending anything over HTTP.
+Initialize-CaptionTools
+$fixture.latest=@{pairs=@(foreach($i in 1..6){@{id=$i;primary="translation $i";secondary="original $i"}})}
+$fixture.menu | Add-Member -NotePropertyMembers @{original='Source';opacity='Background';groups='rows';lock='Lock';unlock='Unlock';through='Pass';colorsLabel='Color'}
+$fixture.settings.backgroundOpacity=50
+$fixture.settings.fontSize=30
+$fixture.settings.sourceSize=16
+Update-LyricView $fixture
+function Send-CaptionOption($sender) {
+  foreach ($key in $sender.Tag.Keys) { $script:captionPrefs.$key=$sender.Tag[$key] }
+  Update-CaptionTools
+  Set-CaptionStyle $script:captionPrefs
+}
+Set-ToolVisibility $true
+foreach ($press in 'Larger','Fade','LessRows','OriginalToggle','PinToggle','PaletteToggle') {
+  $script:controls[$press].RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+}
+if (!$script:locked -or $script:controls.Grip.IsEnabled -or $script:controls.SizeText.Text -ne '32' -or
+    $script:controls.AlphaText.Text -ne '45%' -or $script:controls.RowsText.Text -ne '5 rows' -or
+    $script:captionPrefs.showSource -or $script:colorDots.Count -ne 6) {throw 'Toolbar controls failed'}
+Invoke-ToolOption 'PinToggle'
+Invoke-ToolOption 'OriginalToggle'
+Invoke-ToolOption 'MoreRows'
+$fixture.settings.fontSize=52
+$fixture.settings.sourceSize=36
+foreach ($w in 1040,760,492,374) {
+  $script:window.Width=$w
+  $script:lastStyle=''
+  Update-LyricView $fixture
+  $surface.Measure([Windows.Size]::new($w,540))
+  $surface.Arrange([Windows.Rect]::new(0,0,$w,$surface.DesiredSize.Height))
+  $surface.UpdateLayout()
+  $last=$script:captionRows[5].root
+  if ($script:locked -or $script:toolsBox.ActualWidth -gt $w -or $last.ActualHeight -lt 9 -or
+    $script:toolsBox.TranslatePoint([Windows.Point]::new(0,$script:toolsBox.ActualHeight),$surface).Y -gt 540) {
+    throw "Tools or text overflow at $w"
+  }
+}
+Invoke-ToolOption 'PassToggle'
+if (!$script:captionPrefs.clickThrough -or $script:toolsBox.Visibility -ne 'Collapsed') {throw 'Click-through did not collapse tools'}
+'Inline tools, position lock, colour swatches, 374-1040 px, six large pairs PASS'
 $script:window.Close()
 'Overlay 1 through 6 pairs, source toggle, long text, unpaired and idle PASS'

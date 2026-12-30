@@ -159,7 +159,7 @@ internal static partial class DesktopApp {
             bg.Opacity=c.backgroundOpacity/100.0;
             control<Border>("SampleBackdrop").Background=bg;
             txt("ThroughHint").Text=c.clickThrough?"鼠标穿透已开启。要移动字幕或使用右键菜单，请先在这里关闭穿透。":
-                "拖动悬浮窗即可移动。右键点击字幕或点齿轮，可随时调整样式。";
+                "点按字幕展开工具栏，拖动可移动位置。右键可单独调整日文字号。";
         }
         void apply(){
             if(loading)return;

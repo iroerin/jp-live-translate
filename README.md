@@ -13,7 +13,7 @@ Windows x64 桌面应用与 DeepSeek Harness 插件。桌面版可以直接听�
 
 ## 桌面版场景包
 
-主窗口底部点 **场景 · 通用直播**。停止翻译后选择场景，程序自动保存选择。六个场景已随桌面版安装，也可以[单独下载全部 JSON 词表](https://github.com/iroerin/jp-live-translate/releases/download/v0.16.0/JP-Scene-Packs-v0.16.0.zip)。
+主窗口底部点 **场景 · 通用直播**。停止翻译后选择场景，程序自动保存选择。六个场景已随桌面版安装，也可以[单独下载全部 JSON 词表](https://github.com/iroerin/jp-live-translate/releases/download/v0.17.0/JP-Scene-Packs-v0.17.0.zip)。
 
 | 场景 | 用途 |
 | --- | --- |
@@ -25,6 +25,10 @@ Windows x64 桌面应用与 DeepSeek Harness 插件。桌面版可以直接听�
 | [日企会议](packs/meeting.json) | 商务礼貌表达、会议纪要、交期和报价等术语。仅允许本地模型或日文识别，不调用在线翻译和识曲。 |
 
 学习和会议会停用歌回辅助，暂停直播口癖的学习与应用。切回直播包会恢复之前的歌回偏好。会议包沿用选定音源，默认只听电脑播放的声音，不会自动加入会议或收录自己的麦克风。轻量翻译模型主要依靠词表和固定译法，大模型还会调整翻译指令。请核对会议中的金额、日期、责任人等重要内容。
+
+### 本场主播与简称
+
+如果从直播中途开始听，在「场景」中选中主播，点「设为本场主播」。停止翻译或切换场景后重置。也可以选中词条，在「简称」里用 | 分开填写常见叫法，点「保存词条」。例如町田ちま的简称可填 ちま|まちた。程序会结合称呼、自我介绍和留言语境判断，重名时优先本场主播。日文原文保留识别结果，个人学习关闭时也能用。
 
 ### 更新主播名单
 
@@ -72,18 +76,20 @@ Windows x64 桌面应用与 DeepSeek Harness 插件。桌面版可以直接听�
 
 ## 四档离线翻译与悬浮字幕
 
-先解压 [Windows x64 主程序](https://github.com/iroerin/jp-live-translate/releases/download/v0.16.0/JP-Live-Translate-v0.16.0-windows-x64.zip)。下面是四个可选下载入口，均不含权重。
+先解压 [Windows x64 主程序](https://github.com/iroerin/jp-live-translate/releases/download/v0.17.0/JP-Live-Translate-v0.17.0-windows-x64.zip)。下面是四个可选下载入口，均不含权重。
 
 | 档位 | 模型与翻译权重大小 | GitHub 下载入口 |
 | --- | --- | --- |
-| CPU 轻量 | OPUS-MT INT8，约 80 MB | [下载 OPUS](https://github.com/iroerin/jp-live-translate/releases/download/v0.16.0/JP-Model-CPU-Lite-OPUS.exe) |
-| CPU 高配 | [混元翻译 1.8B](https://huggingface.co/tencent/HY-MT1.5-1.8B-GGUF)，约 1.1 GB | [下载 HY-MT](https://github.com/iroerin/jp-live-translate/releases/download/v0.16.0/JP-Model-CPU-High-HY-MT.exe) |
-| GPU 轻量 | [Qwen3 4B Instruct](https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF)，约 2.3 GB | [下载 Qwen3](https://github.com/iroerin/jp-live-translate/releases/download/v0.16.0/JP-Model-GPU-Lite-Qwen3.exe) |
-| GPU 高配 | Sakura GalTransl 7B，约 4.3 GB | [下载 Sakura](https://github.com/iroerin/jp-live-translate/releases/download/v0.16.0/JP-Model-GPU-High-Sakura.exe) |
+| CPU 轻量 | OPUS-MT INT8，约 80 MB | [下载 OPUS](https://github.com/iroerin/jp-live-translate/releases/download/v0.17.0/JP-Model-CPU-Lite-OPUS.exe) |
+| CPU 高配 | [混元翻译 1.8B](https://huggingface.co/tencent/HY-MT1.5-1.8B-GGUF)，约 1.1 GB | [下载 HY-MT](https://github.com/iroerin/jp-live-translate/releases/download/v0.17.0/JP-Model-CPU-High-HY-MT.exe) |
+| GPU 轻量 | [Qwen3 4B Instruct](https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF)，约 2.3 GB | [下载 Qwen3](https://github.com/iroerin/jp-live-translate/releases/download/v0.17.0/JP-Model-GPU-Lite-Qwen3.exe) |
+| GPU 高配 | Sakura GalTransl 7B，约 4.3 GB | [下载 Sakura](https://github.com/iroerin/jp-live-translate/releases/download/v0.17.0/JP-Model-GPU-High-Sakura.exe) |
 
 点主窗口的「悬浮字幕设置」即可预览和调整样式。每组上方是译文，下方是对应的日文原文，最多显示 6 组。可分别设置两种文字的字号与颜色、背景色和不透明度，也可隐藏原文、设置自动显示或恢复默认。长句和屏幕放不下的多行会适当缩小。正常退出桌面版会保留设置。
 
-拖动悬浮窗可移动位置，右键或点齿轮可快速调整。开启鼠标穿透后，点击会落到下面的程序。要移动字幕，请在主窗口的「悬浮字幕设置」里关闭穿透。
+点一下字幕或齿轮展开工具栏，再点一次收起。用 A− 和 A+ 改字号，点「背景」旁的加减号调不透明度，也能切换原文、组数和配色。拖动字幕可以移动位置，拖动工具栏右端的双向箭头可调宽度。锁定后仍能点按解锁，窗口高度随文字自动调整。右键可单独设置日文字号。开启穿透后，请在主窗口的「悬浮字幕设置」中关闭穿透。
+
+主窗口的模型菜单显示当前选择和安装状态，点未安装的模型可进入下载页。
 
 右上角「使用指南」提供快速开始、歌回识曲、场景与隐私和版本更新入口。「检查更新」会按需访问 GitHub 最新正式版，检测到新版可在浏览器下载。更新前请退出应用，解压后保留原来的 models 文件夹。
 
@@ -103,6 +109,7 @@ GitHub 发布页也提供四个 JP-Model 开头的入口。先打开同一版本
 
 主窗口在「歌回辅助」右侧点开菜单，直播翻唱推荐选「网易云 · 翻唱」。新安装默认只在本机检测歌声。正常退出会记住选择。联网模式在检测到连续歌声后自动识曲，也可以点「识曲一次」。未命中会换一段重试，期间照常翻译。
 
+- 快速唱念、电子伴奏和弱歌声会结合连续多个声音片段来判断。遇到明确报出的「いますぐ輪廻」或「イガク」，联网模式会在检测到开唱后用规范曲名查询所选曲库。报曲和指纹不一致时先保留候选，用后续声音与本机识别结果核对。一般聊天中的「医学」不会作为报曲发送。只有此前已允许的联网识曲模式才会联系相应曲库。
 - 开唱后的前 30 秒优先识别。网易云最快在积累 6 秒有效唱段后开始核对，未命中时会换段重试。前奏清晰时可利用开唱前的音乐，立体声会尝试提取左右声道的差异，单声道会尝试保留重复出现的声音。原混音仍用于转写。伴奏命中后需结合唱词或报出的歌名确认。30 秒是目标，受曲库、网络、混音和翻唱版本影响，不能保证每次命中。证据不足时保留候选并继续同传。
 - 联网识曲仅向所选服务发送混音与伴奏的指纹，不发送录音。额外的伴奏核对最多三轮，锁定歌曲后停止。仅本机模式不联网识曲。
 - 网易云 · 翻唱先尝试指纹。未命中时，程序在本机挑选最近的日文唱词，用网易云歌词检索找歌，每次最多两条，每条不超过 18 个字，间隔至少 20 秒。没有可用分句时会复用本机语音模型补听最近 5 秒。系统混音可能夹入其他应用的声音。该模式的识曲只使用网易云，不会调用 AI 猜歌，也不上传录音。翻译服务仍由你单独选择。
@@ -152,6 +159,8 @@ GitHub 发布页也提供四个 JP-Model 开头的入口。先打开同一版本
 
 [Music Lyrics](https://github.com/yuerana/music-lyrics) 使用语音转写辅助直播翻唱对词。[Auto-Song-Cutter](https://github.com/ngrict/Auto-Song-Cutter) 对不同位置的音频片段分别尝试指纹匹配。本项目在直播中轮换片段，使用网易云歌词索引查询候选，并在本机核对时间轴。自动测试使用自编的车站播报文字、模拟响应和可选的本地日语语音，不代表真实曲库命中率。
 
+[Ameya-Clips](https://github.com/alprazolam-odv/Ameya-Clips) 区分歌声、伴奏和说话。[CoverHunter](https://github.com/Liu-Feng-deeplearning/CoverHunter) 研究跨版本歌曲检索。本程序复用本机声音分类器和已选曲库，没有打包参考录音或这两个项目的模型。[Simul-Subtitle](https://github.com/KorenKrita/simul-subtitle) 的点按展开、拖动和锁定交互为悬浮字幕提供了设计参考。
+
 ## 开发和验证
 
 在 Windows x64 上准备 Node.js 24、pnpm、带 pip 的 Python 3 和 .NET Framework 4.8。PowerShell 中运行以下命令。
@@ -171,6 +180,7 @@ node tests/cover-search.mjs
 node tests/song-position.mjs
 node tests/song-lock.mjs
 node tests/song-speed.mjs
+node tests/song-vocal.mjs
 powershell.exe -NoProfile -File tests/playback-layout.ps1
 node tests/api-test.mjs
 node tests/pressure-test.mjs

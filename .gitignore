@@ -82,6 +82,7 @@
 !/tests/song-position.mjs
 !/tests/song-lock.mjs
 !/tests/song-speed.mjs
+!/tests/song-vocal.mjs
 !/tests/playback-layout.ps1
 !/sound-events.js
 !/personal.js

@@ -612,7 +612,7 @@ export function mount(ctx, desktop = false) {
         const isDraft = entry.draft === true
         const eligible=personal && !isDraft && !entry.songTitle && !scenes?.quiet && learningEpoch.get(entry)===personal.generation
         const plan=eligible?personal.plan(source):null
-        const terms=!entry.songTitle && scenes?.prepare(source,eligible?personal:null)
+        const terms=!entry.songTitle && scenes?.prepare(source,eligible?personal:null,!isDraft && capture.active)
         const override=plan?.exact && (plan.manual || !terms)
         const personalize=value=>{
           if(override)return personal.finish(plan,value)
@@ -838,7 +838,7 @@ export function mount(ctx, desktop = false) {
     const method = req.method || 'GET'
 
     if (method === 'GET' && route === '/state') { sendJson(res, 200, publicState(new URL(req.url, origin).searchParams.has('compact'))); return }
-    if (method === 'GET' && route === '/health') { sendJson(res, 200, { ok: true, version: '0.16.0', api: API, origin, asr: asr.phase, capture: capture.active, lyrics: lyrics.phase }); return }
+    if (method === 'GET' && route === '/health') { sendJson(res, 200, { ok: true, version: '0.17.0', api: API, origin, asr: asr.phase, capture: capture.active, lyrics: lyrics.phase }); return }
     if (method === 'GET' && route === '/icon.svg') { sendFile(res, join(HERE, 'icon.svg'), 'image/svg+xml'); return }
     if (method === 'GET' && route === '/helper') { sendFile(res, join(HERE, 'helper.html'), 'text/html; charset=utf-8'); return }
     if (method === 'GET' && route === '/audio-worklet.js') { sendFile(res, join(HERE, 'audio-worklet.js'), 'application/javascript; charset=utf-8'); return }
@@ -852,6 +852,8 @@ export function mount(ctx, desktop = false) {
         settings: { ...lyricsSettings }, latest: latestLyric(),
         menu: {fontSize:'译文字号',sourceSize:'原文字号',fontColor:'译文颜色',sourceColor:'原文颜色',
           backgroundColor:'背景颜色',backgroundOpacity:'背景不透明度',lines:'字幕组数',showSource:'显示日文原文',
+          original:'原文',lock:'锁定',unlock:'解锁',through:'穿透',back:'底色',groups:'组',size:'字号',opacity:'背景',colorsLabel:'配色',
+          toolbar:'点按展开工具栏，拖动可移动字幕',resize:'左右拖动调整宽度',collapse:'收起工具栏',
           clickThrough:'开启鼠标穿透（在主窗口关闭）',failed:'修改失败，请在主窗口重试。',
           colors:[['#FFFFFF','白色'],['#D4E8FF','浅蓝'],['#82F0D4','薄荷'],['#FFE89C','淡黄'],['#FFC9DA','浅粉'],
             ['#C8BCFF','薰衣草'],['#0D1322','墨蓝'],['#000000','黑色']]},
@@ -1056,6 +1058,7 @@ export function mount(ctx, desktop = false) {
       const sessionId = cleanSession(body.sessionId)
       if (sessionId && sessionId === capture.sessionId && capture.active) {
         capture.connected = false; capture.active = false; capture.level = 0; capture.lastSeen = asrLastUse = Date.now()
+        if (scenes) { scenes.resetSpeaker(); scenes.revision++ }
         conversation.reset()
         personal?.begin('')
         if (song.current) asr.reset()
@@ -1105,6 +1108,7 @@ export function mount(ctx, desktop = false) {
       if (capture.connected && now - capture.lastSeen > MAX_CAPTURE_GAP_MS) {
         // Remember the ID so the same helper can resume without erasing its history.
         capture.connected = false; capture.active = false; capture.level = 0
+        if (scenes) { scenes.resetSpeaker(); scenes.revision++ }
         asrLastUse = now
         conversation.reset()
         personal?.begin('')

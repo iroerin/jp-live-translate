@@ -139,7 +139,7 @@ internal static partial class DesktopApp {
     static void packEvents(string[] args) {
         foreach(var t in tiers) {
             var pack=t;
-            var wake=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\JPTranslate016-"+pack[0]);
+            var wake=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\JPTranslate017-"+pack[0]);
             requests.Add(wake);
             ThreadPool.RegisterWaitForSingleObject(wake,(state,timedOut)=>{
                 if(!closing)window.Dispatcher.BeginInvoke(new Action(()=>requestPack(pack)));
@@ -157,22 +157,23 @@ internal static partial class DesktopApp {
         if(MessageBox.Show(window,pack[2]+"\n"+pack[3]+"\n\n"+prompt,"选择离线模型",MessageBoxButton.OKCancel,MessageBoxImage.Information)==MessageBoxResult.OK)
             send((installed.Contains(pack[0])?"engine ":"pack ")+pack[0]);
     }
-    static void modelMenu(){
-        var menu=new ContextMenu();
+    static void modelMenu(){makeModelMenu().IsOpen=true;}
+    static ContextMenu makeModelMenu(){
+        var menu=picker("Translate");
         foreach(var t in tiers) {
             var pack=t;
             bool ready=installed.Contains(pack[0]);
-            var item=new MenuItem {Header=pack[1]+"    "+pack[2]+(ready?"":"    ↓ 下载"),IsChecked=chosen==pack[0],Padding=new Thickness(10,6,12,6)};
+            var item=new MenuItem {Header=pack[1]+"    "+pack[2],Tag=ready?"已安装":"下载 ↓",IsChecked=chosen==pack[0],Padding=new Thickness(10,6,12,6)};
             item.Click+=(s,e)=>{if(ready)send("engine "+pack[0]);else showModels(false);};
             menu.Items.Add(item);
         }
-        menu.Items.Add(new Separator());
-        if(!meetingScene && cloudReady) choice(menu,"在线 API    "+trimModel(cloudModel),"engine cloud",true);
-        var api=new MenuItem{Header="配置在线 API…",Padding=new Thickness(10,6,12,6)};
+        menu.Items.Add(new Separator {Style=(Style)view.FindResource("PickerDivider")});
+        if(!meetingScene && cloudReady) choice(menu,"在线 API    "+trimModel(cloudModel),"engine cloud",true,"已配置");
+        var api=new MenuItem{Header="配置在线 API",Tag="设置 ›",Padding=new Thickness(10,6,12,6)};
         api.Click+=(s,e)=>showModels(true);menu.Items.Add(api);
-        if(!meetingScene)choice(menu,"Bing   ·   将文字发送给 Microsoft","engine bing",true);
-        choice(menu,"只显示日文","engine source",true);
-        menu.PlacementTarget=button("Translate");menu.IsOpen=true;
+        if(!meetingScene)choice(menu,"Bing   ·   将文字发送给 Microsoft","engine bing",true,"在线");
+        choice(menu,"只显示日文","engine source",true,"仅识别");
+        return stylePicker(menu);
     }
     static void tab(bool onlineTab) {
         option<StackPanel>("LocalView").Visibility=onlineTab?Visibility.Collapsed:Visibility.Visible;

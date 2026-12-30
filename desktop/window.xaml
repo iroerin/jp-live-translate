@@ -23,6 +23,79 @@
         </Setter.Value>
       </Setter>
     </Style>
+    <Style x:Key="Picker" TargetType="ContextMenu">
+      <Setter Property="FontFamily" Value="Microsoft YaHei UI"/>
+      <Setter Property="FontSize" Value="13"/>
+      <Setter Property="MinWidth" Value="336"/>
+      <Setter Property="MaxWidth" Value="400"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ContextMenu">
+            <Border Background="#192A40" BorderBrush="#395366" BorderThickness="1" CornerRadius="10" Padding="5">
+              <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" MaxHeight="436">
+                <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle"/>
+              </ScrollViewer>
+            </Border>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="PickerDivider" TargetType="Separator">
+      <Setter Property="Template">
+        <Setter.Value><ControlTemplate TargetType="Separator">
+          <Border Height="1" Background="#344B61" Margin="12,5"/>
+        </ControlTemplate></Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="PickerRow" TargetType="MenuItem">
+      <Setter Property="Foreground" Value="#DDEDF7"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="MenuItem">
+            <Border x:Name="Tile" CornerRadius="7" Padding="11,9,11,9" Margin="0,1" Background="Transparent">
+              <Grid>
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="20"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Name="Tick" Text="&#xE73E;" FontFamily="Segoe MDL2 Assets" Foreground="#6AE5CA" FontSize="12" Visibility="Hidden" VerticalAlignment="Center"/>
+                <TextBlock Grid.Column="1" Text="{TemplateBinding Header}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                <TextBlock Grid.Column="2" x:Name="Meta" Margin="16,0,0,0" VerticalAlignment="Center" Text="{TemplateBinding Tag}" FontSize="11.5" Foreground="#9AB4D4"/>
+              </Grid>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="Tick" Property="Visibility" Value="Visible"/>
+                <Setter TargetName="Tile" Property="Background" Value="#1E404B"/>
+                <Setter TargetName="Meta" Property="Foreground" Value="#77E6CD"/>
+                <Setter Property="Foreground" Value="#98F4DE"/>
+              </Trigger>
+              <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Tile" Property="Background" Value="#31576A"/></Trigger>
+              <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Tile" Property="Opacity" Value=".48"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="PickerButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+      <Setter Property="Background" Value="#20374A"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Box" Background="{TemplateBinding Background}" BorderBrush="#365565" BorderThickness="1" CornerRadius="8" Padding="12,7">
+              <DockPanel>
+                <TextBlock DockPanel.Dock="Right" Margin="8,0,0,0" FontFamily="Segoe MDL2 Assets" FontSize="11" Text="&#xE70D;" Foreground="#81E2D1" VerticalAlignment="Center"/>
+                <TextBlock Text="{TemplateBinding Content}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Foreground="#C9EBF9"/>
+              </DockPanel>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="#73DCC7"/></Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="#73DCC7"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
     <Style TargetType="ComboBox">
       <Setter Property="Background" Value="#20334A"/>
       <Setter Property="Foreground" Value="#CCE9F6"/>
@@ -95,7 +168,7 @@
         </Border>
         <StackPanel Margin="13,0,0,0" VerticalAlignment="Center">
           <TextBlock Text="日语同传" FontSize="20" FontWeight="DemiBold"/>
-          <TextBlock Text="JP LIVE TRANSLATE    ·    0.16.0" FontFamily="Segoe UI Semibold" FontSize="10" Foreground="#879DCB" Margin="1,2,0,0"/>
+          <TextBlock Text="JP LIVE TRANSLATE    ·    0.17.0" FontFamily="Segoe UI Semibold" FontSize="10" Foreground="#879DCB" Margin="1,2,0,0"/>
         </StackPanel>
       </StackPanel>
       <StackPanel HorizontalAlignment="Right" Orientation="Horizontal" VerticalAlignment="Center">
@@ -158,7 +231,7 @@
       <Grid Margin="0,0,0,12">
         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="10"/><ColumnDefinition Width="*"/><ColumnDefinition Width="10"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
         <Button x:Name="Input" Content="音源 · 系统声音" ToolTip="切换系统播放声和单独分享 Chrome 标签页"/>
-        <Button x:Name="Translate" Grid.Column="2" Content="本地轻量  ▾" ToolTip="选择翻译引擎"/>
+        <Button x:Name="Translate" Grid.Column="2" Style="{StaticResource PickerButton}" Content="本地轻量" ToolTip="选择翻译引擎"/>
         <Button x:Name="Mode" Grid.Column="4" Content="稳定字幕 · 定稿" ToolTip="切换定稿和实时草稿"/>
       </Grid>
       <Grid>
@@ -177,7 +250,7 @@
       <StackPanel>
         <DockPanel LastChildFill="True">
           <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-            <Button x:Name="SongMode" Style="{StaticResource Quiet}" Content="本机检测  ▾"/>
+            <Button x:Name="SongMode" Style="{StaticResource PickerButton}" Content="本机检测"/>
             <Button x:Name="StartSong" Style="{StaticResource Quiet}" Content="从首句跟词" Visibility="Collapsed"/>
             <Button x:Name="Identify" Style="{StaticResource Quiet}" Content="识曲一次"/>
             <Button x:Name="Import" Style="{StaticResource Quiet}" Content="导入 LRC"/>

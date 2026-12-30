@@ -43,6 +43,7 @@ $script:xaml = @'
         <RowDefinition Height="Auto"/>
         <RowDefinition Height="Auto"/>
         <RowDefinition Height="Auto"/>
+        <RowDefinition Height="Auto"/>
       </Grid.RowDefinitions>
       <Grid Grid.Row="0" Height="18">
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center">
@@ -75,6 +76,81 @@ $script:xaml = @'
       <StackPanel x:Name="Pairs" Grid.Row="1"/>
       <TextBlock x:Name="Idle" Grid.Row="2" TextAlignment="Center" Margin="0,8,0,0"
                  FontSize="21" Foreground="#F4E8F2FF"/>
+      <Border Grid.Row="3" x:Name="Tools" HorizontalAlignment="Center" Background="#FB132031" Padding="7,6"
+              BorderBrush="#455A7286" BorderThickness="1" CornerRadius="17" Margin="-18,12,-18,0" Visibility="Collapsed">
+        <Border.Resources>
+          <Style TargetType="Button">
+            <Setter Property="Margin" Value="2"/>
+            <Setter Property="Background" Value="#243448"/>
+            <Setter Property="Foreground" Value="#DCEBF8"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="MinHeight" Value="30"/>
+            <Setter Property="MinWidth" Value="30"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Padding" Value="8,4"/>
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Template">
+              <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                  <Border CornerRadius="9" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+                    <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                  </Border>
+                  <ControlTemplate.Triggers>
+                    <Trigger Property="IsMouseOver" Value="True"><Setter Property="Opacity" Value=".77"/></Trigger>
+                    <Trigger Property="IsPressed" Value="True"><Setter Property="Opacity" Value=".52"/></Trigger>
+                    <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".35"/></Trigger>
+                  </ControlTemplate.Triggers>
+                </ControlTemplate>
+              </Setter.Value>
+            </Setter>
+          </Style>
+          <Style TargetType="TextBlock">
+            <Setter Property="Foreground" Value="#CDE1F6"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Margin" Value="5,0"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+          </Style>
+          <Style TargetType="StackPanel">
+            <Setter Property="Orientation" Value="Horizontal"/>
+            <Setter Property="Margin" Value="3,0"/>
+          </Style>
+        </Border.Resources>
+        <StackPanel Orientation="Vertical">
+          <WrapPanel HorizontalAlignment="Center">
+            <StackPanel>
+              <Button x:Name="Smaller" Content="A&#x2212;"/>
+              <TextBlock x:Name="SizeText" MinWidth="16" TextAlignment="Center"/>
+              <Button x:Name="Larger" Content="A+"/>
+            </StackPanel>
+            <StackPanel>
+              <TextBlock x:Name="AlphaLabel"/>
+              <Button x:Name="Fade" Content="&#x2212;"/>
+              <TextBlock x:Name="AlphaText" MinWidth="32" TextAlignment="Center"/>
+              <Button x:Name="Darken" Content="+"/>
+            </StackPanel>
+            <StackPanel>
+              <Button x:Name="LessRows" Content="&#x2212;"/>
+              <TextBlock x:Name="RowsText" MinWidth="28" TextAlignment="Center"/>
+              <Button x:Name="MoreRows" Content="+"/>
+            </StackPanel>
+            <Button x:Name="OriginalToggle"/>
+            <Button x:Name="PaletteToggle"/>
+            <Button x:Name="PinToggle"/>
+            <Button x:Name="PassToggle"/>
+            <Button x:Name="Collapse" Content="&#xE70D;" FontFamily="Segoe MDL2 Assets"/>
+            <Thumb x:Name="Grip" Width="28" Height="30" Cursor="SizeWE">
+              <Thumb.Template>
+                <ControlTemplate TargetType="Thumb">
+                  <Grid Background="Transparent">
+                    <Path Data="M5,15 L23,15 M9,11 L5,15 L9,19 M19,11 L23,15 L19,19" Stroke="#87E5CF" StrokeThickness="1.5"/>
+                  </Grid>
+                </ControlTemplate>
+              </Thumb.Template>
+            </Thumb>
+          </WrapPanel>
+          <WrapPanel x:Name="ColorChoices" Visibility="Collapsed" HorizontalAlignment="Center" Margin="0,5,0,0"/>
+        </StackPanel>
+      </Border>
     </Grid>
   </Border>
 </Window>
@@ -120,6 +196,133 @@ function Initialize-CaptionRows {
   })
 }
 
+function Update-CaptionTools {
+  if (!$script:captionPrefs -or !$script:toolsBox -or $script:toolsBox.Visibility -ne 'Visible') { return }
+  $prefs = $script:captionPrefs
+  $m = $script:captionMenu
+  $b = $script:controls
+  $b.SizeText.Text = [string]$prefs.fontSize
+  $b.AlphaText.Text = "$($prefs.backgroundOpacity)%"
+  $b.AlphaLabel.Text = $m.opacity
+  $b.RowsText.Text = "$($prefs.lines) $($m.groups)"
+  $b.OriginalToggle.Content = $m.original
+  $b.PassToggle.Content = $m.through
+  $b.PassToggle.ToolTip = $m.clickThrough
+  $b.Grip.ToolTip = $m.resize
+  $b.Collapse.ToolTip = $m.collapse
+  $b.PaletteToggle.Content = $m.colorsLabel
+  $b.PinToggle.Content = if ($script:locked) { $m.unlock } else { $m.lock }
+  $b.Grip.IsEnabled = !$script:locked
+  $b.Grip.Opacity = if ($script:locked) { .28 } else { 1 }
+  foreach ($n in 'Smaller','Larger') { $b[$n].ToolTip = $m.fontSize }
+  foreach ($n in 'Fade','Darken') { $b[$n].ToolTip = $m.backgroundOpacity }
+  foreach ($n in 'LessRows','MoreRows') { $b[$n].ToolTip = $m.lines }
+  $b.Smaller.IsEnabled = $prefs.fontSize -gt 16
+  $b.Larger.IsEnabled = $prefs.fontSize -lt 52
+  $b.Fade.IsEnabled = $prefs.backgroundOpacity -gt 0
+  $b.Darken.IsEnabled = $prefs.backgroundOpacity -lt 100
+  $b.LessRows.IsEnabled = $prefs.lines -gt 1
+  $b.MoreRows.IsEnabled = $prefs.lines -lt 6
+  foreach ($k in 'OriginalToggle','PinToggle','PaletteToggle') {
+    $on = switch ($k) {
+      'OriginalToggle' { $prefs.showSource }
+      'PinToggle' { $script:locked }
+      'PaletteToggle' { $b.ColorChoices.Visibility -eq 'Visible' }
+    }
+    $b[$k].Background = [Windows.Media.Brush]$(if ($on) { '#6DE3C7' } else { '#243448' })
+    $b[$k].Foreground = [Windows.Media.Brush]$(if ($on) { '#0A3033' } else { '#DCEBF8' })
+  }
+  foreach ($dot in $script:colorDots) {
+    $dot.StrokeThickness = if ($prefs.($dot.Tag.key) -eq $dot.Tag.value) { 3.0 } else { .6 }
+  }
+}
+
+function Set-ToolVisibility([bool]$show) {
+  if (!$script:toolsBox) { return }
+  $script:toolsBox.Visibility = if ($show -and !$script:clickThroughApplied) { 'Visible' } else { 'Collapsed' }
+  if (!$show) { $script:controls.ColorChoices.Visibility = 'Collapsed' }
+  Update-CaptionTools
+  $script:lastStyle = ''
+  if ($script:captionPrefs) { Set-CaptionStyle $script:captionPrefs }
+}
+
+function Invoke-ToolOption([string]$name) {
+  $p = $script:captionPrefs
+  if (!$p -or $script:clickThroughApplied) { return }
+  $options = @{}
+  switch ($name) {
+    'Smaller' { $options.fontSize = [Math]::Max(16,[int]$p.fontSize-2) }
+    'Larger' { $options.fontSize = [Math]::Min(52,[int]$p.fontSize+2) }
+    'Fade' { $options.backgroundOpacity = [Math]::Max(0,[int]$p.backgroundOpacity-5) }
+    'Darken' { $options.backgroundOpacity = [Math]::Min(100,[int]$p.backgroundOpacity+5) }
+    'LessRows' { $options.lines = [Math]::Max(1,[int]$p.lines-1) }
+    'MoreRows' { $options.lines = [Math]::Min(6,[int]$p.lines+1) }
+    'OriginalToggle' { $options.showSource = !$p.showSource }
+    'PassToggle' { $options.clickThrough = $true; Set-ToolVisibility $false }
+    'PinToggle' { $script:locked = !$script:locked; Update-CaptionTools }
+    'Collapse' { Set-ToolVisibility $false }
+    'PaletteToggle' {
+      $colors = $script:controls.ColorChoices
+      if (!$colors.Children.Count) {
+        foreach ($key in 'fontColor','sourceColor','backgroundColor') {
+          $group = New-Object Windows.Controls.StackPanel
+          $label = New-Object Windows.Controls.TextBlock
+          $label.Text = $script:captionMenu.$key
+          $label.Foreground = [Windows.Media.Brush]'#CDE1F6'
+          [void]$group.Children.Add($label)
+          foreach ($entry in $script:captionMenu.colors) {
+            $tile = New-Object Windows.Controls.Button
+            $tile.Tag = @{$key=$entry[0]}
+            $tile.ToolTip = $entry[1]
+            $tile.Padding = '2'
+            $tile.Margin = '0'
+            $tile.MinWidth = 25
+            $tile.Background = 'Transparent'
+            $dot = New-Object Windows.Shapes.Ellipse
+            $dot.Height = $dot.Width = 19
+            $dot.Fill = [Windows.Media.Brush]$entry[0]
+            $dot.Stroke = [Windows.Media.Brush]'#5BD8BD'
+            $dot.Tag = @{key=$key;value=$entry[0]}
+            $script:colorDots += $dot
+            $tile.Content = $dot
+            $tile.Add_Click({ param($sender,$ev) Send-CaptionOption $sender })
+            [void]$group.Children.Add($tile)
+          }
+          [void]$colors.Children.Add($group)
+        }
+      }
+      $colors.Visibility = if ($colors.Visibility -eq 'Visible') { 'Collapsed' } else { 'Visible' }
+      Set-ToolVisibility $true
+    }
+  }
+  if ($options.Count) { Send-CaptionOption @{Tag=$options} }
+}
+
+function Initialize-CaptionTools {
+  $script:toolsBox = $script:window.FindName('Tools')
+  $script:controls = @{}
+  $script:locked = $false
+  $script:colorDots = @()
+  foreach ($n in 'Smaller','Larger','Fade','Darken','LessRows','MoreRows','OriginalToggle','PassToggle',
+    'PaletteToggle','PinToggle','Collapse','SizeText','AlphaText','AlphaLabel','RowsText','Grip','ColorChoices') {
+    $control = $script:window.FindName($n)
+    $script:controls[$n] = $control
+    if ($control -is [Windows.Controls.Button]) {
+      $control.Add_Click({param($sender,$ev) Invoke-ToolOption $sender.Name})
+    }
+  }
+  $script:controls.Grip.Add_DragDelta({
+    param($sender,$ev)
+    if ($script:locked) { return }
+    $width = [double]$script:window.Width + $ev.HorizontalChange * 2
+    $nextWidth = [Math]::Max(374.0,[Math]::Min([double][Windows.SystemParameters]::VirtualScreenWidth,$width))
+    $script:window.Left += ($script:window.Width-$nextWidth)/2
+    $script:window.Width = $nextWidth
+    $script:lastStyle = ''
+    Set-CaptionStyle $script:captionPrefs
+  })
+}
+
 function Set-CaptionStyle($settings) {
   $styleKey = "$($settings.backgroundOpacity)|$($settings.backgroundColor)|$($settings.fontSize)|$($settings.sourceSize)|$($settings.fontColor)|$($settings.sourceColor)|$($settings.lines)|$($settings.showSource)"
   if ($styleKey -eq $script:lastStyle) { return }
@@ -136,7 +339,12 @@ function Set-CaptionStyle($settings) {
   $source = [System.Windows.Media.Brush]$ja
   $h = $size*1.33
   if ($settings.showSource -ne $false) { $h += $small*1.4 }
-  $available = ($script:window.MaxHeight-58)/[Math]::Max(1,[int]$settings.lines)-8
+  $toolsHeight = 0
+  if ($script:toolsBox -and $script:toolsBox.Visibility -eq 'Visible') {
+    $script:toolsBox.Measure([Windows.Size]::new([Math]::Max(280.0,([double]$script:window.Width-70)),[double]::PositiveInfinity))
+    $toolsHeight = $script:toolsBox.DesiredSize.Height
+  }
+  $available = ($script:window.MaxHeight-58-$toolsHeight)/[Math]::Max(1,[int]$settings.lines)-8
   $factor = [Math]::Max(0.28,[Math]::Min(1.0,$available/$h))
   foreach ($slot in $script:captionRows) {
     $slot.zh.FontSize = $size
@@ -165,6 +373,9 @@ function Send-CaptionOption($sender) {
     try { $stream.Write($bytes,0,$bytes.Length) } finally { $stream.Dispose() }
     $response = $request.GetResponse()
     $response.Dispose()
+    foreach ($key in $sender.Tag.Keys) { $script:captionPrefs.$key = $sender.Tag[$key] }
+    Update-CaptionTools
+    Set-CaptionStyle $script:captionPrefs
   } catch { $script:idleLabel.Text = [string]$script:captionMenu.failed }
 }
 
@@ -238,9 +449,15 @@ function Update-LyricView($data) {
   if ($null -eq $data -or $null -eq $data.settings) { return }
   $script:captionPrefs = $data.settings
   $script:captionMenu = $data.menu
+  $previousStyle = $script:lastStyle
   Set-CaptionStyle $data.settings
+  if ($script:lastStyle -ne $previousStyle) { Update-CaptionTools }
+  if ($script:gear) { $script:gear.ToolTip = $data.menu.toolbar }
   $passThrough = [bool]$data.settings.clickThrough
-  if ($script:clickThroughApplied -ne $passThrough) { Set-ClickThrough $passThrough }
+  if ($script:clickThroughApplied -ne $passThrough) {
+    if ($passThrough) { Set-ToolVisibility $false }
+    Set-ClickThrough $passThrough
+  }
 
   $latest = $data.latest
   $limit = [Math]::Max(1,[Math]::Min(6,[int]$data.settings.lines))
@@ -307,7 +524,8 @@ try {
   $script:engineText = $script:window.FindName('EngineText')
   Initialize-CaptionRows
   $gear = $script:window.FindName('QuickSettings')
-  $gear.Add_Click({ Open-CaptionMenu })
+  Initialize-CaptionTools
+  $gear.Add_Click({ Set-ToolVisibility ($script:toolsBox.Visibility -ne 'Visible') })
   $script:window.Add_MouseRightButtonUp({ Open-CaptionMenu })
 
   $work = [System.Windows.SystemParameters]::WorkArea
@@ -351,9 +569,25 @@ try {
       $script:window.Close()
     }
   }
+  $script:pressAt = $null
   $script:window.Add_MouseLeftButtonDown({
-    if (-not $script:clickThroughApplied -and -not $gear.IsMouseOver) {
-      try { $script:window.DragMove() } catch {}
+    param($sender,$ev)
+    if ($script:clickThroughApplied -or $gear.IsMouseOver -or $script:toolsBox.IsMouseOver) { return }
+    $script:pressAt = $ev.GetPosition($script:window)
+  })
+  $script:window.Add_MouseMove({
+    param($sender,$ev)
+    if ($ev.LeftButton -ne 'Pressed') { $script:pressAt = $null; return }
+    if ($null -eq $script:pressAt -or $script:clickThroughApplied) { return }
+    $where = $ev.GetPosition($script:window)
+    if ([Math]::Abs($where.X-$script:pressAt.X) -lt 4 -and [Math]::Abs($where.Y-$script:pressAt.Y) -lt 4) { return }
+    $script:pressAt = $null
+    if (!$script:locked) { try { $script:window.DragMove() } catch {} }
+  })
+  $script:window.Add_MouseLeftButtonUp({
+    if ($null -ne $script:pressAt) {
+      $script:pressAt = $null
+      Set-ToolVisibility ($script:toolsBox.Visibility -ne 'Visible')
     }
   })
   $script:window.Add_Closed({
