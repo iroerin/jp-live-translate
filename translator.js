@@ -20,12 +20,13 @@ import { normalizeCaptionText, normalizeJapaneseSource } from './captioning.js'
 export const ENGINES = ['auto', 'compact', 'hy', 'qwen', 'sakura', 'cloud', 'dsh', 'bing']
 export const LLAMA_ENGINES = ['auto','hy','qwen','sakura']
 export const ENGINE_LABELS = {
+  personal:'个人译法',
   auto:'自动', compact:'CPU 轻量 · OPUS', hy:'CPU 高配 · 混元', qwen:'GPU 轻量 · Qwen3', cloud:'在线 API',
   sakura: '本地 Sakura',
   dsh: 'DSH 当前模型',
   bing: 'Bing 基础翻译',
 }
-export const ENGINE_SHORT = { hy:'混元 · CPU',qwen:'Qwen3 · GPU',cloud:'在线 API',compact: '轻量本地', lyrics: '双语歌词', sakura: 'Sakura', dsh: 'DSH 模型', bing: 'Bing', auto: '自动' }
+export const ENGINE_SHORT = { personal:'个人译法', hy:'混元 · CPU',qwen:'Qwen3 · GPU',cloud:'在线 API',compact: '轻量本地', lyrics: '双语歌词', sakura: 'Sakura', dsh: 'DSH 模型', bing: 'Bing', auto: '自动' }
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 export const DEFAULT_SAKURA_MODEL = join(HERE, 'models', 'llm', 'Sakura-Galtransl-7B-v3.7-IQ4_XS.gguf')
@@ -122,7 +123,7 @@ export const VTUBER_STYLE = [
 const LYRIC_STYLE = '你负责日语歌词的简体中文字幕。忠实保留原句的意象、语气、人称和省略，中文自然简短，保留专名。不要续写，不要使用直播话术，只输出这一行的译文。'
 
 /** Sakura was trained on a short-instruction + glossary + source template. */
-export function buildSakuraMessages(text, history = []) {
+export function buildSakuraMessages(text, history = [], toneHint = '') {
   // Keep the stable prefix short and reuse it across drafts. Inject only terms
   // heard in this line, leaving room for recent context and the actual response.
   const system = [
@@ -139,7 +140,7 @@ export function buildSakuraMessages(text, history = []) {
     + '参考以下术语表（可为空，格式为src->dst #备注）：\n' + terms + '\n\n'
     + '根据以上术语表的对应关系和备注，结合历史剧情和上下文，将下面的文本从日文翻译成简体中文：\n'
     + source
-  return [{ role: 'system', content: system }, { role: 'user', content: user }]
+  return [{ role: 'system', content: system+toneHint }, { role: 'user', content: user }]
 }
 
 export const DSH_SYSTEM = [
@@ -475,7 +476,7 @@ export class SakuraService {
     this.stop()
   }
 
-  async translate(text, { history = [], signal, lyric = false } = {}) {
+  async translate(text, { history = [], signal, lyric = false, tone = '' } = {}) {
     throwIfAborted(signal)
     if (this.phase !== 'ready' || !this.child) {
       const ok = await this.start()
@@ -483,6 +484,8 @@ export class SakuraService {
     }
     throwIfAborted(signal)
     const child = this.child
+    // Only fixed sentence particles from the local profile can enter a prompt.
+    const toneHint=!lyric && tone ? ' 本句出现了常用句尾，语境合适时用“'+tone+'”保留口语语气。' : ''
     const timeout = timeoutSignal(signal, this.device === 'cpu' ? 25000 : 12000)
     try {
       const response = await fetch(`http://127.0.0.1:${this.port}/v1/chat/completions`, {
@@ -490,14 +493,14 @@ export class SakuraService {
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${this.apiKey}` },
         body: JSON.stringify({
           model:this.profile, messages:this.profile==='hy' ? [
-            {role:'user',content:'将以下文本翻译为简体中文，注意只需要输出翻译后的结果，不要额外解释：\n\n'+text},
+            {role:'user',content:toneHint+'将以下文本翻译为简体中文，注意只需要输出翻译后的结果，不要额外解释：\n\n'+text},
           ] : this.profile==='qwen' ? [
-            {role:'system',content:'将日语直播原文翻译成简体中文。只输出本句译文，不要解释或补充。人名保持原样。'},
+            {role:'system',content:'将日语直播原文翻译成简体中文。只输出本句译文，不要解释或补充。人名保持原样。'+toneHint},
             {role:'user',content:text},
           ] : lyric ? [
             { role: 'system', content: LYRIC_STYLE },
             { role: 'user', content: '将以下歌词从日文翻译成简体中文：\n' + text },
-          ] : buildSakuraMessages(text, history),
+          ] : buildSakuraMessages(text, history, toneHint),
           temperature: this.profile==='sakura' ? 0.3 : 0.1, top_p: 0.8, repeat_penalty: 1.1, repeat_last_n: 128, seed: -1,
           max_tokens: this.profile==='sakura'?384:Math.min(240,Math.max(56,text.length*3)), stream: false, chat_template_kwargs: { enable_thinking: false },
         }),

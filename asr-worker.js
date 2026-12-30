@@ -11,6 +11,7 @@
  * - Messages are JSON lines on stdin/stdout. Audio is base64 mono PCM16 16 kHz.
  */
 import { createRequire } from 'node:module'
+import { filterSound, soundShape } from './sound-events.js'
 import { existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -112,11 +113,13 @@ try {
   let startedAt = 0
   let lastDraftText = ''
 
-  const decode = (recognizer, samples) => {
+  const decode = (recognizer, samples, meta) => {
     const stream = recognizer.createStream()
     stream.acceptWaveform({ sampleRate: SAMPLE_RATE, samples })
     recognizer.decode(stream)
-    return String(recognizer.getResult(stream).text || '').trim()
+    const result=recognizer.getResult(stream)
+    if (meta) {meta.event=result.event||'';meta.shape=soundShape(samples)}
+    return String(result.text || '').trim()
   }
 
   const concat = (items) => {
@@ -143,7 +146,9 @@ try {
     let text = ''
     try {
       draftAttempted = true
-      text = decode(getDraftRecognizer(), concat(frames))
+      const info={}
+      const value=filterSound(decode(getDraftRecognizer(), concat(frames),info),info)
+      text=value.kind==='speech'?value.text:''
     } catch (error) {
       // A failed provisional pass must never interrupt audio processing or the final.
       emit({ type: 'warning', message: `快速草稿识别失败：${error instanceof Error ? error.message : String(error)}` })
@@ -183,17 +188,19 @@ try {
     const part = frames.slice(0, count - reserve)
     const samples = concat(part)
     let text = ''
+    const meta={}
     try {
-      text = decode(finalRecognizer, samples)
+      text = decode(finalRecognizer, samples,meta)
     } catch (error) {
       emit({ type: 'warning', message: `定稿识别失败：${error instanceof Error ? error.message : String(error)}` })
     }
     // If the accurate pass fails or returns empty, keep a nonempty provisional result.
-    if (!text && lastDraftText && count === frames.length) text = lastDraftText
+    const nonverbal=meta.event && !/^(?:<\|)?(?:Speech|Unknown)(?:\|>)?$/i.test(meta.event)
+    if (!text && !nonverbal && lastDraftText && count === frames.length) text = lastDraftText
     if (!text && lastDraftText) emit({ type: 'discard', id: utteranceId })
-    if (text) {
+    if (text || nonverbal) {
       emit({
-        type: 'segment', id: utteranceId, revision: ++revision, text,
+        ...meta, type: 'segment', id: utteranceId, revision: ++revision, text,
         seconds: part.length * WINDOW / SAMPLE_RATE, startedAt, endedAt: Date.now(),
         final: true, model: 'sensevoice',
       })
@@ -329,7 +336,9 @@ try {
           if (pcm.length >= 32000 && pcm.length <= 6*32000 && !(pcm.length % 2)) {
             const samples = new Float32Array(pcm.length/2)
             for (let i=0;i<samples.length;i++) samples[i]=pcm.readInt16LE(i*2)/32768
-            text = decode(finalRecognizer,samples).replace(/<\|[^|>]*\|>/g,'').trim().slice(0,100)
+            const info={}
+            const probe=filterSound(decode(finalRecognizer,samples,info),info)
+            text=probe.kind==='speech'?probe.text.slice(0,100):''
           }
         } catch { /* A missing word hint must not interrupt ordinary ASR. */ }
         emit({type:'songProbe',seq:msg.seq,text})

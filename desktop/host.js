@@ -4,6 +4,7 @@ import { createInterface } from 'node:readline'
 import { existsSync } from 'node:fs'
 import { SystemAudio } from './system-audio.js'
 import { hasCompact } from '../compact.js'
+import { PersonalStyle } from '../personal.js'
 import { songModes } from '../song-session.js'
 import { mount } from '../index.js'
 import { DEFAULT_SAKURA_MODEL, DEFAULT_SAKURA_ENGINE, CPU_SAKURA_ENGINE } from '../translator.js'
@@ -13,6 +14,8 @@ import { Cloud, cloudSettings } from './cloud.js'
 import { randomUUID } from 'node:crypto'
 const privateToken=randomUUID()
 const cloud=new Cloud()
+const personal=new PersonalStyle()
+let sentProfile=0,personalEdit=0,personalNote=''
 let offline=available(), probeStatus='', probeSeq=0, download
 let receivedPreferences=false, lastNotice="", noticeTime=0
 
@@ -63,7 +66,7 @@ const localInstalled = existsSync(process.env.JP_TRANSLATE_SAKURA_MODEL || DEFAU
   (existsSync(process.env.JP_TRANSLATE_SAKURA_ENGINE || DEFAULT_SAKURA_ENGINE) ||
    existsSync(process.env.JP_TRANSLATE_SAKURA_CPU_ENGINE || CPU_SAKURA_ENGINE))
 mount({
-  cloud, packs:()=>offline, defaultSong:()=>songMode, localInstalled, trusted:req=>req.headers['x-jp-control']===privateToken, connect: (get, accept) => { snapshot = get; acceptPcm = accept },
+  cloud, personal, packs:()=>offline, defaultSong:()=>songMode, localInstalled, trusted:req=>req.headers['x-jp-control']===privateToken, connect: (get, accept) => { snapshot = get; acceptPcm = accept },
   webServer: { getOrigin: () => origin, register(spec) { route = spec; return () => { route = null } } },
   effect(fn) { dispose = fn() },
 }, true)
@@ -78,6 +81,7 @@ function status() {
   const e = s.entries[0], local = s.translation.local
   const asrOK = !needed.some(([p]) => !p.startsWith('song-tags/') && !p.startsWith('opus-ja-zh/'))
   const detail = {
+    personalRevision:personal.revision, personalEdit, personalNote,
     shell, base: origin, active: s.capture.active, asr: s.asr.phase, ready: asrOK, missing: needed.filter(([name])=>!offline.length || !name.startsWith('opus-ja-zh/')).length,
     installed: localInstalled || offline.includes('sakura'), compact:compactInstalled, packs:offline,
     cloudReady:cloud.enabled, apiModel:cloud.config?.model||'', assist:!!cloud.config?.songAssist, probeStatus, probeSeq,
@@ -97,7 +101,16 @@ function status() {
       ['hy','qwen','sakura'].includes(s.settings.engine) && local.phase === 'error' ? local.message : s.translation.lastError,
   }
   const next = JSON.stringify(detail)
-  if (next !== last) { process.stdout.write(next + '\n'); last = next }
+  if (next !== last) {
+    // No profile data in the HTTP API. Send changed snapshots only to
+    // the desktop parent's private pipe for DPAPI persistence.
+    if (personal.revision!==sentProfile) {
+      detail.personal=personal.snapshot()
+      sentProfile=personal.revision
+    }
+    process.stdout.write(JSON.stringify(detail)+'\n')
+    last=next
+  }
 }
 async function post(path, data = {}) {
   const response = await fetch(origin + api + path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-JP-Control': privateToken },
@@ -150,12 +163,17 @@ async function command(cmd) {
     const args = JSON.parse(Buffer.from(cmd.slice(5),'base64').toString('utf8'))
     if (args.action==='preferences' && !receivedPreferences && !s.capture.active) {
       receivedPreferences=true
+      personal.restore(args.personal)
       if(songModes.includes(args.song)) songMode=args.song
       if(args.api)cloud.set(cloudSettings(args.api))
       await post('/lyrics/settings',{lines:args.lines,showSource:args.showSource})
       if(args.engine && (offline.includes(args.engine)||args.engine==='cloud'&&cloud.enabled||args.engine==='source'))
         await command('engine '+args.engine)
       else if(!compactInstalled && !localInstalled && offline.length) await command('engine '+offline[0])
+    } else if (args.action==='personal' && receivedPreferences) {
+      try { personal.edit(args);personalNote='' }
+      catch (e) { personalNote=e.message }
+      personalEdit++
     } else if (args.action==='cloudTest'){
       const seq=++probeSeq
       probeStatus='正在测试…'; status()

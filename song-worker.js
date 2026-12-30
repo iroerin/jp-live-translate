@@ -35,7 +35,7 @@ function classify(pcm, holding) {
   stream.acceptWaveform({ sampleRate: 16000, samples })
   const tags = tagger.compute(stream, 24)
   const score = (...ids) => Math.max(0, ...tags.filter(t => ids.includes(t.index)).map(t => t.prob))
-  return { rms, singing: score(27, 28, 32, 33, 34, 35, 36, 37, 254, 255), music: score(137), speech: score(0, 1, 2, 3) }
+  return { rms, laughter:score(16,17,18,19,20,21), singing: score(27, 28, 32, 33, 34, 35, 36, 37, 254, 255), music: score(137), speech: score(0, 1, 2, 3) }
 }
 
 function fingerprint(pcm) {

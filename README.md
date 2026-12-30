@@ -11,16 +11,26 @@ Windows x64 桌面应用与 DeepSeek Harness 插件。桌面版可以直接听�
 3. 播放直播，点 **开始翻译**。默认打开置顶悬浮字幕，主窗口可以最小化。可拖动字幕、调节背景、开关鼠标穿透。点 **停止翻译** 可停止采集并收起自动打开的字幕。
 4. 默认的 **系统播放声** 通过 Windows WASAPI 读取默认播放设备，不使用麦克风。它也会听到其他应用和通知，请留意私人通话等声音。需要单独听某个网页时，停止采集，点音源切到 **Chrome 标签页**，选择要分享的标签页并勾选分享音频。该模式有 Chrome 的授权和共享提示。
 
+## 笑声、杂音与个人学习
+
+桌面版和插件默认处理非语音片段。连续的明确笑声只出一次 **（笑）**，尽量过滤咳嗽、静音和短促敲击，不送去翻译。边笑边说时保留对白。歌回跟词时优先显示歌词。直播混音、很轻的人声和连续拟声词可能误判。
+
+桌面版底部点 **个人学习 · 关**，勾选 **跨场学习口癖和语气，应用个人译法** 后生效。默认关闭。每个 Windows 账户一份本机档案，所有直播共用。系统播放声也可能混入别的应用，请按需暂停。
+
+- 只用开启后识别并翻译的日常对话定稿，跳过草稿、识别出的歌声、歌词与非语音。自动短语最长 12 个字符，首次见到只暂存在内存。重复且译法一致时记录，出现至少 3 次且译法稳定后优先复用。程序也会统计常见日语句尾，达到 3 次后尝试保留相应语气。
+- 可选中短语修正，或填一组日文短语和指定译法，点 **保存译法**。以后整句匹配时直接使用，已显示的定稿保持原样。**忘记选中** 可重置一条，包括句尾。取消勾选会暂停学习和应用。**清空档案** 会删除档案内容、重置统计并关闭学习。
+- 最多 96 条，优先保留手动指定的译法。仅将短语、译法、句尾和统计随设置用当前用户的 Windows DPAPI 加密保存，不存录音或整场转写，不上传档案，不修改模型权重。使用在线翻译时，未命中个人译法的原文仍按所选服务处理。档案采用短语复用和语气提示，不识别说话人。
+
 ## 四档离线翻译与悬浮字幕
 
-先解压 [Windows x64 主程序](https://github.com/iroerin/jp-live-translate/releases/download/v0.12.0/JP-Live-Translate-v0.12.0-windows-x64.zip)。下面是四个可选下载入口，均不含权重。
+先解压 [Windows x64 主程序](https://github.com/iroerin/jp-live-translate/releases/download/v0.13.0/JP-Live-Translate-v0.13.0-windows-x64.zip)。下面是四个可选下载入口，均不含权重。
 
 | 档位 | 模型与翻译权重大小 | GitHub 下载入口 |
 | --- | --- | --- |
-| CPU 轻量 | OPUS-MT INT8，约 80 MB | [下载 OPUS](https://github.com/iroerin/jp-live-translate/releases/download/v0.12.0/JP-Model-CPU-Lite-OPUS.exe) |
-| CPU 高配 | [混元翻译 1.8B](https://huggingface.co/tencent/HY-MT1.5-1.8B-GGUF)，约 1.1 GB | [下载 HY-MT](https://github.com/iroerin/jp-live-translate/releases/download/v0.12.0/JP-Model-CPU-High-HY-MT.exe) |
-| GPU 轻量 | [Qwen3 4B Instruct](https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF)，约 2.3 GB | [下载 Qwen3](https://github.com/iroerin/jp-live-translate/releases/download/v0.12.0/JP-Model-GPU-Lite-Qwen3.exe) |
-| GPU 高配 | Sakura GalTransl 7B，约 4.3 GB | [下载 Sakura](https://github.com/iroerin/jp-live-translate/releases/download/v0.12.0/JP-Model-GPU-High-Sakura.exe) |
+| CPU 轻量 | OPUS-MT INT8，约 80 MB | [下载 OPUS](https://github.com/iroerin/jp-live-translate/releases/download/v0.13.0/JP-Model-CPU-Lite-OPUS.exe) |
+| CPU 高配 | [混元翻译 1.8B](https://huggingface.co/tencent/HY-MT1.5-1.8B-GGUF)，约 1.1 GB | [下载 HY-MT](https://github.com/iroerin/jp-live-translate/releases/download/v0.13.0/JP-Model-CPU-High-HY-MT.exe) |
+| GPU 轻量 | [Qwen3 4B Instruct](https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF)，约 2.3 GB | [下载 Qwen3](https://github.com/iroerin/jp-live-translate/releases/download/v0.13.0/JP-Model-GPU-Lite-Qwen3.exe) |
+| GPU 高配 | Sakura GalTransl 7B，约 4.3 GB | [下载 Sakura](https://github.com/iroerin/jp-live-translate/releases/download/v0.13.0/JP-Model-GPU-High-Sakura.exe) |
 
 点「中日对照 · 2 组」可选 1 到 6 组悬浮字幕。每组上方是中文译文，下方是对应的日文原文，两行一起滚动。长句单独缩放。取消「每行译文下方显示日文原文」可只看译文。稳定字幕只显示定稿，实时草稿会在句尾修订。
 
@@ -90,6 +100,8 @@ GitHub 发布页也提供四个 JP-Model 开头的入口。先打开同一版本
 ~~~powershell
 pnpm install --frozen-lockfile
 node tests/captioning-test.mjs
+node tests/sound-filter.mjs
+node tests/personal-test.mjs
 node tests/song-test.mjs
 node tests/song-transitions.mjs
 .\desktop\prepare.ps1
@@ -105,6 +117,6 @@ node tests/pressure-test.mjs
 
 浏览器测试需要 Playwright、Chrome 和本地测试用日语语音。可用 JP_TEST_PLAYWRIGHT 指定 Playwright 路径，JP_TEST_WAV 指向自备的 16 kHz 单声道 PCM16 WAV。安装上述五组模型后，用 `node tests/standalone-check.mjs .` 测试 Chrome 备用路径，附加 `--source` 可以测试只显示日文。测试用虚拟流，不会请求真实桌面或用户标签页。
 
-安装模型并提供本地语音后，运行 `node tests/desktop-profiles.mjs` 测试桌面控制、API 和隐私边界。用 `powershell.exe -STA -File tests/overlay-test.ps1` 测试悬浮窗行数。
+安装模型并提供本地语音后，运行 `node tests/desktop-profiles.mjs` 测试桌面控制、个人译法、API 和隐私边界。可将 JP_TEST_EVENTS 指向只含一阵笑声与短促敲击的 16 kHz 单声道 PCM16 WAV，再运行 `node tests/sound-filter.mjs` 测试完整的音频与字幕流程。用 `powershell.exe -STA -File tests/overlay-test.ps1` 测试悬浮窗行数。
 
 硬件测试 `node tests/native-session.mjs --play-sample` 会在默认设备实际播放自备的日语语音并测试回环、定稿、自动悬浮与内存释放，请只在没有其他声音且方便播放时运行。

@@ -16,7 +16,7 @@ using System.Runtime.InteropServices;
 
 [assembly:System.Reflection.AssemblyTitle("日语同传")]
 [assembly:System.Reflection.AssemblyProduct("JP Live Translate")]
-[assembly:System.Reflection.AssemblyVersion("0.12.0.0")]
+[assembly:System.Reflection.AssemblyVersion("0.13.0.0")]
 
 internal static partial class DesktopApp {
     static readonly string root = AppDomain.CurrentDomain.BaseDirectory;
@@ -50,6 +50,7 @@ internal static partial class DesktopApp {
         bool stable = text("mode") == "final";
         bool hasText = text("text").Length > 0;
         refreshModels(d);
+        refreshPersonal(d);
         string engine = text("translation") == "compact" ? "CPU 轻量 · OPUS" : text("translation") == "source" ? "仅日文" : text("translation") == "bing" ? "Bing 在线翻译" :
             text("translation") == "cloud" ? "在线 API · " + trimModel(text("apiModel")) :
             modelLabel(text("translation")) + (text("local") == "ready" ? " · " + text("device").ToUpperInvariant() :
@@ -176,6 +177,7 @@ internal static partial class DesktopApp {
         m.Items.Add(item);
     }
     static void wire() {
+        button("Personal").Click += (s,e)=>showPersonal();
         button("Models").Click += (s,e)=> showModels(false);
         button("Rows").Click += (s,e)=> rowMenu();
         button("StartSong").Click += (s,e)=>send("startSelected");
@@ -266,10 +268,12 @@ internal static partial class DesktopApp {
         var png = new PngBitmapEncoder(); png.Frames.Add(BitmapFrame.Create(pixels));
         using (var stream = File.Create(output)) png.Save(stream);
         checkSettings(output);
+        checkPersonal(output);
         send("mode");
         var changed = service.StandardOutput.ReadLineAsync();
         if (!changed.Wait(5000) || changed.Result == null || !changed.Result.Contains("\"mode\":\"live\""))
             throw new Exception("Host control failed.");
+        checkPersonalControl();
     }
     [DllImport("user32.dll")] static extern bool IsIconic(IntPtr handle);
     [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr handle, int cmd);

@@ -13,8 +13,8 @@ export function singingTag({ singing, music, speech }) {
 }
 
 export class SongSession {
-  constructor({ changed, display, recognize = identify, lookup, readSong, onUnaligned, findWords = findByPhrases, suggest, assistEnabled = () => false }) {
-    Object.assign(this, { changed, display, recognize, suggest, assistEnabled, readSong, onUnaligned, findWords })
+  constructor({ changed, display, recognize = identify, lookup, readSong, onUnaligned, onLaugh, findWords = findByPhrases, suggest, assistEnabled = () => false }) {
+    Object.assign(this, { changed, display, recognize, suggest, assistEnabled, readSong, onUnaligned, onLaugh, findWords })
     this.lookup = lookup || ((...args) => (this.domestic ? findNetEaseLyrics : findLyrics)(...args))
     this.mode = 'off'
     this.tracks = []
@@ -272,6 +272,8 @@ export class SongSession {
     const was = this.singing
     const wasSoft=this.soft
     this.lastSpeechTag = tags.speech
+    if (!was && !this.current && !this.seeking && tags.laughter>=.70 &&
+        tags.speech<.13 && tags.singing<.05 && tags.music<.28) this.onLaugh?.()
     if (tags.music>.15 || singingTag(tags)) this.lastMusicAt=this.clock
     if (singingTag(tags)) {
       this.lastVocalAt=this.clock

@@ -30,6 +30,6 @@ $common = @('/nologo','/platform:x64','/optimize+','/codepage:65001')
 if ($LASTEXITCODE -ne 0) { throw 'ResourceWatch build failed' }
 & $compiler @common '/target:exe' "/reference:$framework\netstandard.dll,runtime\wasapi\NAudio.Wasapi.dll,runtime\wasapi\NAudio.Core.dll" '/out:runtime\wasapi\SystemAudio.exe' 'desktop\SystemAudio.cs'
 if ($LASTEXITCODE -ne 0) { throw 'System audio build failed' }
-& $compiler @common '/target:winexe' "/out:$exe" '/win32icon:desktop\app.ico' '/resource:desktop\window.xaml,Window.xaml' '/resource:desktop\settings.xaml,Settings.xaml' "/lib:$framework\WPF" '/reference:WindowsBase.dll,PresentationCore.dll,PresentationFramework.dll,System.Xaml.dll,System.Web.Extensions.dll,System.Security.dll' 'desktop\App.cs' 'desktop\Settings.cs'
+& $compiler @common '/target:winexe' "/out:$exe" '/win32icon:desktop\app.ico' '/resource:desktop\window.xaml,Window.xaml' '/resource:desktop\settings.xaml,Settings.xaml' '/resource:desktop\personal.xaml,Personal.xaml' "/lib:$framework\WPF" '/reference:WindowsBase.dll,PresentationCore.dll,PresentationFramework.dll,System.Xaml.dll,System.Web.Extensions.dll,System.Security.dll' 'desktop\App.cs' 'desktop\Settings.cs' 'desktop\Personal.cs'
 if ($LASTEXITCODE -ne 0) { throw 'Desktop build failed' }
 Write-Output "Built $exe"

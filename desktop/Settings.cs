@@ -19,6 +19,7 @@ internal static partial class DesktopApp {
         public bool songAssist {get;set;}
     }
     public sealed class Options {
+        public PersonalData personal {get;set;}
         public string provider {get;set;}
         public Dictionary<string,ApiProfile> profiles {get;set;}
         public int lines {get;set;}
@@ -106,7 +107,7 @@ internal static partial class DesktopApp {
             options.profiles.TryGetValue(options.provider??"",out selected);
             canWrite=true;
             sendObject(new{action="preferences",lines=Math.Min(6,Math.Max(1,options.lines)),
-                 showSource=options.showSource,song=options.song,engine=options.engine,api=selected});
+                 showSource=options.showSource,song=options.song,engine=options.engine,api=selected,personal=options.personal});
         } catch {
             canWrite=false;
             options=new Options();
@@ -136,7 +137,7 @@ internal static partial class DesktopApp {
     static void packEvents(string[] args) {
         foreach(var t in tiers) {
             var pack=t;
-            var wake=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\JPTranslate012-"+pack[0]);
+            var wake=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\JPTranslate013-"+pack[0]);
             requests.Add(wake);
             ThreadPool.RegisterWaitForSingleObject(wake,(state,timedOut)=>{
                 if(!closing)window.Dispatcher.BeginInvoke(new Action(()=>requestPack(pack)));

@@ -77,5 +77,11 @@
 !/tests/netease-test.mjs
 !/tests/cover-search.mjs
 !/tests/song-position.mjs
+!/sound-events.js
+!/personal.js
+!/tests/sound-filter.mjs
+!/tests/personal-test.mjs
+!/desktop/Personal.cs
+!/desktop/personal.xaml
 !/cover-match.js
 !/desktop/notices/ncm-audio-recognize.txt

@@ -19,7 +19,7 @@ mock.listen(0,'127.0.0.1');await once(mock,'listening')
 const child=spawn(resolve(root,'runtime/node.exe'),['--max-old-space-size=144','desktop/host.js'],{
   cwd:root,windowsHide:true,env:{...process.env,JP_TRANSLATE_TEST_OFFSCREEN:'1'},stdio:['pipe','pipe','inherit']})
 const closed=once(child,'exit')
-let last
+let last,profile
 const send=line=>child.stdin.write(line+'\n')
 const data=obj=>send('data '+Buffer.from(JSON.stringify(obj)).toString('base64'))
 const wait=async(fn)=>{
@@ -27,7 +27,7 @@ const wait=async(fn)=>{
   throw Error('Host state timed out: '+last?.notice+' / '+last?.error)
 }
 const control=createInterface({input:child.stdout})
-control.on('line',line=>{if(line.includes(key))leak=true;last=JSON.parse(line)})
+control.on('line',line=>{if(line.includes(key))leak=true;last=JSON.parse(line);if(last.personal)profile=last.personal})
 try {
   await wait(s=>s.ready)
   const api=last.base+'/api/jp-live-translate'
@@ -36,6 +36,20 @@ try {
   const conf={url:'http://127.0.0.1:'+mock.address().port+'/v1',model:'fixture',key}
   data({action:'preferences',song:'netease-cover',lines:5,showSource:false,engine:'compact',api:conf})
   await wait(s=>s.lines===5 && !s.showSource && s.song==='netease-cover' && s.cloudReady)
+  assert.equal(profile.enabled,false)
+  const personal=async (op,params={})=>{
+    const seq=last.personalEdit
+    data({action:'personal',op,...params})
+    await wait(s=>s.personalEdit===seq+1)
+    assert.equal(last.personalNote,'')
+  }
+  await personal('enabled',{value:true})
+  await personal('set',{source:'この一言です',target:'保密的指定译法'})
+  assert.equal(profile.rows[0].target,'保密的指定译法')
+  const hidden=await get('/state')
+  assert.ok(!hidden.includes('保密的指定译法') && !hidden.includes('この一言です') && !hidden.includes('personalRevision'))
+  await personal('forget',{source:'この一言です'})
+  assert.equal(profile.rows.length,0)
   send('song auto');await wait(s=>s.song==='auto')
   send('song netease');await wait(s=>s.song==='netease')
   send('song netease-cover');await wait(s=>s.song==='netease-cover' && s.wordAttempts===0)
@@ -54,18 +68,47 @@ try {
   await wait(s=>s.probeStatus.includes('成功'))
   data({action:'cloudSet',activate:true,...conf})
   await wait(s=>s.translation==='cloud')
-  const sessionId='fixturedesktopinterface92'
-  await sendJson('/capture/register',{sessionId,songMode:'off'})
-  await wait(s=>s.asr==='ready')
+  let sessionId='fixturedesktopinterface92'
   const wav=readFileSync(process.env.JP_TEST_WAV||'tests/ja-sample.wav')
   const pcm=Buffer.concat([wav.subarray(wav.indexOf(Buffer.from('data'))+8),Buffer.alloc(40000)])
-  for(let i=0;i<pcm.length;i+=16000) {
-    const response=await fetch(api+'/audio',{method:'POST',headers:{'x-jp-session':sessionId,'x-jp-sample-rate':'16000'},body:pcm.subarray(i,i+16000)})
-    assert.equal(response.status,200);await response.body.cancel();await pause(110)
+  async function playback() {
+    await sendJson('/capture/register',{sessionId,songMode:'off'})
+    await wait(s=>s.asr==='ready' && s.active)
+    for(let i=0;i<pcm.length;i+=16000) {
+      const response=await fetch(api+'/audio',{method:'POST',headers:{'x-jp-session':sessionId,'x-jp-sample-rate':'16000'},body:pcm.subarray(i,i+16000)})
+      assert.equal(response.status,200);await response.body.cancel();await pause(110)
+    }
+    await wait(s=>s.text==='测试。' || s.text==='优先采用这句')
+    await pause(700)
+    return JSON.parse(await get('/state')).entries
   }
-  await wait(s=>s.text==='测试。')
+  const first=await playback()
   const state=await get('/state')
   assert.ok(!state.includes(key) && !state.includes(conf.url) && !leak && touched>=2)
+  assert.equal(profile.sessions,1)
+  const source=first[0].source
+  if(source.length<=32 && !/[0-9a-zA-Z]/.test(source)){
+    await sendJson('/capture/stop',{sessionId})
+    await personal('set',{source,target:'优先采用这句'})
+    const before=touched
+    sessionId+='a'
+    const next=await playback()
+    assert.equal(profile.uses,1)
+    assert.equal(next[0].translation,'优先采用这句')
+    assert.equal(next[0].engine,'personal')
+    assert.equal(touched-before,next.length-1)
+    await personal('enabled',{value:false})
+    assert.equal(profile.enabled,false)
+    await sendJson('/capture/stop',{sessionId})
+    sessionId+='b'
+    const paused=await playback()
+    assert.equal(paused[0].translation,'测试。')
+    assert.equal(profile.uses,1)
+    assert.equal(profile.sessions,2)
+    await personal('enabled',{value:true})
+    console.log('Actual ASR replay: manual override, one less API request and normal translation on pause PASS')
+  }
+  const saved=JSON.stringify(profile)
   // Six distinct bilingual test notices. Step the local timeline without
   // playing audio, sending lyrics to an API, or relying on ASR accuracy.
   const action = async (action, params={})=>{
@@ -97,7 +140,27 @@ try {
   assert.deepEqual(live.latest.pairs,recent.map(e=>({id:e.id,primary:e.translation,secondary:e.source})))
   await sendJson('/lyrics/settings',{lines:2})
   assert.deepEqual(JSON.parse(await get('/lyrics/live')).latest.pairs,live.latest.pairs.slice(-2))
+  assert.equal(JSON.stringify(profile),saved)
+  await personal('clear')
+  assert.deepEqual(profile,{enabled:false,uses:0,sessions:0,rows:[]})
   await sendJson('/capture/stop',{sessionId})
+  // Repeat a short sentence across four distinct captures without a manual
+  // translation. Reusing an entry must survive the regular cache reset.
+  if(source.replace(/[。！]+$/u,'').length<=12 && /[ぁ-ん]/u.test(source)){
+    await personal('enabled',{value:true})
+    for(let round=1; round<=4; round++){
+      sessionId+='r'
+      const replay=await playback()
+      assert.equal(profile.sessions,round)
+      assert.equal(replay[0].engine,round===4?'personal':'cloud')
+      if(round===1) assert.equal(profile.rows.filter(r=>!r.tone).length,0)
+      if(round===3) assert.ok(profile.rows.some(r=>!r.manual && r.ready))
+      await sendJson('/capture/stop',{sessionId})
+    }
+    assert.ok(profile.uses>0)
+    await personal('clear')
+    console.log('Actual speech, four captures: automatic phrase reuse after three confirmations PASS')
+  }
   data({action:'cloudClear'})
   await wait(s=>!s.cloudReady && s.translation==='compact')
   assert.equal(last.song,'netease-cover')

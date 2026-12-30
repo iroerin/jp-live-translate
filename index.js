@@ -8,6 +8,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { CompactTranslator, hasCompact } from './compact.js'
+import { SoundEvents } from './sound-events.js'
 import { Recognition } from './recognition.js'
 import { SongSession, songModes } from './song-session.js'
 import { ENGINES, LLAMA_ENGINES, ENGINE_LABELS, ENGINE_SHORT, SakuraService, DshTranslator, translateBing, untilCancelled } from './translator.js'
@@ -135,6 +136,8 @@ export function mount(ctx, desktop = false) {
   let managedOverlay = false
   const lyricsSettings = { backgroundOpacity: 55, clickThrough: false, lines:2, showSource:true }
   const cloud=desktop ? ctx.cloud : null
+  const personal=desktop ? ctx.personal : null
+  const learningEpoch=new WeakMap()
   const sakura = new SakuraService()
   sakura.select(settings.engine)
   const getLlm = () => {
@@ -283,11 +286,23 @@ export function mount(ctx, desktop = false) {
     for (const id of draftEntries.keys()) discardDraft(id)
   }
 
+  const sounds=new SoundEvents()
+  function laughOnce() {
+    if (disposed || !capture.active || song.current || song.singing) return
+    const now=Date.now()
+    const cue={ id:++entrySeq, createdAt:now, updatedAt:now, draft:false, sound:true,
+      ...shapeSource('（笑）'), translation:'', captions:[], status:'source', engine:'', error:'' }
+    entryVersions.set(cue,1)
+    entries.push(cue);trimEntries();bump()
+  }
   const allowDrafts = () => settings.captionMode === 'live' && !song.current && !song.singing
   let songSuppressing = false
   let readingBilingual = false
   const song = new SongSession({
     readSong:(pcm,signal)=>asr.readSong(pcm,signal),
+    onLaugh() {
+      if (sounds.process('',{event:'Laughter'}).kind==='laugh') laughOnce()
+    },
     onUnaligned(text) {
       if (disposed || !capture.active || !text) return
       lastSpeech = Date.now()
@@ -324,8 +339,14 @@ export function mount(ctx, desktop = false) {
     onChange: bump, onGap: clearDrafts,
     onResult(msg) {
       if (msg.type === 'discard') { discardDraft(utteranceId(msg)); return }
-      const text = cleanText(String(msg.text || '').replace(/<\|[^|>]*\|>/g, ''))
-      if (!text) return
+      const decision=sounds.process(cleanText(msg.text),msg)
+      if (decision.kind!=='speech') {
+        discardDraft(utteranceId(msg))
+        if (decision.kind==='laugh') laughOnce()
+        return
+      }
+      const text=decision.text
+      msg.learnable=decision.learnable
       lastSpeech = Date.now()
       if (msg.type === 'draft') {
         if (allowDrafts()) onDraft(msg, text)
@@ -417,7 +438,7 @@ export function mount(ctx, desktop = false) {
   const wantsLocal = () => settings.translate && ['compact',...LLAMA_ENGINES].includes(settings.engine)
     && ((capture.active && !readingBilingual) || queueRunning || translationQueue.length > 0)
   const cacheKey = (text, engine = settings.engine, draft = false, title = '') =>
-    JSON.stringify([engine, engine==='cloud'?cloud?.version:0, draft, title, text])
+    JSON.stringify([engine, engine==='cloud'?cloud?.version:0, personal?.generation, draft, title, text])
   const remember = (source, translation, engine, addHistory = true, title = '') => {
     if (addHistory && !title) {
       translationHistory.push({ source, translation })
@@ -444,7 +465,7 @@ export function mount(ctx, desktop = false) {
     bumpEntry(entry)
   }
   function queueEntry(entry) {
-    if (!settings.translate || disposed) return
+    if (!settings.translate || disposed || entry.sound) return
     // A CPU decoder cannot keep up with sub-second draft translations.
     // Keep the live Japanese line and spend its time on the final Chinese.
     if (entry.draft && wantsLocal() && (sakura.device === 'cpu' || sakura.phase === 'paused')) {
@@ -524,11 +545,11 @@ export function mount(ctx, desktop = false) {
     }
   }
 
-  async function translateEntry(text, history, signal, desired = settings.engine, lyric = false) {
+  async function translateEntry(text, history, signal, desired = settings.engine, lyric = false, tone = '') {
     const local = async () => {
       if (!(await untilCancelled(sakura.start(), signal))) throw new Error(sakura.message || '本地翻译模型暂不可用')
       if (signal.aborted) throw signal.reason
-      return { translation: await sakura.translate(text, { history, signal, lyric }), engine: sakura.profile }
+      return { translation: await sakura.translate(text, { history, signal, lyric, tone }), engine: sakura.profile }
     }
     const remoteDsh = async () => {
       if (!dsh.info().available) throw new Error('DSH 当前模型服务不可用')
@@ -567,21 +588,26 @@ export function mount(ctx, desktop = false) {
         const desired = settings.engine
         const version = entryVersions.get(entry) || 0
         const isDraft = entry.draft === true
-        const cached = translationCache.get(cacheKey(source, desired, isDraft, entry.songTitle))
+        const plan=personal && !isDraft && !entry.songTitle && learningEpoch.get(entry)===personal.generation
+          ? personal.plan(source) : null
+        const personalize=value=>plan ? personal.finish(plan,value) : value
+        const cached = plan?.exact ? {translation:plan.exact,engine:'personal'} :
+          translationCache.get(cacheKey(source, desired, isDraft, entry.songTitle))
         if (cached) {
-          const shaped = shapeTranslation(cached.translation)
+          const shaped = shapeTranslation(personalize(cached.translation))
           entry.translation = shaped.translation; entry.captions = shaped.captions; entry.engine = cached.engine; entry.status = 'done'
           entry.error = ''; bumpEntry(entry)
           translationStatus.lastError = ''
           translationStatus.active = cached.engine; translationStatus.activeLabel = ENGINE_LABELS[cached.engine] || ''
-          remember(source, shaped.translation, cached.engine, !isDraft, entry.songTitle)
+          // Overrides belong to the private profile, never to general cache/history.
+          if (!plan?.exact && !plan?.tone) remember(source, shaped.translation, cached.engine, !isDraft, entry.songTitle)
           bump(); continue
         }
         const controller = new AbortController()
         activeAbort = controller; activeEntryId = entry.id
         entry.error = ''
         try {
-          const result = await translateEntry(source, entry.songTitle ? [] : translationHistory.slice(-4), controller.signal, desired, !!entry.songTitle)
+          const result = await translateEntry(source, entry.songTitle ? [] : translationHistory.slice(-4), controller.signal, desired, !!entry.songTitle, plan?.tone)
           if (disposed) continue
           const stale = !entries.includes(entry) || entry.source !== source
             || settings.engine !== desired || (entryVersions.get(entry) || 0) !== version
@@ -602,14 +628,15 @@ export function mount(ctx, desktop = false) {
             }
             continue
           }
-          const shaped = shapeTranslation(result.translation)
+          const shaped = shapeTranslation(personalize(result.translation))
           if (!shaped.translation) throw new Error('empty_translation')
           entry.translation = shaped.translation; entry.captions = shaped.captions; entry.engine = result.engine
           entry.status = 'done'; entry.error = ''; bumpEntry(entry)
           translationStatus.active = result.engine
           translationStatus.activeLabel = ENGINE_LABELS[result.engine] || result.engine
           translationStatus.lastError = ''
-          remember(source, shaped.translation, result.engine, !isDraft, entry.songTitle)
+          if (!plan?.tone && (!plan || plan.generation===personal.generation))
+            remember(source, shaped.translation, result.engine, !isDraft, entry.songTitle)
         } catch (error) {
           if (disposed) continue
           const stale = !entries.includes(entry) || entry.source !== source
@@ -714,6 +741,8 @@ export function mount(ctx, desktop = false) {
       entries.push(entry)
       trimEntries()
     }
+    if (personal?.enabled && capture.active && msg.learnable && !msg.songTitle && !song.singing && !song.current && !song.seeking)
+      learningEpoch.set(entry,personal.generation)
     if (msg.songTitle) {
       entry.songTitle = msg.songTitle
       if (msg.chinese && settings.translate) {
@@ -756,7 +785,7 @@ export function mount(ctx, desktop = false) {
     const method = req.method || 'GET'
 
     if (method === 'GET' && route === '/state') { sendJson(res, 200, publicState(new URL(req.url, origin).searchParams.has('compact'))); return }
-    if (method === 'GET' && route === '/health') { sendJson(res, 200, { ok: true, version: '0.12.0', api: API, origin, asr: asr.phase, capture: capture.active, lyrics: lyrics.phase }); return }
+    if (method === 'GET' && route === '/health') { sendJson(res, 200, { ok: true, version: '0.13.0', api: API, origin, asr: asr.phase, capture: capture.active, lyrics: lyrics.phase }); return }
     if (method === 'GET' && route === '/icon.svg') { sendFile(res, join(HERE, 'icon.svg'), 'image/svg+xml'); return }
     if (method === 'GET' && route === '/helper') { sendFile(res, join(HERE, 'helper.html'), 'text/html; charset=utf-8'); return }
     if (method === 'GET' && route === '/audio-worklet.js') { sendFile(res, join(HERE, 'audio-worklet.js'), 'application/javascript; charset=utf-8'); return }
@@ -921,10 +950,12 @@ export function mount(ctx, desktop = false) {
       capture.bytes = 0; capture.chunks = 0; capture.level = 0
       if (changed) {
         song.setMode('off')
+        sounds.reset()
         entries = []
         resetTranslationFlow()
         asr.reset()
       }
+      personal?.begin(sessionId)
       song.setMode(songModes.includes(body.songMode) ? body.songMode : 'off')
       if (desktop && body.autoOverlay === true && !lyrics.child) managedOverlay = lyrics.start()
       lastSpeech = Date.now()
@@ -947,6 +978,7 @@ export function mount(ctx, desktop = false) {
       const sessionId = cleanSession(body.sessionId)
       if (sessionId && sessionId === capture.sessionId && capture.active) {
         capture.connected = false; capture.active = false; capture.level = 0; capture.lastSeen = asrLastUse = Date.now()
+        personal?.begin('')
         if (song.current) asr.reset()
         else asr.flush()
         song.setMode('off')
@@ -991,6 +1023,7 @@ export function mount(ctx, desktop = false) {
         // Remember the ID so the same helper can resume without erasing its history.
         capture.connected = false; capture.active = false; capture.level = 0
         asrLastUse = now
+        personal?.begin('')
         if (song.current) asr.reset()
         else asr.flush()
         song.setMode('off')
