@@ -11,7 +11,13 @@ const project = fileURLToPath(new URL('../', import.meta.url))
 const sense = 'https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/2365baeacb507f821a0c8120fcee3d484dba7a07/'
 const reazon = 'https://huggingface.co/reazon-research/reazonspeech-k2-v2/resolve/291488c8151be24d7da4bf7af26e533fad96e407/'
 const tags = 'https://huggingface.co/k2-fsa/sherpa-onnx-zipformer-small-audio-tagging-2024-04-15/resolve/c24f9d0fdf7d0b8c0c4f9733aa0cac51fda10c95/'
+const opus = 'https://huggingface.co/guxiangzhuier/opus-mt-ja-zh-ct2-int8/resolve/095091cc2a8642db847f8d20359a68ead0723cf6/'
 export const manifest = [
+  ['opus-ja-zh/config.json', opus + 'config.json', '93022870e65ce5864615f9bc688c8004a745d9cde30d2e991d2dd4513d6ade42'],
+  ['opus-ja-zh/shared_vocabulary.json', opus + 'shared_vocabulary.json', '7070c03f37d0671cdf4400ca77504ea6ffbc5084aeb2e6d0e89e0001fb5edd51'],
+  ['opus-ja-zh/source.spm', opus + 'source.spm', '25103859c8bbbe317e69b07551c55c53dc7943eebf078c56fbf5bc7f96d63289'],
+  ['opus-ja-zh/target.spm', opus + 'target.spm', 'fe81460cde65383464718c26789ff8c5d818719c3f2c2c3cd36f42532579c56e'],
+  ['opus-ja-zh/model.bin', opus + 'model.bin', '7ab464d2b671fa1f1245e5565bf1fca90bbeefdcfb8b2fc88e80839bd31f746e'],
   ['sensevoice-onnx/model.int8.onnx', sense + 'model.int8.onnx', 'c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51'],
   ['sensevoice-onnx/tokens.txt', sense + 'tokens.txt', 'f449eb28dc567533d7fa59be34e2abca8784f771850c78a47fb731a31429a1dc'],
   ['silero/silero_vad.onnx', 'https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx', '9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6'],
@@ -26,13 +32,18 @@ export const missing = (root = project) => manifest.filter(([name]) => !existsSy
 
 export async function install(status, abort, root = project) {
   const wanted = missing(root)
-  const reazonFiles = wanted.filter(([p]) => p.startsWith('reazon-ja/'))
-  if (reazonFiles.length && reazonFiles.length !== 4) {
-    const { readFile } = await import('node:fs/promises')
-    for (const [p, , hash] of manifest.filter(([p]) => p.startsWith('reazon-ja/'))) {
+  // Avoid mixing the owner's custom tokenizer/model with a partial download.
+  for (const group of ['reazon-ja/', 'opus-ja-zh/']) {
+    const files = manifest.filter(([p]) => p.startsWith(group))
+    const count = wanted.filter(([p]) => p.startsWith(group)).length
+    if (!count || count === files.length) continue
+    const { createReadStream } = await import('node:fs')
+    for (const [p, , hash] of files) {
       const path = join(root, 'models', p)
-      if (existsSync(path) && createHash('sha256').update(await readFile(path)).digest('hex') !== hash)
-        throw new Error('现有 ReazonSpeech 文件不完整，请移走 reazon-ja 文件夹后重试。')
+      if (!existsSync(path)) continue
+      const sha = createHash('sha256')
+      for await (const chunk of createReadStream(path)) sha.update(chunk)
+      if (sha.digest('hex') !== hash) throw new Error('现有 ' + group + ' 文件版本不同，请先备份并移走该文件夹后重试。')
     }
   }
   let i = 0

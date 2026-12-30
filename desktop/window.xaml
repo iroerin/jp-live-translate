@@ -46,7 +46,7 @@
         </Border>
         <StackPanel Margin="13,0,0,0" VerticalAlignment="Center">
           <TextBlock Text="日语同传" FontSize="20" FontWeight="DemiBold"/>
-          <TextBlock Text="JP LIVE TRANSLATE    /    0.7" FontFamily="Segoe UI Semibold" FontSize="10" Foreground="#879DCB" Margin="1,2,0,0"/>
+          <TextBlock Text="JP LIVE TRANSLATE    /    0.8" FontFamily="Segoe UI Semibold" FontSize="10" Foreground="#879DCB" Margin="1,2,0,0"/>
         </StackPanel>
       </StackPanel>
       <Border HorizontalAlignment="Right" Background="#172339" CornerRadius="15" Padding="13,7" VerticalAlignment="Center">
@@ -81,23 +81,55 @@
         </Grid>
       </Grid>
     </Border>
-    <Grid Grid.Row="4">
+    <StackPanel Grid.Row="4">
+      <Grid Margin="0,0,0,10">
+        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="10"/><ColumnDefinition Width="*"/><ColumnDefinition Width="10"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+        <Button x:Name="Input" Content="音源 · 系统声音" ToolTip="切换系统播放声和单独分享 Chrome 标签页"/>
+        <Button x:Name="Translate" Grid.Column="2" Content="本地轻量  ▾" ToolTip="选择翻译引擎"/>
+        <Button x:Name="Mode" Grid.Column="4" Content="稳定字幕 · 定稿" ToolTip="切换定稿和实时草稿"/>
+      </Grid>
+      <Grid>
       <Grid.ColumnDefinitions><ColumnDefinition Width="1.4*"/><ColumnDefinition Width="10"/><ColumnDefinition Width="*"/><ColumnDefinition Width="10"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-      <Button x:Name="Capture" Height="46" Content="打开采集助手  ↗" IsEnabled="False" Background="#516EE9" FontWeight="DemiBold" Foreground="White" FontSize="14"/>
-      <Button x:Name="Mode" Grid.Column="2" Content="边听边出" ToolTip="切换实时草稿与句尾定稿"/>
+      <Button x:Name="Capture" Height="46" Content="开始翻译" IsEnabled="False" Background="#516EE9" FontWeight="DemiBold" Foreground="White" FontSize="14"/>
+      <Button x:Name="Auto" Grid.Column="2" Content="自动悬浮 · 开" ToolTip="开始翻译时自动打开悬浮字幕"/>
       <Button x:Name="Overlay" Grid.Column="4" Content="显示悬浮字幕"/>
-    </Grid>
+      </Grid>
+      <Grid Margin="0,9,0,0">
+        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+        <TextBlock Text="字幕背景" Foreground="#91A4CE" VerticalAlignment="Center" FontSize="12"/>
+        <Slider Grid.Column="1" x:Name="Opacity" VerticalAlignment="Center" Minimum="0" Maximum="100" Value="55" Margin="10,0" TickFrequency="5" IsSnapToTickEnabled="True"/>
+        <TextBlock Grid.Column="2" x:Name="OpacityText" Width="42" Foreground="#94E3DB" VerticalAlignment="Center" FontSize="12"/>
+        <Button x:Name="Through" Grid.Column="3" Style="{StaticResource Quiet}" Content="鼠标穿透 · 关"/>
+      </Grid>
+    </StackPanel>
     <Border Grid.Row="6" CornerRadius="12" Background="#151E32" Padding="16,12">
       <StackPanel>
-        <TextBlock x:Name="Detail" FontSize="13" Foreground="#D4DFFD" FontWeight="DemiBold" Text="本地识别" TextTrimming="CharacterEllipsis"/>
+        <DockPanel LastChildFill="True">
+          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+            <Button x:Name="SongMode" Style="{StaticResource Quiet}" Content="本机检测  ▾"/>
+            <Button x:Name="Identify" Style="{StaticResource Quiet}" Content="识曲一次"/>
+            <Button x:Name="Import" Style="{StaticResource Quiet}" Content="导入 LRC"/>
+          </StackPanel>
+          <TextBlock x:Name="Detail" VerticalAlignment="Center" FontSize="13" Foreground="#AAF0DC" FontWeight="DemiBold" Text="歌回辅助" TextTrimming="CharacterEllipsis"/>
+        </DockPanel>
         <TextBlock x:Name="Hint" FontSize="12" Foreground="#A4B4D8" Margin="0,6,0,0" LineHeight="19" TextWrapping="Wrap" MinHeight="38" MaxHeight="58"/>
+        <DockPanel x:Name="FindRow" Margin="0,6,0,0" Visibility="Collapsed">
+          <Button x:Name="Find" Content="查歌词" DockPanel.Dock="Right" Padding="12,6"/>
+          <TextBox x:Name="Query" ToolTip="输入歌名，搜索带时间轴的歌词" Background="#101B31" Foreground="#E6EEFF" CaretBrush="White" MaxLength="120" Padding="8,5" BorderBrush="#425879" Margin="0,0,8,0"/>
+        </DockPanel>
+        <ComboBox x:Name="Results" Visibility="Collapsed" Margin="0,8,0,0" Height="30"/>
+        <StackPanel Orientation="Horizontal" x:Name="Timing" Visibility="Collapsed" Margin="0,5,0,0">
+          <Button x:Name="Advance" Content="提前 2 秒" Style="{StaticResource Quiet}"/>
+          <Button x:Name="Delay" Content="推迟 2 秒" Style="{StaticResource Quiet}"/>
+          <TextBlock x:Name="Offset" Foreground="#A5BBE6" VerticalAlignment="Center" Margin="8,0,0,0"/>
+        </StackPanel>
       </StackPanel>
     </Border>
     <Grid Grid.Row="8">
       <Button x:Name="Folder" Content="模型文件夹" Style="{StaticResource Quiet}" HorizontalAlignment="Left" Margin="-10,0,0,0"/>
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
         <Button x:Name="Guide" Content="配置说明" Style="{StaticResource Quiet}"/>
-        <Button x:Name="Install" Content="下载语音模型" Margin="10,0,0,0" Padding="14,6" Visibility="Collapsed"/>
+        <Button x:Name="Install" Content="下载所需模型" Margin="10,0,0,0" Padding="14,6" Visibility="Collapsed"/>
       </StackPanel>
     </Grid>
   </Grid>

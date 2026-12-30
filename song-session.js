@@ -8,7 +8,7 @@ const WINDOW = 12 * 32000
 export const songModes = ['off', 'local', 'auto']
 
 export function singingTag({ singing, music, speech }) {
-  return singing >= .28 && speech < .48 || singing >= .06 && music >= .52 && speech < .32
+  return (singing >= .16 && speech < .52) || (singing >= .035 && music >= .42 && speech < .32)
 }
 
 export class SongSession {
@@ -37,7 +37,10 @@ export class SongSession {
     this.request?.abort()
     this.request = this.autoRequest = null
     this.manual = false
-    this.streak = this.quiet = this.misses = 0
+    this.streak = this.quiet = this.misses = this.chat = 0
+    this.lastSpeechTag = 0
+    this.cueUntil = 0
+    this.singingAt = 0
     this.singing = false
     this.ring = null
     this.used = this.cursor = this.clock = 0
@@ -148,7 +151,6 @@ export class SongSession {
     this.clock += pcm.length / 32
     if (pcm.length > WINDOW) pcm = pcm.subarray(-WINDOW)
     this.tick()
-    if (this.mode !== 'auto') return
     this.ring ||= Buffer.alloc(WINDOW)
     const first = Math.min(pcm.length, WINDOW - this.cursor)
     pcm.copy(this.ring, this.cursor, 0, first)
@@ -157,10 +159,13 @@ export class SongSession {
     this.cursor = (this.cursor + pcm.length) % WINDOW
     if (this.clock < this.nextCheck || this.working || this.used < 128000) return
     const force = this.manual && this.used >= 8 * 32000
-    const signature = force || (!this.request && !this.current && this.streak >= 1 &&
-      this.clock >= this.nextLookup && this.used >= 10 * 32000)
-    this.nextCheck = this.clock + (this.manual && !force ? 700 : 3500)
-    const bytes = signature ? this.used : 128000
+    // Fingerprint only the song section. A long chat preceding the first
+    // chorus used to take up most of the first recognition sample.
+    const songBytes = Math.min(this.used, Math.floor((this.clock - this.singingAt) * 32))
+    const signature = this.mode === 'auto' && (force || (!this.request && !this.current && this.streak >= 1 &&
+      this.clock >= this.nextLookup && songBytes >= 8 * 32000))
+    this.nextCheck = this.clock + (this.manual && !force ? 700 : 2000)
+    const bytes = signature ? (force ? this.used : songBytes - songBytes % 2) : 128000
     const begin = (WINDOW + this.cursor - bytes) % WINDOW
     const clip = begin + bytes <= WINDOW ? this.ring.subarray(begin, begin + bytes) :
       Buffer.concat([this.ring.subarray(begin), this.ring.subarray(0, this.cursor)])
@@ -179,7 +184,8 @@ export class SongSession {
     }
     try {
       if (!this.child) {
-        const child = this.child = spawn(process.execPath, [WORKER], {
+        this.highMemory = 0
+        const child = this.child = spawn(process.execPath, ['--max-old-space-size=112', WORKER], {
           windowsHide: true, stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
           serialization: 'advanced', env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
         })
@@ -194,6 +200,10 @@ export class SongSession {
         clearTimeout(this.workerTimer)
         this.working = false
         if (reply.failed) { fail(); return }
+        // Native ONNX allocations are outside the JS heap. Recreate only the
+        // tagger between jobs if it stays large. Keep current lyric timing.
+        this.highMemory = reply.rss > 384 * 1048576 ? this.highMemory + 1 : 0
+        if (this.highMemory >= 3) this.stopWorker()
         if (reply.tags) this.updateTags(reply.tags)
         if (job.force) this.manual = false
         if (job.signature && (job.force || (this.singing && this.streak >= 2)) && !this.current && !this.request) {
@@ -208,26 +218,33 @@ export class SongSession {
   updateTags(tags) {
     const was = this.singing
     this.lastSpeechTag = tags.speech
-    if (singingTag(tags)) {
+    const afterIntro = this.clock < this.cueUntil && tags.music > .60 && tags.speech < .18
+    if (singingTag(tags) || afterIntro) {
+      if (!this.streak && !was) this.singingAt = Math.max(0, this.clock - 3000)
       this.streak++
-      this.quiet = 0
-      if (this.streak >= 2) this.singing = true
+      this.chat = this.quiet = 0
+      if (this.streak >= 2 || (tags.singing >= .55 && tags.speech < .18)) this.singing = true
+      if (this.singing && !was && !this.current && !this.request) {
+        this.message = this.mode === 'auto' ? '已进入歌回，先翻译唱词，正在积累识曲片段。' : '已进入歌回，正在本机翻译唱词。可导入歌词或开启联网识曲。'
+      }
     } else {
       this.streak = 0
       this.quiet++
-      if (this.quiet >= 2 && (tags.speech > .55 || tags.music < .15) || this.quiet >= 5) {
+      this.chat = tags.speech > .55 ? this.chat + 1 : 0
+      const silent = this.quiet >= 3 && tags.music < .15 && tags.speech < .25
+      if (this.chat >= 2 || silent || this.quiet >= 8) {
         this.singing = false
-        const stop = tags.speech > .55 || this.quiet >= 5
-        if (stop && this.autoRequest) {
+        if (this.autoRequest) {
           this.autoRequest.abort()
           if (this.request === this.autoRequest) this.request = null
           this.autoRequest = null
-          this.release('已切回普通同传，继续监听歌声。')
-        } else if (stop && this.current && this.clock - this.lastMatch >= 4000) {
+        }
+        if (was || (this.current && this.clock - this.lastMatch > 6000)) {
           this.release('已切回普通同传，继续监听歌声。')
         }
       }
     }
+    if (was && !this.singing) this.nextLookup = Math.min(this.nextLookup, this.clock + 6000)
     if (was !== this.singing) this.changed()
   }
 
@@ -235,13 +252,13 @@ export class SongSession {
     const task = this.request = new AbortController()
     if (!force) this.autoRequest = task
     this.message = '正在匹配歌曲…'
-    this.nextLookup = this.clock + 26000
+    this.nextLookup = this.clock + 20000
     this.changed()
     let title
     try {
       const hit = await this.recognize(print, task.signal)
       if (task.signal.aborted || this.current) return
-      if (!hit) { this.message = '暂未识别，继续普通同传。翻唱可按歌名查词。'; return }
+      if (!hit) { this.message = this.singing ? '已检测到歌声，未识别出原曲。继续翻译唱词，可输入歌名校准。' : '未识别出原曲，可按歌名查词。'; return }
       title = hit.title
       this.found = hit
       this.message = '已识别歌曲，正在查找歌词…'
@@ -252,6 +269,20 @@ export class SongSession {
         const hits = await this.lookup(hit.title, hit.artist, task.signal)
         if (task.signal.aborted || this.current) return
         track = hits.map(parseLrc).find(Boolean)
+      }
+      if (!track && hit.artist) {
+        // Covers and localized artist credits often differ from the listing.
+        // Offer title matches, but never assume their recording offset fits.
+        const alternatives = await this.lookup(hit.title, '', task.signal)
+        if (task.signal.aborted || this.current) return
+        this.results = alternatives.map(parseLrc).filter(Boolean)
+        const matching = this.results.filter(item => soundText(item.title) === soundText(hit.title))
+        if (matching.length) {
+          this.add(matching.slice(0,1))
+          this.message = '找到同名歌词，正在等唱词校时。可在列表中改选版本。'
+          this.nextLookup = this.clock + 60000
+          return
+        }
       }
       if (!track) {
         this.message = '已识别歌曲，未找到对应时间轴。可手动按歌名查词或导入 LRC。'
@@ -279,6 +310,7 @@ export class SongSession {
 
   lock(track, start) {
     this.current = track
+    this.results = []
     this.start = start
     this.adjustment = 0
     this.index = -1
@@ -300,6 +332,10 @@ export class SongSession {
     }
     const index = lineAt(track, position)
     if (index < 0 || index === this.index) return
+    // A small clock correction must never replay the previous line.
+    // Manual timing changes and a clear re-lock in another verse may seek.
+    if (index < this.index && this.index - index <= 2 && this.lastAdjustment === this.adjustment) return
+    this.lastAdjustment = this.adjustment
     this.index = index
     const line = track.lines[index]
     if (position - line.at < 8500) this.display(track, line)
@@ -309,6 +345,16 @@ export class SongSession {
   // accompaniment or key differs from the studio recording.
   transcript(text, duration) {
     if (this.mode === 'off') return false
+    if (/次の曲|歌いま[すし]|歌ってみ|聴いてください|聞いてください|曲目|歌わせて/.test(text)) this.cueUntil = this.clock + 26000
+    if ((this.current || this.singing) && /ありがとうございました|拍手ありがとう|次の曲|コメント読|お疲れ様|続いての曲/.test(text)) {
+      this.singing = false
+      this.streak = 0
+      this.autoRequest?.abort()
+      if (this.autoRequest === this.request) this.request = null
+      this.autoRequest = null
+      this.release('回到聊天，等待下一首。')
+      return false
+    }
     const hit = matchLine(this.tracks, text, this.current, this.current ? this.position : 0)
     if (hit) {
       const elapsed = Math.max(500, Math.min(6300, duration * 1000 || 2000))
@@ -333,6 +379,7 @@ export class SongSession {
     if (!this.current) return false
     this.misses++
     if ((!this.singing && this.misses >= 2) || this.misses >= 4 || (this.quiet > 0 && this.lastSpeechTag > .72)) {
+      if (this.lastSpeechTag > .55) this.singing = false
       this.release('唱词未对上，已切回普通同传。')
       return false
     }

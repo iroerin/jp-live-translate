@@ -55,12 +55,11 @@
   let lyricsPendingOpacity = null
   let lyricsSaveTimer = null
   let lyricsSaving = false
-  let warmRequested = false
   let imported = []
   let songBusy = false
   let lastSongs = ''
-  const ENGINE_SHORT = { lyrics: '双语歌词', sakura: 'Sakura 本地', dsh: 'DSH 模型', bing: 'Bing' }
-  const ENGINE_CHIP = { sakura: 'Sakura · 本地', dsh: 'DSH 当前模型', bing: 'Bing · 在线', auto: '自动选择' }
+  const ENGINE_SHORT = { compact:'本地轻量', lyrics: '双语歌词', sakura: 'Sakura 本地', dsh: 'DSH 模型', bing: 'Bing' }
+  const ENGINE_CHIP = { compact:'轻量 · 本地', sakura: 'Sakura · 本地', dsh: 'DSH 当前模型', bing: 'Bing · 在线', auto: '自动选择' }
 
   // The meter is purely decorative: rAF smooths the real RMS measured from captured PCM.
   for (let i = 0; i < 18; i++) el.meter.appendChild(document.createElement('i'))
@@ -130,7 +129,7 @@
     document.querySelector('#stopBtn span').textContent = '停止翻译'
     document.querySelector('#liveHint').textContent = '保持播放即可，主窗口可以最小化'
     $('autoOverlayRow').hidden = false
-    if (!appState.localInstalled) {
+    if (!appState.localInstalled && !appState.translation?.compact?.installed) {
       document.querySelector('.privacy-row span:last-child').textContent = '当前未配置本地 Sakura。选择 Bing 在线翻译会把需要翻译的文字发给 Microsoft，原始音频留在本机。'
     }
   }
@@ -153,15 +152,7 @@
       lastHistoryUpdate = change
       renderSubtitles(); renderHistory()
     }
-    if (!warmRequested && appState) {
-      warmRequested = true
-      void warmLocalIfUseful(appState.settings && appState.settings.engine)
-    }
-    window.setTimeout(pollLoop, document.hidden && !pipWindow ? 1800 : isSharing ? 380 : 950)
-  }
-
-  async function warmLocalIfUseful(engine) {
-    try { await postJson('/translation/warm', {}) } catch { warmRequested = false }
+    window.setTimeout(pollLoop, document.hidden && !pipWindow ? 1800 : isSharing ? 210 : 950)
   }
 
   function renderEngine() {
@@ -182,6 +173,11 @@
     const local = translation.local || {}
     const dsh = translation.dsh || {}
     const requested = translation.requested || 'auto'
+    if (requested === 'compact') {
+      const light = translation.compact || {}
+      if (light.phase === 'error') return {tone:'error', text:light.message}
+      return {tone:light.ready ? 'ready' : 'idle', text:light.ready ? '本地轻量 · CPU 直译' : light.phase === 'starting' ? '正在启动轻量翻译…' : '开始时加载 · 不占用显存'}
+    }
     if (requested === 'sakura' || requested === 'auto') {
       if (local.phase === 'paused' || (local.phase === 'idle' && local.message)) return { tone: 'warn', text: local.message }
       if (local.ready && local.device === 'cpu') return { tone: 'ready', text: '本地 Sakura · CPU 节省显存，句尾翻译' }
@@ -232,11 +228,13 @@
         document.querySelector('.lead').textContent = '在 Chrome 里选择直播或视频标签页，勾选「同时分享标签页音频」。'
         document.querySelector('.brand-sub').textContent = '桌面版  ·  Chrome 标签页'
         const footer = document.querySelector('footer span:nth-of-type(2)')
-        if (footer) footer.textContent = '离线 Sakura 或在线 Bing 翻译'
+        if (footer) footer.textContent = '本地轻量、Sakura 或 Bing 翻译'
       }
       if (!appState.localInstalled) el.engineSelect.querySelector('[value="sakura"]').disabled = true
-      if (!appState.settings.translate) Object.assign(summary, { tone: 'idle', text: '仅本机识别 · 选择 Bing 可在线翻译' })
+      if (!appState.settings.translate) Object.assign(summary, { tone: 'idle', text: '仅识别日语 · 可切换到可用的翻译引擎' })
     }
+    const option = el.engineSelect.querySelector('[value="compact"]')
+    if (option) option.disabled = !translation?.compact?.installed
     el.translationStatus.textContent = summary.text
     el.translationStatus.className = 'translation-status ' + summary.tone
     const detail = [translation && translation.lastError, translation && translation.local && translation.local.message, translation && translation.dsh && translation.dsh.lastError].filter(Boolean).join(' · ')
@@ -248,7 +246,7 @@
     const shown = (translation && translation.active) || requested
     el.liveEngineChip.textContent = selection === 'source' ? '日语原文' : ENGINE_CHIP[shown] || ENGINE_CHIP[requested] || '自动选择'
     el.liveEngineChip.title = translation && translation.activeLabel ? '最近完成的译文：' + translation.activeLabel : '等待第一句译文'
-    const captionMode = (appState && appState.settings && appState.settings.captionMode) || 'live'
+    const captionMode = (appState && appState.settings && appState.settings.captionMode) || 'final'
     if (!captionModeChanging && el.captionModeSelect.value !== captionMode) el.captionModeSelect.value = captionMode
     el.captionModeSelect.disabled = captionModeChanging
     el.liveModeChip.textContent = captionMode === 'final' ? '说完再出' : '边听边出'
@@ -525,7 +523,7 @@
     const translate = !appState || !appState.settings || appState.settings.translate !== false
     const last = latestEntry()
     const count = appState && Array.isArray(appState.entries) ? appState.entries.length : 0
-    const captionMode = (appState && appState.settings && appState.settings.captionMode) || 'live'
+    const captionMode = (appState && appState.settings && appState.settings.captionMode) || 'final'
     el.subtitleMeta.textContent = count ? `第 ${last.id} 句${last && last.draft ? ' · 草稿' : ''}` : '等待第一句日语'
     el.latestZh.className = 'subtitle-main'
     el.latestZh.lang = 'zh-CN'
@@ -836,7 +834,6 @@
       setSetupNotice('local', '当前页面无法使用屏幕音频采集，请确认使用本机 Chrome 打开。'); return
     }
     starting = true
-    if (appState.asr.phase === 'idle') void warmLocalIfUseful()
     setSetupNotice('', ''); setLiveNotice('', ''); renderEngine()
     try {
       const media = await navigator.mediaDevices.getDisplayMedia({
@@ -929,7 +926,6 @@
         appState.settings = result.settings
         if (appState.translation) { appState.translation.requested = result.settings.engine; appState.translation.lastError = '' }
       }
-      if (!isSharing) void warmLocalIfUseful(engine)
       if (setupNoticeKind === 'translate') setSetupNotice('', '')
       if (liveNoticeKind === 'translate') setLiveNotice('', '')
     } catch (error) {

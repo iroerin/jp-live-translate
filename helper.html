@@ -42,6 +42,7 @@
         <div class="translation-select">
           <select id="engineSelect" class="engine-select" aria-label="选择翻译引擎">
             <option value="auto">自动 · 本地 Sakura 优先</option>
+            <option value="compact">本地轻量 · 低内存</option>
             <option value="sakura">本地 Sakura · 离线翻译</option>
             <option value="dsh">DSH 当前模型 · API</option>
             <option value="bing">Bing 基础翻译 · 在线</option>
@@ -50,7 +51,7 @@
         <div class="translation-select">
           <select id="captionModeSelect" class="engine-select caption-mode-select" aria-label="选择字幕模式">
             <option value="live">边听边出 · 说话时刷新</option>
-            <option value="final">说完再出 · 句尾定稿</option>
+            <option value="final">稳定字幕 · 只出定稿</option>
           </select>
         </div>
       </div>
@@ -68,7 +69,7 @@
         <div class="translation-select">
           <select id="songMode" class="engine-select caption-mode-select" aria-label="歌回辅助模式">
             <option value="off">关闭 · 普通同传</option>
-            <option value="local">本地对词 · 导入 LRC</option>
+            <option value="local">本机检测 · 可导入 LRC</option>
             <option value="auto">自动识曲 · 联网查词</option>
           </select>
         </div>

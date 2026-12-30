@@ -2,6 +2,8 @@
 import { createServer } from 'node:http'
 import { createInterface } from 'node:readline'
 import { existsSync } from 'node:fs'
+import { SystemAudio } from './system-audio.js'
+import { hasCompact } from '../compact.js'
 import { mount } from '../index.js'
 import { DEFAULT_SAKURA_MODEL, DEFAULT_SAKURA_ENGINE, CPU_SAKURA_ENGINE } from '../translator.js'
 import { missing, install } from './models.js'
@@ -9,7 +11,9 @@ import { missing, install } from './models.js'
 const api = '/api/jp-live-translate'
 let route, dispose, snapshot, closing = false, installing = false, progress = '', notice = '', last = ''
 const abort = new AbortController()
-let shell = 'idle', detachTimer, launchTimer
+let shell = 'idle', detachTimer, launchTimer, acceptPcm, toggling = false
+let songMode = 'local', autoOverlay = true, queuedLyrics, deviceMode = 'system'
+let compactInstalled = hasCompact()
 const windows = new Set()
 function attach(res) {
   clearTimeout(detachTimer)
@@ -22,7 +26,7 @@ function attach(res) {
   res.on('close', () => {
     windows.delete(res)
     if (windows.size || closing) return
-    detachTimer = setTimeout(() => { shell = 'ended'; status() }, 3200)
+    detachTimer = setTimeout(() => { shell = 'native'; status() }, 2200)
   })
 }
 const server = createServer((req, res) => {
@@ -51,24 +55,32 @@ const localInstalled = existsSync(process.env.JP_TRANSLATE_SAKURA_MODEL || DEFAU
   (existsSync(process.env.JP_TRANSLATE_SAKURA_ENGINE || DEFAULT_SAKURA_ENGINE) ||
    existsSync(process.env.JP_TRANSLATE_SAKURA_CPU_ENGINE || CPU_SAKURA_ENGINE))
 mount({
-  localInstalled, connect: get => { snapshot = get },
+  localInstalled, connect: (get, accept) => { snapshot = get; acceptPcm = accept },
   webServer: { getOrigin: () => origin, register(spec) { route = spec; return () => { route = null } } },
   effect(fn) { dispose = fn() },
 }, true)
 let needed = missing()
+const sound = new SystemAudio({post,snapshot,accept:acceptPcm,show: msg => { notice = msg; status() }})
+const songAction = (action, extra={}) => post('/song',{action, sessionId:snapshot().capture.sessionId, ...extra})
 function status() {
   if (closing || process.stdout.writableNeedDrain) return
   const s = snapshot()
   const e = s.entries[0], local = s.translation.local
-  const asrOK = !needed.some(([p]) => !p.startsWith('song-tags/'))
+  const asrOK = !needed.some(([p]) => !p.startsWith('song-tags/') && !p.startsWith('opus-ja-zh/'))
   const detail = {
     shell, base: origin, active: s.capture.active, asr: s.asr.phase, ready: asrOK, missing: needed.length,
-    installed: localInstalled, local: local.phase, device: local.device, installing, progress, notice,
+    installed: localInstalled, compact:compactInstalled, light:s.translation.compact.phase, lastMs:s.translation.compact.lastMs,
+    local: local.phase, device: local.device, installing, progress, notice,
+    autoOverlay, native:!!sound.session, tabWindow:windows.size > 0, deviceMode,
+    inputReady:sound.ready || false, through:s.lyrics.clickThrough, opacity:s.lyrics.backgroundOpacity,
+    singing:s.song.singing, adjustment:s.song.adjustment, results:s.song.results, songBusy:s.song.busy, count:s.song.count,
     translation: s.settings.translate ? s.settings.engine : 'source',
-    mode: s.settings.captionMode, overlay: s.lyrics.running, song: s.song.mode, synced: s.song.synced,
-    title: s.song.title, message: s.song.message, level: s.capture.level,
+    mode: s.settings.captionMode, overlay: s.lyrics.running, song: s.capture.active ? s.song.mode : songMode, synced: s.song.synced,
+    title: s.song.title, artist: s.song.artist, message: s.song.message, level: s.capture.level,
     text: e?.translation || e?.source || '', sub: e?.translation ? e.source : '', draft: !!e?.draft,
-    error: s.asr.phase === 'error' ? s.asr.message : local.phase === 'error' ? local.message : s.translation.lastError,
+    error: s.asr.phase === 'error' ? s.asr.message : s.lyrics.phase === 'error' ? s.lyrics.message :
+      s.settings.engine === 'compact' && s.translation.compact.phase === 'error' ? s.translation.compact.message :
+      s.settings.engine === 'sakura' && local.phase === 'error' ? local.message : s.translation.lastError,
   }
   const next = JSON.stringify(detail)
   if (next !== last) { process.stdout.write(next + '\n'); last = next }
@@ -84,9 +96,55 @@ async function command(cmd) {
   if (installing || closing) return
   notice = ''
   const s = snapshot()
-  if (cmd === 'main' || cmd === 'helper') {
+  if (cmd === 'main') { shell = 'native'; status(); return }
+  if (cmd === 'capture') {
+    if (toggling) return
+    toggling = true
+    try {
+      if (sound.session) { await sound.stop(); queuedLyrics = null; return }
+      if (s.capture.active) { notice = '请在 Chrome 中停止标签页共享。'; return }
+      if (deviceMode === 'system') {
+        await sound.start({songMode, autoOverlay})
+        if (queuedLyrics && songMode !== 'off') await songAction('import', { files: queuedLyrics })
+        return
+      }
+      cmd = 'helper'
+    } finally { toggling = false; status() }
+  }
+  if (cmd.startsWith('engine ')) {
+    const engine = cmd.slice(7)
+    if (engine === 'source') await post('/settings', {translate:false})
+    else if (['sakura','compact','bing'].includes(engine)) await post('/settings', {engine,translate:true})
+  }
+  if (cmd === 'input' && !s.capture.active) deviceMode = deviceMode === 'system' ? 'chrome' : 'system'
+  if (cmd === 'autoOverlay') autoOverlay = !autoOverlay
+  if (cmd === 'through') await post('/lyrics/settings',{clickThrough:!s.lyrics.clickThrough})
+  if (cmd.startsWith('opacity ')) await post('/lyrics/settings',{backgroundOpacity:Number(cmd.slice(8))})
+  if (cmd.startsWith('song ')) {
+    const mode = cmd.slice(5)
+    if (['local','off','auto'].includes(mode)) {
+      songMode = mode
+      if (mode === 'off') queuedLyrics = null
+      if (sound.session) await songAction('mode',{mode})
+    }
+  }
+  if (cmd.startsWith('data ')) {
+    const args = JSON.parse(Buffer.from(cmd.slice(5),'base64').toString('utf8'))
+    if (args.action === 'import') {
+      if (songMode === 'off') {
+        songMode='local'
+        if (sound.session) await songAction('mode',{mode:songMode})
+      }
+      queuedLyrics = args.files
+      if (sound.session) await songAction('import',{files:queuedLyrics})
+      else notice='已选择歌词，开始翻译后自动对词。'
+    } else if (sound.session && args.action === 'search') await songAction('search',{title:args.title})
+  }
+  if (cmd === 'identify' && sound.session) await songAction('identify')
+  if (cmd.startsWith('select ') && sound.session) await songAction('select',{index:Number(cmd.slice(7))})
+  if (cmd.startsWith('adjust ') && sound.session) await songAction('adjust',{delta:Number(cmd.slice(7))})
+  if (cmd === 'helper') {
     if (windows.size || shell === 'opening') return
-    if (cmd === 'main' && needed.length) { shell = 'setup'; status(); return }
     shell = 'opening'
     status()
     clearTimeout(launchTimer)
@@ -105,13 +163,15 @@ async function command(cmd) {
     installing = true
     try {
       await install(line => { progress = line; status() }, abort.signal)
-      notice = '模型已就绪，打开主窗口即可开始翻译。'
+      compactInstalled = hasCompact()
+      if (compactInstalled && !s.settings.translate) await post('/settings',{engine:'compact', translate:true})
+      notice = '模型已就绪，点开始翻译即可。'
       if (s.asr.phase === 'error') await post('/asr/restart')
     } finally { needed = missing(); installing = false; progress = '' }
   }
   status()
 }
-const timer = setInterval(status, 350)
+const timer = setInterval(status, 160)
 function close() {
   if (closing) return
   closing = true
@@ -119,6 +179,7 @@ function close() {
   clearTimeout(detachTimer)
   clearTimeout(launchTimer)
   abort.abort()
+  void sound.stop()
   dispose?.()
   server.closeAllConnections()
   server.close()

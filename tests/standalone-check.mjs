@@ -12,7 +12,7 @@ const { chromium } = createRequire(import.meta.url)(process.env.JP_TEST_PLAYWRIG
 const cwd = resolve(process.argv[2] || '.')
 const local = !process.argv.includes('--source')
 const sample = readFileSync(process.env.JP_TEST_WAV || new URL('./ja-sample.wav', import.meta.url))
-const host = spawn(resolve(cwd, 'runtime/node.exe'), ['desktop/host.js'], {
+const host = spawn(resolve(cwd, 'runtime/node.exe'), ['--max-old-space-size=160','desktop/host.js'], {
   cwd, env: { ...process.env, JP_TRANSLATE_TEST_OFFSCREEN: '1' }, windowsHide: true, stdio: ['pipe', 'pipe', 'inherit'],
 })
 const closed = once(host, 'exit')
@@ -34,7 +34,17 @@ try {
   const api = last.base + '/api/jp-live-translate'
   const state = async () => (await fetch(api + '/state')).json()
   assert.equal(last.ready, true)
-  assert.equal(last.installed, local)
+  assert.equal(last.compact, true)
+  assert.equal(last.translation, 'compact')
+  assert.equal(last.mode, 'final')
+  assert.equal(last.deviceMode, 'system')
+  assert.equal(last.local, 'idle')
+  host.stdin.write('main\ninput\n')
+  await waitFor(() => last.deviceMode==='chrome' && last.shell==='native', 4000)
+  if (!local) {
+    host.stdin.write('engine source\n')
+    await waitFor(() => last.translation==='source', 4000)
+  }
   assert.equal((await state()).settings.translate, local)
   assert.equal((await fetch(api + '/state', { headers:{ Origin:'https://example.invalid' } })).status, 403)
   browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--mute-audio'] })
@@ -57,19 +67,18 @@ try {
     }
   })
   await page.goto(api + '/helper')
-  await waitFor(() => last.asr === 'ready' && (!local || ['ready','paused','error'].includes(last.local)), 42000)
-  if (local && last.local !== 'ready') throw Error('Local translation is ' + last.local + ' ' + last.error)
-  assert.equal(await page.locator('#engineSelect option[value="dsh"]').count(), 0)
-  assert.equal(await page.inputValue('#engineSelect'), local ? 'sakura' : 'source')
   await waitFor(() => last.shell === 'connected', 8000)
+  assert.equal(last.asr, 'idle')
+  assert.equal(last.light, 'idle')
+  assert.equal(await page.locator('#engineSelect option[value="dsh"]').count(), 0)
+  assert.equal(await page.inputValue('#engineSelect'), local ? 'compact' : 'source')
   await page.waitForFunction(() => !document.querySelector('#startBtn').disabled, null, { timeout: 6500 })
   assert.equal(await page.isChecked('#autoOverlay'), true)
   assert.equal(await page.textContent('#startBtnText'),local ? '开始翻译' : '开始识别日语')
   if (process.env.JP_TEST_PREVIEW) {
-    if (local) await page.waitForFunction(() => document.querySelector('#translationStatus').textContent.includes('已就绪') || document.querySelector('#translationStatus').textContent.includes('CPU'))
     await page.screenshot({path:process.env.JP_TEST_PREVIEW,fullPage:true})
   }
-  await page.selectOption('#songMode','auto')
+  await page.selectOption('#songMode','local')
   // Spoken sample, automatic tagging only, without clicking manual identify.
   await page.click('#startBtn')
   await waitFor(() => last.overlay, 14000)
@@ -77,11 +86,10 @@ try {
   await waitFor(() => last.active && last.text && !last.draft && (!local || last.sub), 32000)
   const s = await state()
   assert.equal(s.asr.droppedMs, 0)
-  if (s.entries.length !== 1) console.log('entries and ASR',s.entries,s.asr)
-  assert.equal(s.entries.length, 1)
+  assert.ok(s.entries.length > 0 && s.entries.every(e=>!e.draft && e.status !== 'translating'))
   assert.match(s.entries[0].source, /[ぁ-んァ-ヶ一-龠]/)
   assert.ok(!s.song.singing && !s.song.busy)
-  assert.equal(s.entries[0].engine, local ? 'sakura' : '')
+  assert.equal(s.entries[0].engine, local ? 'compact' : '')
   if (local) assert.match(s.entries[0].translation, /[\u4e00-\u9fff]/)
   await waitFor(async () => {
     const result = await (await fetch(api + '/lyrics/live')).json()
@@ -89,12 +97,12 @@ try {
   }, 3500)
   assert.deepEqual(errors, [])
   console.log('Standalone ASR, native state, song negative and engine selection PASS', {
-    engine:s.entries[0].engine || 'source only', localDevice:s.translation.local.device, errors:errors.length })
+    engine:s.entries[0].engine || 'source only', localDevice:s.translation.compact.device, errors:errors.length })
   await page.click('#stopBtn')
   await waitFor(() => !last.overlay && !last.active, 6000)
   await waitFor(() => page.evaluate(() => window.fakeTrack.readyState === 'ended'), 6000)
   await page.close()
-  await waitFor(() => last.shell === 'ended', 8000)
+  await waitFor(() => last.shell === 'native', 8000)
   host.stdin.end('quit\n')
   assert.equal((await closed)[0], 0)
   console.log('Managed overlay stop, share cleanup and window close PASS')

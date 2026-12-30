@@ -1,6 +1,7 @@
 # Windows PowerShell 5.1+ or PowerShell 7. Run from an unpacked source tree.
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
+. (Join-Path $PSScriptRoot 'prepare.ps1')
 $framework = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
 $compiler = Join-Path $framework 'csc.exe'
 $exe = ([char]0x65e5).ToString() + [char]0x8bed + [char]0x540c + [char]0x4f20 + '.exe'
@@ -27,6 +28,8 @@ try { $icon.Save($out) } finally { $out.Dispose(); $icon.Dispose(); $bitmap.Disp
 $common = @('/nologo','/platform:x64','/optimize+','/codepage:65001')
 & $compiler @common '/target:exe' '/out:runtime\ResourceWatch.exe' 'runtime\ResourceWatch.cs'
 if ($LASTEXITCODE -ne 0) { throw 'ResourceWatch build failed' }
+& $compiler @common '/target:exe' "/reference:$framework\netstandard.dll,runtime\wasapi\NAudio.Wasapi.dll,runtime\wasapi\NAudio.Core.dll" '/out:runtime\wasapi\SystemAudio.exe' 'desktop\SystemAudio.cs'
+if ($LASTEXITCODE -ne 0) { throw 'System audio build failed' }
 & $compiler @common '/target:winexe' "/out:$exe" '/win32icon:desktop\app.ico' '/resource:desktop\window.xaml,Window.xaml' "/lib:$framework\WPF" '/reference:WindowsBase.dll,PresentationCore.dll,PresentationFramework.dll,System.Xaml.dll,System.Web.Extensions.dll' 'desktop\App.cs'
 if ($LASTEXITCODE -ne 0) { throw 'Desktop build failed' }
 Write-Output "Built $exe"

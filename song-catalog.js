@@ -9,7 +9,7 @@ async function request(url, options, signal, limit) {
   const response = await fetch(url, {
     ...options, signal: AbortSignal.any([signal, AbortSignal.timeout(8500)]),
     redirect: 'error', credentials: 'omit',
-    headers: { Accept: 'application/json', 'User-Agent': 'JP-Live-Translate/0.7 (Windows; desktop)', ...options.headers },
+    headers: { Accept: 'application/json', 'User-Agent': 'JP-Live-Translate/0.8 (Windows; desktop)', ...options.headers },
   })
   if (!response.ok) {
     await response.body?.cancel()

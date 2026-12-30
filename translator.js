@@ -17,14 +17,14 @@ import { ResourceMonitor, chooseDevice, memoryPressure } from './local-resources
 import { randomBytes } from 'node:crypto'
 import { normalizeCaptionText, normalizeJapaneseSource } from './captioning.js'
 
-export const ENGINES = ['auto', 'sakura', 'dsh', 'bing']
+export const ENGINES = ['auto', 'compact', 'sakura', 'dsh', 'bing']
 export const ENGINE_LABELS = {
-  auto: '自动',
+  auto: '自动', compact: '本地轻量',
   sakura: '本地 Sakura',
   dsh: 'DSH 当前模型',
   bing: 'Bing 基础翻译',
 }
-export const ENGINE_SHORT = { lyrics: '双语歌词', sakura: 'Sakura', dsh: 'DSH 模型', bing: 'Bing', auto: '自动' }
+export const ENGINE_SHORT = { compact: '轻量本地', lyrics: '双语歌词', sakura: 'Sakura', dsh: 'DSH 模型', bing: 'Bing', auto: '自动' }
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 export const DEFAULT_SAKURA_MODEL = join(HERE, 'models', 'llm', 'Sakura-Galtransl-7B-v3.7-IQ4_XS.gguf')

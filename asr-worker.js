@@ -51,6 +51,14 @@ const LONG_UTTERANCE_MS = 3000
 const SHORT_FRAGMENT_MS = 380
 const HOLD_SILENCE_MS = 650
 const MAX_UTTERANCE_MS = 7000
+const CLAUSE_MAX_MS = 4800
+// A real acoustic pause can precede the VAD's end decision by several frames.
+// Prefer that quiet point over a fixed-duration cut through a word.
+const quietFrame = frame => {
+  let power = 0
+  for (let i = 0; i < frame.length; i++) power += frame[i] * frame[i]
+  return power < frame.length * .0055 * .0055
+}
 
 let epoch = 0
 const emit = (value) => process.stdout.write(JSON.stringify({ ...value, epoch }) + '\n')
@@ -99,6 +107,7 @@ try {
   let revision = 0
   let speechFrames = 0
   let silentFrames = 0
+  let lowFrames = 0
   let framesSinceDraft = 0
   let startedAt = 0
   let lastDraftText = ''
@@ -121,7 +130,7 @@ try {
     frames = []
     preRoll = []
     speechFrames = 0
-    silentFrames = 0
+    lowFrames = silentFrames = 0
     framesSinceDraft = 0
     revision = 0
     draftAttempted = false
@@ -157,9 +166,9 @@ try {
     let bestLength = 0
     let i = Math.floor(frames.length / 3)
     while (i < frames.length) {
-      if (frames[i].speech) { i++; continue }
+      if (frames[i].speech && !frames[i].quiet) { i++; continue }
       const start = i
-      while (i < frames.length && !frames[i].speech) i++
+      while (i < frames.length && (!frames[i].speech || frames[i].quiet)) i++
       if (i - start >= bestLength) { bestLength = i - start; bestStart = start } // ties: later pause
     }
     return bestLength >= 2 ? bestStart + Math.floor(bestLength / 2) + 1 : frames.length
@@ -168,8 +177,9 @@ try {
   const finalize = (count, continueSpeech) => {
     // A delayed VAD onset can leave the next word in the apparent silence.
     // Split the trailing silence once, never send the same samples to two finals.
-    const reserve = !continueSpeech && count === frames.length && silentFrames * FRAME_MS >= LONG_END_SILENCE_MS
-      ? Math.min(PRE_ROLL_FRAMES, Math.floor(silentFrames / 2)) : 0
+    const trailing = Math.max(lowFrames, silentFrames)
+    const reserve = !continueSpeech && count === frames.length && trailing >= 4
+      ? Math.min(PRE_ROLL_FRAMES, Math.floor(trailing / 2)) : 0
     const part = frames.slice(0, count - reserve)
     const samples = concat(part)
     let text = ''
@@ -195,7 +205,8 @@ try {
         revision = 0
         frames = tail
         speechFrames = tail.filter((item) => item.speech).length
-        silentFrames = 0
+        lowFrames = silentFrames = 0
+        for (let i = tail.length - 1; i >= 0 && tail[i].quiet; i--) lowFrames++
         for (let i = tail.length - 1; i >= 0 && !tail[i].speech; i--) silentFrames++
         draftAttempted = false
         framesSinceDraft = 0
@@ -216,7 +227,9 @@ try {
     while (!detector.isEmpty()) detector.pop()
 
     if (!inUtterance) {
-      if (!speech) {
+      // The detector can stay open across an early cut. Silence at the
+      // tail of the last word must not start a second, empty utterance.
+      if (!speech || (!liveDrafts && quietFrame(frame))) {
         preRoll.push(new Float32Array(frame))
         if (preRoll.length > PRE_ROLL_FRAMES) preRoll.shift()
         return
@@ -228,14 +241,16 @@ try {
       preRoll = []
       frames.push({ pcm: new Float32Array(frame), speech })
       speechFrames = 1
-      silentFrames = 0
+      lowFrames = silentFrames = 0
       framesSinceDraft = 0
       lastDraftText = ''
       startedAt = Date.now() - Math.round(frames.length * FRAME_MS)
       return
     }
 
-    frames.push({ pcm: new Float32Array(frame), speech })
+    const quiet = !liveDrafts && quietFrame(frame)
+    lowFrames = quiet ? lowFrames + 1 : 0
+    frames.push({ pcm: new Float32Array(frame), speech, quiet })
     framesSinceDraft++
     if (speech) { speechFrames++; silentFrames = 0 } else { silentFrames++ }
     const durationMs = frames.length * FRAME_MS
@@ -243,8 +258,11 @@ try {
     const speechMs = speechFrames * FRAME_MS
     const endSilence = durationMs >= LONG_UTTERANCE_MS ? LONG_END_SILENCE_MS : END_SILENCE_MS
     const holdingShort = speechMs < SHORT_FRAGMENT_MS && silentMs < HOLD_SILENCE_MS
-    if (silentMs >= endSilence && !holdingShort) { finalize(frames.length, false); return }
-    if (durationMs >= MAX_UTTERANCE_MS) {
+    const stablePause = !liveDrafts && speechMs >= 400 && (
+      lowFrames >= (durationMs >= 3200 ? 4 : durationMs >= 1500 ? 5 : 8) ||
+      (silentMs >= (durationMs >= 2400 ? 256 : 320) && lowFrames >= 2))
+    if (stablePause || (silentMs >= endSilence && !holdingShort)) { finalize(frames.length, false); return }
+    if (durationMs >= (liveDrafts ? MAX_UTTERANCE_MS : CLAUSE_MAX_MS)) {
       const cut = chooseForcedCut()
       finalize(cut, cut < frames.length)
       return

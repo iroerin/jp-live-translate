@@ -16,7 +16,7 @@ using System.Runtime.InteropServices;
 
 [assembly:System.Reflection.AssemblyTitle("日语同传")]
 [assembly:System.Reflection.AssemblyProduct("JP Live Translate")]
-[assembly:System.Reflection.AssemblyVersion("0.7.0.0")]
+[assembly:System.Reflection.AssemblyVersion("0.8.0.0")]
 
 internal static class DesktopApp {
     static readonly string root = AppDomain.CurrentDomain.BaseDirectory;
@@ -24,7 +24,9 @@ internal static class DesktopApp {
     static Window window;
     static Grid view;
     static Process service;
-    static bool closing;
+    static bool closing, rendering, hasSakura, light, active, online;
+    static string lastResults = "";
+    static readonly System.Windows.Threading.DispatcherTimer opacityTimer = new System.Windows.Threading.DispatcherTimer { Interval=TimeSpan.FromMilliseconds(260) };
     static Application app;
     static string lastError = "";
     static string file(string path) { return Path.Combine(root, path); }
@@ -38,50 +40,89 @@ internal static class DesktopApp {
         var d = json.Deserialize<Dictionary<string,object>>(line);
         Func<string,string> text = key => d.ContainsKey(key) ? Convert.ToString(d[key]) : "";
         Func<string,bool> yes = key => d.ContainsKey(key) && Object.Equals(d[key], true);
-        if (app != null) {
-            if (text("shell") == "ended") { closing = true; app.Shutdown(); return; }
-            if (text("shell") == "connected" && window.IsVisible) window.Hide();
-            if (text("shell") == "setup" && !window.IsVisible) window.Show();
-        }
-        bool active = yes("active"), downloading = yes("installing"), ready = yes("ready");
+        active = yes("active");
+        online = text("song") == "auto";
+        hasSakura = yes("installed");
+        light = yes("compact");
+        bool native = yes("native"), system = text("deviceMode") == "system";
+        bool downloading = yes("installing"), ready = yes("ready");
+        bool stable = text("mode") == "final";
         bool hasText = text("text").Length > 0;
-        string engine = text("translation") == "source" ? "仅日文" : text("translation") == "bing" ? "Bing 在线翻译" :
+        string engine = text("translation") == "compact" ? "本地轻量 · CPU" : text("translation") == "source" ? "仅日文" : text("translation") == "bing" ? "Bing 在线翻译" :
             "Sakura 本地翻译" + (text("local") == "ready" ? " · " + text("device").ToUpperInvariant() :
             text("local") == "paused" ? " · 资源紧张，已暂停" : text("local") == "starting" ? " · 正在加载" : "");
         label("Engine", "日语  →  简体中文     /     " + engine);
-        label("Status", downloading ? "正在下载" : !ready ? "需要模型" : active ? "采集中" : "待机");
+        label("Status", downloading ? "正在下载" : !ready ? "需要模型" : active ?
+          (native ? (yes("inputReady") ? "正在听系统播放声" : "正在连接音频设备") : "正在听标签页") : "待机");
         field<System.Windows.Shapes.Ellipse>("Dot").Fill = paint(!ready ? "#F7C67C" : active ? "#56EBC5" : "#95B5FF");
-        label("Headline", yes("synced") ? "♫   " + text("title") : yes("draft") ? "实时草稿" : hasText && !active ? "上次字幕" : "实时字幕");
-        string main = hasText ? text("text") : !ready ? "先准备日语识别模型" : active ? "正在聆听，等待第一句日语…" : "语音引擎已就绪";
+        label("Headline", text("title").Length > 0 ? "♫   " + text("title") + (text("artist").Length > 0 ? "  ·  " + text("artist") : "") : yes("singing") ? "♫   歌声转写" : yes("draft") ? "实时草稿" : hasText && !active ? "上次字幕" : "实时字幕");
+        string main = hasText ? text("text") : !ready ? "先下载识别和翻译模型" : active ? "正在聆听，等待第一句日语…" : system ? "播放日语直播，点一下开始翻译" : "只听一个 Chrome 标签页";
         if (field<TextBlock>("Translation").Text != main) {
             label("Translation", main);
             field<ScrollViewer>("Scroll").ScrollToTop();
         }
         label("Source", hasText ? text("sub") : !ready ? "下载到当前目录，已有的文件会保留。" : active ?
-              "可以回到直播页面，开启悬浮字幕后将此窗口最小化。" : "打开日语同传，在主窗口点「开始翻译」并选择播放标签页。");
+              "可将主窗口最小化，字幕会在语音停顿后出现。" : system ?
+              "直接采集默认播放设备，不使用麦克风。其他正在播放的应用声音也会混入。" : "需要 Chrome 确认分享，适合同一时间播放多个直播。");
         field<Border>("Level").Width = Math.Min(92, Convert.ToDouble(d["level"]) * .92);
-        button("Mode").Content = text("mode") == "live" ? "边听边出" : "说完再出";
-        button("Overlay").Content = yes("overlay") ? "关闭悬浮字幕" : "显示悬浮字幕";
+        button("Mode").Content = stable ? "稳定字幕 · 只出定稿" : "实时草稿 · 会修订";
+        button("Input").Content = system ? "音源 · 系统播放声" : "音源 · Chrome 标签页";
+        button("Translate").Content = (text("translation") == "compact" ? "本地轻量" : text("translation") == "source" ? "只显示日文" : text("translation") == "bing" ? "Bing 在线" : "Sakura 本地") + "  ▾";
+        button("Auto").Content = "自动悬浮 · " + (yes("autoOverlay") ? "开" : "关");
+        button("Through").Content = "鼠标穿透 · " + (yes("through") ? "开" : "关");
+        button("Overlay").Content = yes("overlay") ? "收起悬浮字幕" : "显示悬浮字幕";
         button("Clear").IsEnabled = hasText && !downloading;
-        button("Capture").IsEnabled = ready && !downloading && !active && text("shell") != "opening";
-        button("Capture").Content = text("shell") == "opening" ? "正在打开…" : "进入日语同传";
+        button("Input").IsEnabled = !active && !downloading && !yes("tabWindow");
+        button("Capture").IsEnabled = ready && !downloading && (native || !active && !yes("tabWindow")) && text("shell") != "opening";
+        button("Capture").Content = native ? "停止翻译" : active || yes("tabWindow") ? "请在标签页操作" :
+          text("shell") == "opening" ? "正在打开…" : !system ? "选择标签页" : text("translation") == "source" ? "开始日文识别" : "开始翻译";
+        button("Capture").Background = paint(native ? "#A4465D" : "#516EE9");
         button("Mode").IsEnabled = button("Overlay").IsEnabled = !downloading && ready;
+        button("SongMode").Content = (online ? "联网识曲" : text("song") == "off" ? "歌回关闭" : "本机检测") + "  ▾";
+        button("Identify").IsEnabled = button("Find").IsEnabled = online && native && !yes("songBusy");
+        button("SongMode").IsEnabled = button("Import").IsEnabled = system && !downloading;
+        button("Identify").Visibility = online ? Visibility.Visible : Visibility.Collapsed;
+        field<DockPanel>("FindRow").Visibility = online && system ? Visibility.Visible : Visibility.Collapsed;
+        field<StackPanel>("Timing").Visibility = yes("synced") && native ? Visibility.Visible : Visibility.Collapsed;
+        label("Offset", "校时  " + (Convert.ToInt32(d["adjustment"])/1000).ToString("+0;-0;0") + " 秒");
+        rendering = true;
+        try {
+            var slider = field<Slider>("Opacity");
+            if (!slider.IsMouseCaptureWithin && !opacityTimer.IsEnabled) slider.Value = Convert.ToDouble(d["opacity"]);
+            label("OpacityText", slider.Value.ToString("0")+"%");
+            var results=field<ComboBox>("Results");
+            string signature=json.Serialize(d["results"]);
+            if (signature!=lastResults) {
+                lastResults=signature;
+                results.Items.Clear();
+                results.Items.Add("选择歌词版本");
+                foreach (var row in (System.Collections.IEnumerable)d["results"]) {
+                    var item=(Dictionary<string,object>)row;
+                    results.Items.Add(item["title"] + "   ·   " + item["artist"]);
+                }
+                results.SelectedIndex=0;
+            }
+            results.Visibility=online && native && results.Items.Count>1 ? Visibility.Visible : Visibility.Collapsed;
+        } finally { rendering=false; }
         button("Install").Visibility = Convert.ToInt32(d["missing"]) > 0 ? Visibility.Visible : Visibility.Collapsed;
         button("Install").IsEnabled = !downloading && !active;
-        button("Install").Content = downloading ? "正在下载…" : "下载语音模型";
+        button("Install").Content = downloading ? "正在下载…" : "下载所需模型";
         string message = text("notice").Length > 0 ? text("notice") : text("error");
-        string detail = !ready ? "首次配置" : text("song") == "auto" ? "歌回辅助   /   联网识曲" :
-            text("song") == "local" ? "歌回辅助   /   本地对词" : "歌回辅助";
-        string help = !ready ? "下载约 410 MB 的语音识别和歌声检测模型。离线中文翻译还需配置 Sakura，详见「配置说明」。" :
-            !yes("installed") ? "Sakura 未配置，默认只显示日文。可在主窗口选择 Bing 在线翻译，或按说明安装本地引擎后重开应用。" :
-            "在主窗口开启「自动识曲」或导入 LRC 歌词。联网识曲仅发送音频指纹，查词时使用歌名和歌手。";
-        if (text("song") != "off" && text("message").Length > 0) help = text("message");
+        string detail = !ready ? "首次配置" : yes("synced") ? "♫  "+text("title") :
+            yes("singing") ? "♫  检测到歌声" : "歌回辅助";
+        if (!yes("synced") && text("title").Length > 0) detail = "♫  " + text("title");
+        string help = !ready ? "下载语音和本地翻译模型后即可使用，已有文件会保留。" :
+            !system ? "标签页模式请在 Chrome 分享页面调整歌回与字幕设置。" :
+            online ? "开启后会发送所选音源的指纹和歌曲信息。翻唱没识别时可输入歌名查词。" :
+            text("song")=="off" ? "已关闭歌声检测。可以切回本机检测，或开启联网识曲。" :
+            "从聊天转到唱歌时自动切换唱词字幕。要查歌名和同步歌词，请选「联网识曲」，或导入本地 LRC。";
+        if (active && text("song") != "off" && text("message").Length > 0) help = text("message");
         label("Detail", downloading ? "正在下载并校验" : message.Length > 0 ? "服务提示" : detail);
         label("Hint", downloading ? text("progress") : message.Length > 0 ? message : help);
     }
 
     static void send(string value) {
-        try { if (service != null && !service.HasExited) { service.StandardInput.WriteLine(value); service.StandardInput.Flush(); } }
+        try { if (service != null && !service.HasExited) { lock(service) { service.StandardInput.WriteLine(value); service.StandardInput.Flush(); } } }
         catch (IOException) { if (!closing) label("Hint","服务连接中断，请重新打开日语同传。"); }
     }
     static void close() {
@@ -98,20 +139,75 @@ internal static class DesktopApp {
         try { Process.Start(new ProcessStartInfo(path){UseShellExecute=true}); }
         catch (Exception ex) { label("Hint",ex.Message); }
     }
+    static void sendData(object data) {
+        string encoded=Convert.ToBase64String(Encoding.UTF8.GetBytes(json.Serialize(data)));
+        Task.Run(()=>send("data "+encoded));
+    }
+    static void choice(ContextMenu m, string label, string cmd, bool enabled) {
+        var item=new MenuItem { Header=label, IsEnabled=enabled, Padding=new Thickness(10,6,12,6) };
+        item.Click += (s,e) => send(cmd);m.Items.Add(item);
+    }
     static void wire() {
-        button("Capture").Click += (s,e) => send("helper");
+        button("Capture").Click += (s,e) => { button("Capture").IsEnabled=false; send("capture"); };
+        button("Input").Click += (s,e) => send("input");
+        button("Auto").Click += (s,e) => send("autoOverlay");
+        button("Through").Click += (s,e) => send("through");
+        button("Identify").Click += (s,e) => send("identify");
+        button("Advance").Click += (s,e) => send("adjust 2000");
+        button("Delay").Click += (s,e) => send("adjust -2000");
+        button("Translate").Click += (s,e) => {
+            var m = new ContextMenu();
+            choice(m,"本地轻量   ·   低内存", "engine compact",light);
+            choice(m,"本地 Sakura   ·   约 4 GB 以上", "engine sakura",hasSakura);
+            choice(m,"Bing   ·   将文字发给 Microsoft", "engine bing",true);
+            choice(m,"只显示日文", "engine source",true);
+            m.PlacementTarget=button("Translate");m.IsOpen=true;
+        };
+        button("SongMode").Click += (s,e) => {
+            var m = new ContextMenu();
+            choice(m,"本机检测歌声并翻译唱词", "song local",true);
+            choice(m,"联网识曲   ·   发送指纹与歌名", "song auto",true);
+            choice(m,"关闭歌回辅助", "song off",true);
+            m.PlacementTarget=button("SongMode");m.IsOpen=true;
+        };
+        button("Find").Click += (s,e) => sendData(new {action="search",title=field<TextBox>("Query").Text});
+        field<ComboBox>("Results").SelectionChanged += (s,e) => {
+            int i = field<ComboBox>("Results").SelectedIndex;
+            if (!rendering && i > 0) send("select "+(i-1));
+        };
+        button("Import").Click += (s,e) => {
+            var dlg = new Microsoft.Win32.OpenFileDialog {Filter="LRC 歌词|*.lrc;*.txt",Multiselect=true};
+            if (dlg.ShowDialog(window)!=true) return;
+            try {
+                var files = new List<object>();
+                long total=0;
+                foreach (string path in dlg.FileNames) {
+                    long size = new FileInfo(path).Length;
+                    total += size;
+                    if (size>100000 || total>750000 || files.Count>=16) throw new Exception("一次最多 16 份歌词，单份 100 KB，合计 750 KB。");
+                    files.Add(new {title=Path.GetFileName(path),lrc=File.ReadAllText(path,new UTF8Encoding(false,true))});
+                }
+                sendData(new {action="import",files=files});
+            } catch(Exception ex){MessageBox.Show(window,ex.Message,"歌词导入");}
+        };
+        field<Slider>("Opacity").ValueChanged += (s,e) => {
+            if (rendering) return;
+            label("OpacityText",e.NewValue.ToString("0")+"%");
+            opacityTimer.Stop();opacityTimer.Start();
+        };
+        opacityTimer.Tick += (s,e)=>{opacityTimer.Stop();send("opacity "+(int)field<Slider>("Opacity").Value);};
         button("Mode").Click += (s,e) => send("mode");
         button("Clear").Click += (s,e) => send("clear");
         button("Overlay").Click += (s,e) => send("overlay");
         button("Folder").Click += (s,e) => { Directory.CreateDirectory(file("models")); open(file("models")); };
         button("Guide").Click += (s,e) => open(file("desktop\\使用说明.txt"));
         button("Install").Click += (s,e) => {
-            if (MessageBox.Show(window, "从 Hugging Face 和 GitHub 下载缺少的识别模型，完整下载约 410 MB。文件将保存在应用旁的 models 文件夹，已有文件不会被替换。\n\n继续下载吗？",
+            if (MessageBox.Show(window, "从 Hugging Face 和 GitHub 下载缺少的识别、翻译和歌声检测模型，完整下载约 490 MB。文件将保存在应用旁的 models 文件夹，已有文件不会被替换。\n\n继续下载吗？",
                 "配置日语同传",MessageBoxButton.OKCancel,MessageBoxImage.Information) == MessageBoxResult.OK) send("install");
         };
     }
     static void launch() {
-        var info = new ProcessStartInfo(file("runtime\\node.exe"),"desktop\\host.js") {
+        var info = new ProcessStartInfo(file("runtime\\node.exe"),"--max-old-space-size=160 desktop\\host.js") {
             WorkingDirectory=root, CreateNoWindow=true, UseShellExecute=false,
             RedirectStandardInput=true, RedirectStandardOutput=true, RedirectStandardError=true,
             StandardOutputEncoding=new UTF8Encoding(false), StandardErrorEncoding=new UTF8Encoding(false)
@@ -128,27 +224,50 @@ internal static class DesktopApp {
         var read = service.StandardOutput.ReadLineAsync();
         if (!read.Wait(12000) || read.Result == null) throw new Exception("Host failed to start. " + lastError);
         render(read.Result);
-        view.Measure(new Size(664,492)); view.Arrange(new Rect(0,0,664,492)); view.UpdateLayout();
-        var pixels = new RenderTargetBitmap(664,492,96,96,PixelFormats.Pbgra32);
+        view.Measure(new Size(682,652)); view.Arrange(new Rect(0,0,682,652)); view.UpdateLayout();
+        var pixels = new RenderTargetBitmap(682,652,96,96,PixelFormats.Pbgra32);
         pixels.Render(view);
         var png = new PngBitmapEncoder(); png.Frames.Add(BitmapFrame.Create(pixels));
         using (var stream = File.Create(output)) png.Save(stream);
         send("mode");
         var changed = service.StandardOutput.ReadLineAsync();
-        if (!changed.Wait(5000) || changed.Result == null || !changed.Result.Contains("\"mode\":\"final\""))
+        if (!changed.Wait(5000) || changed.Result == null || !changed.Result.Contains("\"mode\":\"live\""))
             throw new Exception("Host control failed.");
+    }
+    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr handle);
+    [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr handle, int cmd);
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr handle);
+    static void activateExisting() {
+        using (var self = Process.GetCurrentProcess()) {
+            foreach (var other in Process.GetProcessesByName(self.ProcessName)) using(other) {
+                try {
+                    if (other.Id == self.Id || other.SessionId != self.SessionId || other.MainWindowTitle != "日语同传") continue;
+                    IntPtr handle = other.MainWindowHandle;
+                    if (handle == IntPtr.Zero) continue;
+                    if (IsIconic(handle)) ShowWindowAsync(handle, 9);
+                    SetForegroundWindow(handle);
+                    break;
+                } catch (InvalidOperationException) { }
+            }
+        }
     }
     [STAThread] static int Main(string[] args) {
         bool testing = args.Length == 2 && args[0] == "--check";
+        Mutex instance = null;
         try {
+            if (!testing) {
+                bool first;
+                instance = new Mutex(false, @"Local\JP-Live-Translate-Desktop", out first);
+                if (!first) { activateExisting(); return 0; }
+            }
             using (var stream = typeof(DesktopApp).Assembly.GetManifestResourceStream("Window.xaml"))
                 view = (Grid)XamlReader.Load(stream);
             wire();
             launch();
             if (testing) { check(args[1]); return 0; }
             app = new Application { ShutdownMode=ShutdownMode.OnMainWindowClose };
-            window = new Window { Title="日语同传", Content=view, Width=690, Height=565, MinHeight=505,
-                MinWidth=590, WindowStartupLocation=WindowStartupLocation.CenterScreen, Background=paint("#0C1120") };
+            window = new Window { Title="日语同传", Content=view, Width=720, Height=722, MinHeight=630,
+                MinWidth=665, WindowStartupLocation=WindowStartupLocation.CenterScreen, Background=paint("#0C1120") };
             app.MainWindow = window;
             window.SourceInitialized += (s,e) => {
                 int on=1;
@@ -168,12 +287,12 @@ internal static class DesktopApp {
             };
             service.BeginOutputReadLine();
             app.Startup += (s,e) => send("main");
-            app.Run();
+            app.Run(window);
             return 0;
         } catch(Exception ex) {
             if (testing) File.WriteAllText(args[1]+".log", ex.ToString());
             else MessageBox.Show("日语同传启动失败。请解压完整程序并检查运行文件。\n"+ex.Message,"日语同传");
             return 1;
-        } finally { close(); }
+        } finally { close(); if (instance != null) instance.Dispose(); }
     }
 }

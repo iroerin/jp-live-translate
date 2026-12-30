@@ -53,3 +53,15 @@
 !/tests/captioning-test.mjs
 !/tests/pressure-test.mjs
 !/tests/song-test.mjs
+!/compact.js
+!/compact-worker.py
+!/desktop/system-audio.js
+!/desktop/SystemAudio.cs
+!/desktop/prepare.ps1
+!/desktop/notices/naudio.txt
+!/desktop/notices/ctranslate2.txt
+!/desktop/notices/sentencepiece.txt
+!/tests/native-session.mjs
+!/tests/song-transitions.mjs
+!/tests/stable-boundaries.mjs
+!/tests/recovery.mjs

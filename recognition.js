@@ -43,7 +43,7 @@ export class Recognition {
     this.onChange()
     let child
     try {
-      child = spawn(process.execPath, [this.worker], {
+      child = spawn(process.execPath, ['--max-old-space-size=160', this.worker], {
         env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', JP_ASR_PRELOAD: this.live() ? '1' : '0' },
         stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true,
       })

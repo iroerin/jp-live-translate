@@ -117,8 +117,8 @@ window.__ModuleLoader__.load({
         hint: '点「开始采集」→ 选正在播放的标签页并勾选分享音频；字幕会同时显示在这里和采集助手。',
         transcript: '最近字幕', noSubtitles: '还没有字幕。开始采集后，识别出的日语和中文译文会显示在这里。',
         translating: '正在翻译…', translationOff: '自动翻译已关闭', translationOffHint: '显示识别出的日语原文，不调用翻译服务。', translationOn: '中文译文', translationOnHint: '识别日语后生成中文字幕，可选本地或在线引擎。',
-        engineLabel: '翻译引擎', engineAuto: '自动选择（推荐）', engineSakura: '本地 Sakura', engineDsh: 'DSH 当前模型', engineBing: 'Bing 在线翻译',
-        engineAutoHint: '本地优先；不可用时自动回退 DSH 模型或 Bing。', engineSakuraHint: '日→中专用本地模型，译文不出本机；约占用 4 GB 显存，停止采集后自动释放。', engineDshHint: '复用 DSH 当前模型。识别文字会经当前模型提供商处理，延迟高于本地 Sakura。', engineBingHint: '匿名基础翻译，识别文字会发送给 Microsoft，口语译文相对生硬。',
+        engineCompact: '本地轻量', engineCompactHint: '日中直译，不占显存。', engineLabel: '翻译引擎', engineAuto: '自动选择（可联网）', engineSakura: '本地 Sakura', engineDsh: 'DSH 当前模型', engineBing: 'Bing 在线翻译',
+        engineAutoHint: '优先 Sakura，失败时可能调用 DSH 模型或 Bing。', engineSakuraHint: '日→中专用本地模型，译文不出本机；约占用 4 GB 显存，停止采集后自动释放。', engineDshHint: '复用 DSH 当前模型。识别文字会经当前模型提供商处理，延迟高于本地 Sakura。', engineBingHint: '匿名基础翻译，识别文字会发送给 Microsoft，口语译文相对生硬。',
         engineLoading: '正在加载本地 Sakura 模型…', engineSakuraReady: '本地 Sakura 已就绪 · 译文不出本机', engineSakuraIdle: '本地 Sakura · 开始采集时自动加载', engineSakuraError: '本地 Sakura 不可用',
         engineAutoIdleDsh: '本地优先 · 回退 DSH → Bing', engineAutoIdleBing: '本地优先 · 回退 Bing', engineAutoFallbackDsh: '本地 Sakura 不可用 · 自动回退 DSH / Bing', engineAutoFallbackBing: '本地 Sakura 不可用 · 自动回退 Bing',
         engineDshReady: 'DSH 当前模型', engineDshUnavailable: 'DSH 当前模型服务不可用', engineBingStatus: 'Bing 在线翻译', translationFailed: '翻译未完成',
@@ -159,8 +159,8 @@ window.__ModuleLoader__.load({
         hint: 'Click Start, pick the tab that is playing, and enable tab-audio sharing. Subtitles appear here and in the helper.',
         transcript: 'Recent subtitles', noSubtitles: 'No subtitles yet. Recognized Japanese and Chinese translations will appear here.',
         translating: 'Translating…', translationOff: 'Auto-translate is off', translationOffHint: 'Shows recognized Japanese only; no translation service is called.', translationOn: 'Chinese translation', translationOnHint: 'Generates Chinese subtitles with a local or online translation engine.',
-        engineLabel: 'Translation engine', engineAuto: 'Auto (recommended)', engineSakura: 'Local Sakura', engineDsh: 'DSH current model', engineBing: 'Bing online',
-        engineAutoHint: 'Prefers local translation, then falls back to the DSH model or Bing.', engineSakuraHint: 'Local Japanese → Chinese model. Text never leaves this PC; uses about 4 GB of GPU memory and releases it after capture stops.', engineDshHint: 'Reuses the current DSH model. Recognized text is processed by that model provider; slower than local Sakura.', engineBingHint: 'Basic anonymous translation. Recognized text is sent to Microsoft; colloquial speech may sound stiff.',
+        engineCompact: 'Lightweight local', engineCompactHint: 'Direct CPU translation.', engineLabel: 'Translation engine', engineAuto: 'Auto (may go online)', engineSakura: 'Local Sakura', engineDsh: 'DSH current model', engineBing: 'Bing online',
+        engineAutoHint: 'Prefers Sakura and can fall back to DSH or Bing.', engineSakuraHint: 'Local Japanese → Chinese model. Text never leaves this PC; uses about 4 GB of GPU memory and releases it after capture stops.', engineDshHint: 'Reuses the current DSH model. Recognized text is processed by that model provider; slower than local Sakura.', engineBingHint: 'Basic anonymous translation. Recognized text is sent to Microsoft; colloquial speech may sound stiff.',
         engineLoading: 'Loading local Sakura…', engineSakuraReady: 'Local Sakura is ready · Text stays on this PC', engineSakuraIdle: 'Local Sakura · Loads when capture starts', engineSakuraError: 'Local Sakura is unavailable',
         engineAutoIdleDsh: 'Local first · Fallback DSH → Bing', engineAutoIdleBing: 'Local first · Fallback Bing', engineAutoFallbackDsh: 'Local Sakura unavailable · Fallback DSH / Bing', engineAutoFallbackBing: 'Local Sakura unavailable · Fallback Bing',
         engineDshReady: 'DSH current model', engineDshUnavailable: 'DSH model service is unavailable', engineBingStatus: 'Bing online translation', translationFailed: 'Translation did not finish',
@@ -246,7 +246,10 @@ window.__ModuleLoader__.load({
       const statusText = offline ? t('offline') : active ? `${t('capturing')}${capture && capture.label ? ' · ' + capture.label : ''}` : !asr ? t('connecting') : phase === 'idle' ? t('asrIdle') : phase === 'ready' ? t('asrReady') : phase === 'error' ? t('asrError') : t('asrLoading')
       let engineStatus = ''
       let engineTone = 'idle'
-      if (engine === 'sakura') {
+      if (engine === 'compact') {
+        engineStatus = translation?.compact?.message || t('engineCompactHint')
+        engineTone = translation?.compact?.ready ? 'ready' : 'idle'
+      } else if (engine === 'sakura') {
         if (local.ready) { engineStatus = t('engineSakuraReady'); engineTone = 'ready' }
         else if (local.phase === 'starting') { engineStatus = t('engineLoading'); engineTone = 'loading' }
         else if (local.phase === 'error') { engineStatus = t('engineSakuraError'); engineTone = 'error' }
@@ -267,8 +270,8 @@ window.__ModuleLoader__.load({
         if (local.device === 'cpu' && local.ready) { engineStatus = t('localCpu'); engineTone = 'ready' }
       }
       const engineHint = translate ? t('engine' + engine.charAt(0).toUpperCase() + engine.slice(1) + 'Hint') : t('translationOffHint')
-      const privacyKey = !translate ? 'privacyOff' : engine === 'sakura' ? 'privacySakura' : engine === 'dsh' ? 'privacyDsh' : engine === 'bing' ? 'privacyBing' : 'privacyAuto'
-      const engineOptions = [['auto', 'engineAuto'], ['sakura', 'engineSakura'], ['dsh', 'engineDsh'], ['bing', 'engineBing']]
+      const privacyKey = !translate ? 'privacyOff' : ['compact','sakura'].includes(engine) ? 'privacySakura' : engine === 'dsh' ? 'privacyDsh' : engine === 'bing' ? 'privacyBing' : 'privacyAuto'
+      const engineOptions = [...(translation?.compact?.installed ? [['compact','engineCompact']] : []), ['auto', 'engineAuto'], ['sakura', 'engineSakura'], ['dsh', 'engineDsh'], ['bing', 'engineBing']]
       const lyrics = data && data.lyrics ? data.lyrics : null
       const lyricsSupported = !!(lyrics && lyrics.supported !== false && lyrics.phase !== 'unavailable')
       const lyricsRunning = !!(lyrics && lyrics.running)
@@ -495,7 +498,7 @@ window.__ModuleLoader__.load({
               visibleEntries.length ? h('div', { className: 'jplt-transcript' },
                 visibleEntries.map((entry) => {
                   const translated = entry.status === 'done' && entry.translation
-                  const engineTagKey = translated ? (entry.engine === 'sakura' ? 'engineTagSakura' : entry.engine === 'dsh' ? 'engineTagDsh' : entry.engine === 'bing' ? 'engineTagBing' : '') : ''
+                  const engineTagKey = translated ? (entry.engine === 'compact' ? 'engineCompact' : entry.engine === 'sakura' ? 'engineTagSakura' : entry.engine === 'dsh' ? 'engineTagDsh' : entry.engine === 'bing' ? 'engineTagBing' : '') : ''
                   const engineTag = entry.songTitle ? '♫ ' + entry.songTitle.slice(0, 18) : engineTagKey ? t(engineTagKey) : ''
                   const zhText = translated ? entry.translation : entry.status === 'translating' ? t(entry.draft ? 'translatingDraft' : 'translating') : entry.status === 'error' ? t('translateUnavailable') : (!translate || entry.status === 'source') ? t('translateSourceOnly') : t('translating')
                   return h('div', { className: 'jplt-entry' + (translated ? ' zh' : ''), key: entry.id },

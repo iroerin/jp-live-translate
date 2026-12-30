@@ -1,9 +1,9 @@
 {
   "name": "@local/jp-live-translate",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "private": true,
   "type": "module",
-  "description": "Japanese tab-audio live captions and Chinese translation for DeepSeek Harness.",
+  "description": "Japanese live captions and Chinese translation for Windows and DeepSeek Harness.",
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
@@ -23,6 +23,8 @@
     "runtime/ResourceWatch.cs",
     "runtime/ResourceWatch.exe",
     "translator.js",
+    "compact.js",
+    "compact-worker.py",
     "captioning.js",
     "lyrics-overlay.ps1",
     "client.js",

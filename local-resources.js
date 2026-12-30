@@ -11,18 +11,18 @@ const fallback = () => ({ commit: -1, ram: Math.floor(freemem() / 1048576), vram
 // physical RAM: the CUDA process on this PC reserves ~4.6 GiB of commit.
 export function chooseDevice(stats, cpuOnly = false) {
   const { commit, ram, vram } = stats
-  if ((commit >= 0 && commit < 2048) || ram < 512) return 'paused'
-  if (cpuOnly || (commit >= 0 && commit < 8704) || (vram >= 0 && vram < 3584)) {
-    return ram < 1050 ? 'paused' : 'cpu'
+  if ((commit >= 0 && commit < 4096) || ram < 2048) return 'paused'
+  if (cpuOnly || (commit >= 0 && commit < 10240) || (vram >= 0 && vram < 5376)) {
+    return ram < 3072 ? 'paused' : 'cpu'
   }
   return 'cuda'
 }
 
 export function memoryPressure({ commit, ram, vram }, device) {
   // File-backed CPU weights are reclaimable. Don't thrash on short dips during mmap.
-  if ((commit >= 0 && commit < 1536) || ram < (device === 'cpu' ? 180 : 320)) return 'paused'
-  if (device === 'cuda' && ((commit >= 0 && commit < 3584) ||
-      (vram >= 0 && vram < 640))) return 'cpu'
+  if ((commit >= 0 && commit < 3072) || ram < (device === 'cpu' ? 1024 : 1280)) return 'paused'
+  if (device === 'cuda' && ((commit >= 0 && commit < 4608) ||
+      (vram >= 0 && vram < 1280))) return 'cpu'
   return ''
 }
 

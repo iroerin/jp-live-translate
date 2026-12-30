@@ -7,6 +7,7 @@ import { spawn } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { CompactTranslator, hasCompact } from './compact.js'
 import { Recognition } from './recognition.js'
 import { SongSession, songModes } from './song-session.js'
 import { ENGINES, ENGINE_LABELS, ENGINE_SHORT, SakuraService, DshTranslator, translateBing, untilCancelled } from './translator.js'
@@ -16,14 +17,14 @@ export const inject = ['webServer']
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const API = '/api/jp-live-translate'
-const MAX_ITEMS = 60
+const MAX_ITEMS = 40
 const MAX_BODY = 256 * 1024
 const CAPTION_MODES = ['live', 'final']
 // These limits fit the widest subtitle surfaces without soft-wrapping a beat:
 // the desktop lyrics use 30px type, the helper 28px, the DSH panel 14px/320px.
 const CAPTION_MAX = 22
 const SOURCE_CAPTION_MAX = 28
-const MAX_WAITING = 4
+const MAX_WAITING = 2
 const MAX_CAPTURE_GAP_MS = 35000
 const DEMO_WAV = join(HERE, 'tests', 'ja-sample.wav')
 const LYRICS_SCRIPT = join(HERE, 'lyrics-overlay.ps1')
@@ -126,9 +127,10 @@ export function mount(ctx, desktop = false) {
   const requestedCaptionMode = process.env.JP_TRANSLATE_CAPTION_MODE
   const hasDemo = existsSync(DEMO_WAV)
   const settings = {
-    translate: !desktop || ctx.localInstalled,
-    engine: desktop ? 'sakura' : ENGINES.includes(requestedEngine) ? requestedEngine : 'auto',
-    captionMode: CAPTION_MODES.includes(requestedCaptionMode) ? requestedCaptionMode : 'live',
+    translate: !desktop || ctx.localInstalled || hasCompact(),
+    engine: !desktop && ENGINES.includes(requestedEngine) ? requestedEngine :
+      hasCompact() ? 'compact' : desktop ? 'sakura' : 'auto',
+    captionMode: CAPTION_MODES.includes(requestedCaptionMode) ? requestedCaptionMode : 'final',
   }
   let managedOverlay = false
   const lyricsSettings = { backgroundOpacity: 55, clickThrough: false }
@@ -159,6 +161,22 @@ export function mount(ctx, desktop = false) {
     lastAudioAt: 0, bytes: 0, chunks: 0, level: 0,
   }
   const bump = () => { revision++ }
+  const compact = new CompactTranslator(bump)
+  // A stable line is published only once. Hold consecutive short lines for
+  // readability, with a finite catch-up window so latency cannot accumulate.
+  function visible() {
+    if (settings.captionMode === 'live') return entries
+    const now = Date.now()
+    let next = 0
+    const ready = []
+    for (const entry of entries) {
+      if (entry.draft || entry.status === 'translating') continue
+      const due = entry.showAt ??= Math.max(entry.updatedAt, Math.min(entry.updatedAt + 1150, next))
+      next = due + (entry.songTitle ? 800 : 1200)
+      if (now >= due) ready.push(entry)
+    }
+    return ready
+  }
 
   // Optional native Windows desktop lyrics (WPF). The child is a single managed
   // process: it polls the same loopback Host, never touches user files, and is
@@ -310,7 +328,8 @@ export function mount(ctx, desktop = false) {
     asr.start()
   }
 
-  function publicState(compact = false) {
+  function publicState(brief = false) {
+    const shown = visible()
     return {
       revision, now: Date.now(), api: API,
       helperUrl: `${origin}${API}/helper`,
@@ -330,16 +349,17 @@ export function mount(ctx, desktop = false) {
       translation: {
         requested: settings.engine, requestedLabel: ENGINE_LABELS[settings.engine],
         active: translationStatus.active, activeLabel: translationStatus.activeLabel,
-        lastError: translationStatus.lastError, local: sakura.info(), dsh: dsh.info(),
+        lastError: translationStatus.lastError, local: sakura.info(), compact: compact.info(), dsh: dsh.info(),
         history: translationHistory.length, skipped, pending: translationQueue.length + (activeAbort ? 1 : 0),
       },
-      entries: compact ? entries.slice(-1) : entries,
+      entries: brief ? shown.slice(-1) : shown,
     }
   }
 
   function latestLyric() {
-    if (!entries.length) return null
-    const latest = entries[entries.length - 1]
+    const confirmed = visible()
+    if (!confirmed.length) return null
+    const latest = confirmed.at(-1)
     // A live draft owns the lyric window even while its provisional translation is pending.
     // Once a final utterance is translating, keep the previous completed final on screen.
     let shown = latest.draft ? latest : (latest.status === 'done' && latest.translation ? latest : null)
@@ -369,7 +389,7 @@ export function mount(ctx, desktop = false) {
     }
   }
 
-  const wantsLocal = () => settings.translate && (settings.engine === 'auto' || settings.engine === 'sakura')
+  const wantsLocal = () => settings.translate && ['compact','auto','sakura'].includes(settings.engine)
     && ((capture.active && !readingBilingual) || queueRunning || translationQueue.length > 0)
   const cacheKey = (text, engine = settings.engine, draft = false, title = '') =>
     JSON.stringify([engine, draft, title, text])
@@ -422,40 +442,45 @@ export function mount(ctx, desktop = false) {
     void runQueue()
   }
 
+  function releaseOtherEngines() {
+    if (!settings.translate || settings.engine !== 'compact') {
+      if (compact.child) compact.stop()
+    }
+    if (!settings.translate || !['auto','sakura'].includes(settings.engine)) {
+      if (sakura.child || sakura.startPromise || sakura.monitor.child) sakura.stop()
+    }
+  }
   function scheduleLocalStop() {
     clearTimeout(idleTimer); idleTimer = null
+    releaseOtherEngines()
     if (disposed || wantsLocal()) return
-    if (!settings.translate || !['auto', 'sakura'].includes(settings.engine)) {
-      sakura.stop()
-      return
-    }
     idleTimer = setTimeout(() => {
       idleTimer = null
-      if (!disposed && !wantsLocal() && !queueRunning && !activeAbort) { sakura.stop(); bump() }
-    }, 12000)
+      if (!disposed && !wantsLocal() && !queueRunning && !activeAbort) {
+        if (compact.child) compact.stop()
+        sakura.stop(); bump()
+      }
+    }, readingBilingual ? 4500 : 1800)
   }
   function ensureLocalIfWanted() {
     if (disposed) return
     clearTimeout(idleTimer); idleTimer = null
+    releaseOtherEngines()
     if (!wantsLocal()) { scheduleLocalStop(); return }
+    if (settings.engine === 'compact') { void compact.start(); return }
     if (sakura.phase === 'ready' || sakura.startPromise || Date.now() < sakura.retryAt) return
     sakura.start().then(() => { if (!disposed) bump() })
     bump()
   }
+  // Only an explicit request may warm an idle host. Opening the UI stays cheap.
   function prewarmLocal() {
     if (disposed || readingBilingual) return false
     wakeAsr()
-    if (!settings.translate || !(settings.engine === 'auto' || settings.engine === 'sakura')) return false
+    if (!settings.translate || !['compact', 'auto', 'sakura'].includes(settings.engine)) return false
     if (wantsLocal()) { ensureLocalIfWanted(); return true }
-    // Opening the capture helper is a good early signal that local translation
-    // will be needed soon. Start loading Sakura while the user picks a tab,
-    // the normal idle timer still unloads it when no capture starts.
-    clearTimeout(idleTimer); idleTimer = null
-    sakura.start().then(() => {
-      if (disposed) return
-      bump(); scheduleLocalStop()
-    }).catch(() => {})
-    bump()
+    clearTimeout(idleTimer)
+    const service = settings.engine === 'compact' ? compact : sakura
+    service.start().then(() => { if (!disposed) { bump(); scheduleLocalStop() } }).catch(() => {})
     return true
   }
   function resetTranslationFlow() {
@@ -484,6 +509,7 @@ export function mount(ctx, desktop = false) {
       if (!dsh.info().available) throw new Error('DSH 当前模型服务不可用')
       return { translation: await dsh.translate(text, { history, signal, lyric }), engine: 'dsh' }
     }
+    if (desired === 'compact') return { translation: await compact.translate(text, {signal, lyric}), engine: 'compact' }
     if (desired === 'sakura') return local()
     if (desired === 'dsh') return remoteDsh()
     if (desired === 'bing') return { translation: await translateBing(text, signal), engine: 'bing' }
@@ -679,6 +705,20 @@ export function mount(ctx, desktop = false) {
     queueEntry(entry)
   }
 
+  function acceptPcm(id, pcm, gap = false) {
+    if (disposed || !capture.active || !id || id !== capture.sessionId) return false
+    const now = Date.now()
+    capture.lastSeen = now; capture.lastAudioAt = now; capture.bytes += pcm.length; capture.chunks++
+    let sum = 0
+    const count = pcm.length / 2
+    for (let i = 0; i < pcm.length; i += 2) { const s = pcm.readInt16LE(i) / 32768; sum += s * s }
+    const rms = Math.sqrt(sum / count)
+    const meter = Math.min(100, Math.round(rms * 520))
+    capture.level = Math.round(capture.level * 0.55 + meter * 0.45)
+    song.feed(pcm, gap)
+    return asr.feed(pcm, gap)
+  }
+
   async function handleApi(req, res) {
     if (!req.url) { sendJson(res, 400, { error: 'bad_request' }); return }
     // Same-origin browser calls only. Native clients without Origin (local diagnostics) remain usable.
@@ -690,7 +730,7 @@ export function mount(ctx, desktop = false) {
     const method = req.method || 'GET'
 
     if (method === 'GET' && route === '/state') { sendJson(res, 200, publicState(new URL(req.url, origin).searchParams.has('compact'))); return }
-    if (method === 'GET' && route === '/health') { sendJson(res, 200, { ok: true, version: '0.7.0', api: API, origin, asr: asr.phase, capture: capture.active, lyrics: lyrics.phase }); return }
+    if (method === 'GET' && route === '/health') { sendJson(res, 200, { ok: true, version: '0.8.0', api: API, origin, asr: asr.phase, capture: capture.active, lyrics: lyrics.phase }); return }
     if (method === 'GET' && route === '/icon.svg') { sendFile(res, join(HERE, 'icon.svg'), 'image/svg+xml'); return }
     if (method === 'GET' && route === '/helper') { sendFile(res, join(HERE, 'helper.html'), 'text/html; charset=utf-8'); return }
     if (method === 'GET' && route === '/audio-worklet.js') { sendFile(res, join(HERE, 'audio-worklet.js'), 'application/javascript; charset=utf-8'); return }
@@ -761,7 +801,7 @@ export function mount(ctx, desktop = false) {
     }
     if (method === 'POST' && route === '/settings') {
       const body = await readJson(req)
-      if (body.engine !== undefined && (!ENGINES.includes(body.engine) || (desktop && !['sakura', 'bing'].includes(body.engine)))) {
+      if (body.engine !== undefined && (!ENGINES.includes(body.engine) || (desktop && !['compact', 'sakura', 'bing'].includes(body.engine)))) {
         sendJson(res, 400, { error: 'invalid_engine', allowed: ENGINES }); return
       }
       if (body.captionMode !== undefined && !CAPTION_MODES.includes(body.captionMode)) {
@@ -828,6 +868,9 @@ export function mount(ctx, desktop = false) {
       const sessionId = cleanSession(body.sessionId)
       if (!sessionId) { sendJson(res, 400, { error: 'invalid_session' }); return }
       const changed = capture.sessionId !== sessionId
+      if (desktop && changed && capture.active) {
+        sendJson(res, 409, { error: '请先停止当前采集再切换音源。' }); return
+      }
       if (body.resume && changed && capture.sessionId) {
         sendJson(res, 409, { error: 'capture_replaced' }); return
       }
@@ -885,17 +928,7 @@ export function mount(ctx, desktop = false) {
       if (pcm.length === 0 || pcm.length % 2 !== 0) { sendJson(res, 400, { error: 'invalid_pcm' }); return }
       if (pcm.length > 128 * 1024) { sendJson(res, 413, { error: 'chunk_too_large' }); return }
       if (Number(req.headers['x-jp-sample-rate']) !== 16000) { sendJson(res, 415, { error: 'sample_rate_must_be_16000' }); return }
-      const now = Date.now()
-      capture.lastSeen = now; capture.lastAudioAt = now; capture.bytes += pcm.length; capture.chunks++
-      let sum = 0
-      const count = pcm.length / 2
-      for (let i = 0; i < pcm.length; i += 2) { const s = pcm.readInt16LE(i) / 32768; sum += s * s }
-      const rms = Math.sqrt(sum / count)
-      const meter = Math.min(100, Math.round(rms * 520))
-      capture.level = Math.round(capture.level * 0.55 + meter * 0.45)
-      const gap = req.headers['x-jp-gap'] === '1'
-      song.feed(pcm, gap)
-      const accepted = asr.feed(pcm, gap)
+      const accepted = acceptPcm(sessionId, pcm, req.headers['x-jp-gap'] === '1')
       sendJson(res, 200, { ok: accepted, asr: asr.phase })
       return
     }
@@ -913,7 +946,7 @@ export function mount(ctx, desktop = false) {
 
   ctx.effect(() => {
     disposed = false
-    if (desktop) ctx.connect(() => publicState(true))
+    if (desktop) ctx.connect(() => publicState(true), acceptPcm)
     const disposeRoute = webServer.register({ kind: 'prefix', path: API, handler: guarded, auth: 'anonymous' })
     const reaper = setInterval(() => {
       const now = Date.now()
@@ -929,12 +962,12 @@ export function mount(ctx, desktop = false) {
         bump()
       }
       if (capture.active) asrLastUse = now
-      if (asr.phase !== 'idle' && now - asrLastUse > 45000) {
+      if (asr.phase !== 'idle' && now - asrLastUse > 5000) {
         asr.stop()
         clearDrafts()
         bump()
       } else asr.tick(now)
-      if (capture.active && now - lastSpeech > 90000 && !queueRunning && !translationQueue.length &&
+      if (capture.active && now - lastSpeech > 30000 && !queueRunning && !translationQueue.length &&
           (sakura.child || sakura.monitor.child)) {
         sakura.stop()
         bump()
@@ -948,6 +981,7 @@ export function mount(ctx, desktop = false) {
       disposeRoute()
       song.setMode('off')
       asr.stop()
+      compact.stop()
       sakura.dispose()
       lyrics.stop()
     }

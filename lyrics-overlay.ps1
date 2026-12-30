@@ -241,7 +241,7 @@ try {
       })
       Set-ClickThrough $false
       $script:backgroundTimer = New-Object System.Windows.Threading.DispatcherTimer
-      $script:backgroundTimer.Interval = [TimeSpan]::FromMilliseconds(280)
+      $script:backgroundTimer.Interval = [TimeSpan]::FromMilliseconds(140)
       $script:backgroundTimer.Add_Tick({ Invoke-LyricPoll })
       $script:backgroundTimer.Start()
       Invoke-LyricPoll
