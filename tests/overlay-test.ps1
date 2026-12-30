@@ -5,24 +5,40 @@ $split=$code.IndexOf('function Invoke-LyricPoll')
 if($split -lt 0){throw 'No view definitions'}
 . ([scriptblock]::Create($code.Substring(0,$split))) -Origin 'http://127.0.0.1:1'
 $script:window=[System.Windows.Markup.XamlReader]::Parse($script:xaml)
-foreach ($name in 'Backdrop','ProductText','EngineText','EngineBadge','PrimaryText','SecondaryText') {
+foreach ($name in 'Backdrop','ProductText','EngineText','EngineBadge') {
    Set-Variable -Scope Script -Name $name -Value $script:window.FindName($name)
 }
+Initialize-CaptionRows
 $fixture=@{settings=@{lines=1;showSource=$false;backgroundOpacity=52;clickThrough=$false};
- latest=@{id=99;updatedAt=12;primary='translation';secondary='original';captions=@('translation');previous=@('a','b','c','d','e')}}
+ latest=@{pairs=@(foreach($i in 1..6){@{id=$i;primary="translation $i";secondary="original $i"}})}}
 foreach ($n in 1..6) {
   $fixture.settings.lines=$n
-  Update-LyricView $fixture
-  if($script:primaryText.Text.Split([char]10).Count -ne $n){throw "Wrong count for $n"}
-  if($script:secondaryText.Visibility -ne 'Collapsed'){throw 'Original shown'}
+  foreach($show in $true,$false){
+    $fixture.settings.showSource=$show
+    Update-LyricView $fixture
+    $shown=@($script:captionRows | Where-Object {$_.root.Visibility -eq 'Visible'})
+    if ($shown.Count -ne $n) { throw "Wrong count for $n" }
+    for ($i=0;$i -lt $n;$i++) {
+      $number=7-$n+$i
+      if ($shown[$i].zh.Text -ne "translation $number"){throw 'Wrong order'}
+      if ($show -and ($shown[$i].ja.Text -ne "original $number" -or $shown[$i].original.Visibility -ne 'Visible')){throw 'Unpaired row'}
+      if (!$show -and ($shown[$i].ja.Text -or $shown[$i].original.Visibility -ne 'Collapsed')){throw 'Source not hidden'}
+    }
+  }
 }
 $fixture.settings.showSource=$true
-$fixture.settings.lines=1
-$fixture.latest.captions=@('trans','la','tion')
+$fixture.latest.pairs[-1].primary='very long sentence ' * 20
 Update-LyricView $fixture
-if($script:primaryText.Text -ne 'translation' -or $script:secondaryText.Text -ne 'original' -or $script:secondaryText.Visibility -ne 'Visible'){throw 'Missing text'}
-$fixture.settings.lines=2
+$surface=$script:window.Content
+$surface.Measure([Windows.Size]::new(790,600))
+$surface.Arrange([Windows.Rect]::new(0,0,790,$surface.DesiredSize.Height))
+$surface.UpdateLayout()
+if ($surface.DesiredSize.Height -gt 500 -or $script:captionRows[-1].zh.Text -ne $fixture.latest.pairs[-1].primary){throw 'Long line lost'}
+$fixture.latest=@{primary='only source';secondary=''}
 Update-LyricView $fixture
-if($script:primaryText.Text.Split([char]10).Count -ne 2 -or $script:primaryText.Text.Replace([string][char]10,'') -ne 'translation'){throw 'Reflow changed text'}
+if ($script:captionRows[0].original.Visibility -ne 'Collapsed' -or $script:captionRows[0].zh.Text -ne 'only source'){throw 'Source duplicated'}
+$fixture.latest=$null
+Update-LyricView $fixture
+if ($script:idleLabel.Visibility -ne 'Visible' -or @($script:captionRows | Where-Object {$_.zh.Text -or $_.ja.Text}).Count){throw 'Stale subtitles'}
 $script:window.Close()
-'Overlay 1 through 6 lines, original toggle, long-caption reflow PASS'
+'Overlay 1 through 6 pairs, source toggle, long text, unpaired and idle PASS'

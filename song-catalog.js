@@ -9,7 +9,7 @@ async function request(url, options, signal, limit) {
   const response = await fetch(url, {
     ...options, signal: AbortSignal.any([signal, AbortSignal.timeout(8500)]),
     redirect: 'error', credentials: 'omit',
-    headers: { Accept: 'application/json', 'User-Agent': 'JP-Live-Translate/0.9 (Windows; desktop)', ...options.headers },
+    headers: { Accept: 'application/json', 'User-Agent': 'JP-Live-Translate/0.10 (Windows; desktop)', ...options.headers },
   })
   if (!response.ok) {
     await response.body?.cancel()
@@ -25,7 +25,78 @@ async function request(url, options, signal, limit) {
   return JSON.parse(Buffer.concat(parts, total).toString('utf8'))
 }
 
+// No cookies, login, arbitrary hosts or playback URLs. This integration
+// uses three anonymous endpoints and may stop working if the service changes.
+async function netease(path, fields, signal, limit = 512 * 1024) {
+  const host = path === 'search/get/web' ? 'music.163.com' : 'interface.music.163.com'
+  const answer = await request('https://' + host + '/api/' + path, {
+    method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
+    body: new URLSearchParams(fields),
+  }, signal, limit)
+  if (answer?.code !== 200) {
+    if (answer?.code === 429) throw Error('HTTP 429')
+    throw Error('NetEase service unavailable')
+  }
+  return answer
+}
+
+function neteaseSong(song) {
+  const id = String(song?.id ?? song?.songId ?? '')
+  const title = short(song?.name) || short(song?.songName)
+  if (!/^[1-9]\d{0,14}$/.test(id) || !title || !normalize(title)) return null
+  const credits = song.artists || song.ar
+  const artist = Array.isArray(credits)
+    ? short(credits.slice(0, 6).map(a => short(a?.name)).filter(Boolean).join(' / '))
+    : short(song.artistName)
+  return { id, title, artist }
+}
+
+async function identifyNetEase({ rawdata }, signal) {
+  if (typeof rawdata !== 'string' || rawdata.length < 64 || rawdata.length > 65536 ||
+    !/^[a-zA-Z0-9+/]+={0,2}$/.test(rawdata)) throw Error('Invalid fingerprint')
+  const { data } = await netease('music/audio/match', {
+    sessionId: randomUUID(), algorithmCode: 'shazam_v2', duration: '6', rawdata, times: '1',
+  }, signal)
+  if (!data || !Object.hasOwn(data, 'result')) throw Error('Missing recognition result')
+  if (data.result === null || (Array.isArray(data.result) && !data.result.length)) return null
+  const first = Array.isArray(data.result) ? data.result[0] : data.result
+  const song = neteaseSong(first?.song || first)
+  if (!song) throw Error('Invalid recognition result')
+  // Fingerprint confidence does not establish the position of a live cover.
+  return { ...song, provider: 'netease', position: null }
+}
+
+async function neteaseLines(song, signal) {
+  const data = await netease('song/lyric', { id: song.id, tv: '-1', lv: '-1', rv: '-1', kv: '-1' }, signal)
+  const lrc = data.lrc?.lyric
+  if (typeof lrc !== 'string' || !lrc.trim() || lrc.length > 100000 || data.nolyric) return null
+  const translated = data.tlyric?.lyric
+  return { ...song, lrc, translationLrc: typeof translated === 'string' && translated.length <= 100000 ? translated : '' }
+}
+
+export async function findNetEaseLyrics(title, artist, signal, hit) {
+  if (hit?.provider === 'netease' && /^[1-9]\d{0,14}$/.test(hit.id)) {
+    const direct = await neteaseLines({ id: hit.id, title: short(title), artist: short(artist) }, signal)
+    return direct ? [direct] : []
+  }
+  const target = normalize(title)
+  if (!target) return []
+  const { result } = await netease('search/get/web', {
+    s: [short(title), short(artist)].filter(Boolean).join(' '), type: '1', limit: '4', offset: '0',
+  }, signal)
+  if (!result || (!Array.isArray(result.songs) && result.songCount !== 0)) throw Error('Invalid search result')
+  const rank = song => Number(normalize(song.title) === target) * 2 + Number(normalize(song.artist) === normalize(artist))
+  const songs = (result.songs || []).slice(0, 4).map(neteaseSong)
+    .filter(s => s && (normalize(s.title).includes(target) || target.includes(normalize(s.title))))
+    .sort((a,b) => rank(b) - rank(a)).slice(0, 3)
+  const rows = await Promise.allSettled(songs.map(s => neteaseLines(s, signal)))
+  signal.throwIfAborted()
+  if (rows.length && rows.every(r => r.status === 'rejected')) throw rows[0].reason
+  return rows.map(r => r.value).filter(Boolean)
+}
+
 export async function identify(print, signal) {
+  if (print?.provider === 'netease') return identifyNetEase(print, signal)
   if (!print?.uri?.startsWith('data:audio/vnd.shazam.sig;base64,') ||
       print.uri.length > 100000 || !Number.isFinite(print.samplems)) return null
   const id = () => randomUUID().toUpperCase()

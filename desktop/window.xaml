@@ -46,7 +46,7 @@
         </Border>
         <StackPanel Margin="13,0,0,0" VerticalAlignment="Center">
           <TextBlock Text="日语同传" FontSize="20" FontWeight="DemiBold"/>
-          <TextBlock Text="JP LIVE TRANSLATE    /    0.9" FontFamily="Segoe UI Semibold" FontSize="10" Foreground="#879DCB" Margin="1,2,0,0"/>
+          <TextBlock Text="JP LIVE TRANSLATE    /    0.10" FontFamily="Segoe UI Semibold" FontSize="10" Foreground="#879DCB" Margin="1,2,0,0"/>
         </StackPanel>
       </StackPanel>
       <Border HorizontalAlignment="Right" Background="#172339" CornerRadius="15" Padding="13,7" VerticalAlignment="Center">
@@ -99,7 +99,7 @@
         <TextBlock Text="字幕背景" Foreground="#91A4CE" VerticalAlignment="Center" FontSize="12"/>
         <Slider Grid.Column="1" x:Name="Opacity" VerticalAlignment="Center" Minimum="0" Maximum="100" Value="55" Margin="10,0" TickFrequency="5" IsSnapToTickEnabled="True"/>
         <TextBlock Grid.Column="2" x:Name="OpacityText" Width="42" Foreground="#94E3DB" VerticalAlignment="Center" FontSize="12"/>
-        <Button x:Name="Rows" Grid.Column="3" Style="{StaticResource Quiet}" Content="字幕 · 2 行  ▾" ToolTip="设置悬浮窗译文行数和日文原文"/>
+        <Button x:Name="Rows" Grid.Column="3" Style="{StaticResource Quiet}" Content="字幕 · 2 行  ▾" ToolTip="设置中日对照组数，或只显示译文"/>
         <Button x:Name="Through" Grid.Column="4" Style="{StaticResource Quiet}" Content="鼠标穿透 · 关"/>
       </Grid>
     </StackPanel>

@@ -58,28 +58,9 @@ $script:xaml = @'
           <TextBlock x:Name="EngineText" FontSize="10.5" Foreground="#F2E8F3FF"/>
         </Border>
       </Grid>
-      <Viewbox Grid.Row="1" Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Center">
-      <TextBlock x:Name="PrimaryText" VerticalAlignment="Center"
-                 FontSize="30" FontWeight="SemiBold" Foreground="#FFFFFFFF" TextAlignment="Center"
-                 TextWrapping="NoWrap"
-                 LineStackingStrategy="BlockLineHeight" LineHeight="40"
-                 Margin="0,3,0,0">
-        <TextBlock.Effect>
-          <DropShadowEffect Color="#FF000000" BlurRadius="10" ShadowDepth="1.6" Direction="270" Opacity="0.95"/>
-        </TextBlock.Effect>
-      </TextBlock>
-      </Viewbox>
-      <Viewbox Grid.Row="2" Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Center">
-      <TextBlock x:Name="SecondaryText" VerticalAlignment="Bottom"
-                 FontFamily="Yu Gothic UI" FontSize="15.5" Foreground="#E8D4E8FF" TextAlignment="Center"
-                 TextWrapping="NoWrap"
-                 LineStackingStrategy="BlockLineHeight" LineHeight="23"
-                 Margin="0,3,0,0">
-        <TextBlock.Effect>
-          <DropShadowEffect Color="#FF000000" BlurRadius="8" ShadowDepth="1.5" Direction="270" Opacity="0.95"/>
-        </TextBlock.Effect>
-      </TextBlock>
-      </Viewbox>
+      <StackPanel x:Name="Pairs" Grid.Row="1"/>
+      <TextBlock x:Name="Idle" Grid.Row="2" TextAlignment="Center" Margin="0,8,0,0"
+                 FontSize="21" Foreground="#F4E8F2FF"/>
     </Grid>
   </Border>
 </Window>
@@ -94,17 +75,35 @@ $script:lastHeight = 0.0
 $script:workTop = 0.0
 $script:workBottom = 0.0
 
-function Get-CaptionLines($value, $fallback) {
-  $lines = @()
-  foreach ($item in @($value)) {
-    if ($null -eq $item) { continue }
-    $line = [string]$item
-    if ($line.Trim().Length -gt 0) { $lines += $line }
-  }
-  if ($lines.Count -eq 0 -and -not [string]::IsNullOrWhiteSpace([string]$fallback)) {
-    $lines = @([string]$fallback)
-  }
-  return $lines
+function Initialize-CaptionRows {
+  $script:idleLabel = $script:window.FindName('Idle')
+  $container = $script:window.FindName('Pairs')
+  $template = @'
+<StackPanel xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+            xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+            Margin="0,5,0,2" Visibility="Collapsed">
+  <Viewbox Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Center" Height="37">
+    <TextBlock x:Name="Zh" FontSize="28" FontWeight="SemiBold" Foreground="#FFFFFFFF" TextWrapping="NoWrap">
+      <TextBlock.Effect>
+        <DropShadowEffect Color="#FF000000" BlurRadius="9" ShadowDepth="1.6" Direction="270" Opacity="0.95"/>
+      </TextBlock.Effect>
+    </TextBlock>
+  </Viewbox>
+  <Viewbox x:Name="Original" Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Center" Height="24">
+    <TextBlock x:Name="Ja" FontFamily="Yu Gothic UI" FontSize="17" Foreground="#FFD4E8FF" TextWrapping="NoWrap">
+      <TextBlock.Effect>
+        <DropShadowEffect Color="#FF000000" BlurRadius="7" ShadowDepth="1.5" Direction="270" Opacity="0.95"/>
+      </TextBlock.Effect>
+    </TextBlock>
+  </Viewbox>
+</StackPanel>
+'@
+  # Reuse six small visual trees, including their effects, for the whole session.
+  $script:captionRows = @(foreach ($i in 1..6) {
+    $root = [System.Windows.Markup.XamlReader]::Parse($template)
+    [void]$container.Children.Add($root)
+    [pscustomobject]@{ root=$root; zh=$root.FindName('Zh'); ja=$root.FindName('Ja'); original=$root.FindName('Original') }
+  })
 }
 
 function Set-BackgroundOpacity([double]$percent) {
@@ -144,52 +143,26 @@ function Update-LyricView($data) {
   if ($script:clickThroughApplied -ne $passThrough) { Set-ClickThrough $passThrough }
 
   $latest = $data.latest
-  $idle = [string]$data.idleText
-  $key = "$idle|$($data.title)"
-  $primaryLines = @()
-  $secondaryLines = @()
-  if ($null -ne $latest) {
-    $limit = [Math]::Max(1,[Math]::Min(6,[int]$data.settings.lines))
-    $primaryLines = @(Get-CaptionLines $latest.captions $latest.primary)
-    if ($primaryLines.Count -gt $limit) {
-      $all = [string]$latest.primary
-      $primaryLines = @()
-      $text = [System.Globalization.StringInfo]::new($all)
-      $length = $text.LengthInTextElements
-      for ($i=0;$i -lt $limit;$i++) {
-        $start=[Math]::Floor($length*$i/$limit)
-        $end=[Math]::Floor($length*($i+1)/$limit)
-        if ($end -gt $start) { $primaryLines += $text.SubstringByTextElements([int]$start,[int]($end-$start)) }
-      }
-    }
-    $remaining = $limit - $primaryLines.Count
-    if ($remaining -gt 0 -and $latest.previous) {
-      $old = @($latest.previous | Select-Object -Last $remaining)
-      $primaryLines = $old + $primaryLines
-    }
-    if ($data.settings.showSource -ne $false -and $latest.secondary) {
-      $secondaryLines = @([string]$latest.secondary)
-    }
-    $key = "$key|$($latest.id)|$($latest.updatedAt)|$($primaryLines -join "`n")|$($secondaryLines -join "`n")|$($latest.engineLabel)"
-  }
-  if ($key -eq $script:lastTextKey) { return }
-  $script:lastTextKey = $key
+  $limit = [Math]::Max(1,[Math]::Min(6,[int]$data.settings.lines))
+  $source = $data.settings.showSource -ne $false
+  $items = @()
+  if ($latest.pairs) { $items = @($latest.pairs | Select-Object -Last $limit) }
+  elseif ($latest.primary) { $items = @($latest) }
+  $key = "$($data.title)|$($data.idleText)|$($latest.engineLabel)|$source|$limit"
+  foreach ($item in $items) { $key += "|$($item.id)|$($item.primary)|$($item.secondary)" }
+  if ($key -ceq $script:lastTextKey) { return }
   $script:productText.Text = [string]$data.title
-  if ($null -eq $latest) {
-    $script:primaryText.FontSize = 21
-    $script:primaryText.FontWeight = [System.Windows.FontWeights]::Medium
-    $script:primaryText.Foreground = New-Object System.Windows.Media.SolidColorBrush ([System.Windows.Media.Color]::FromArgb(244, 232, 242, 255))
-    $script:primaryText.Text = if ($idle) { $idle } else { '...' }
-    $script:secondaryText.Text = ''
-    $script:engineBadge.Visibility = [System.Windows.Visibility]::Collapsed
-    return
+  $script:idleLabel.Visibility = if ($items.Count) { 'Collapsed' } else { 'Visible' }
+  $script:idleLabel.Text = if ($data.idleText) { [string]$data.idleText } else { '...' }
+  for ($i = 0; $i -lt $script:captionRows.Count; $i++) {
+    $slot = $script:captionRows[$i]
+    $item = $items[$i]
+    $slot.zh.Text = [string]$item.primary -replace '[\r\n]+', ' '
+    $slot.ja.Text = if ($source) { [string]$item.secondary -replace '[\r\n]+', ' ' } else { '' }
+    $slot.original.Visibility = if ($slot.ja.Text) { 'Visible' } else { 'Collapsed' }
+    $slot.root.Visibility = if ($null -ne $item) { 'Visible' } else { 'Collapsed' }
   }
-  $script:primaryText.FontSize = 30
-  $script:primaryText.FontWeight = [System.Windows.FontWeights]::SemiBold
-  $script:primaryText.Foreground = [System.Windows.Media.Brushes]::White
-  $script:primaryText.Text = $primaryLines -join "`n"
-  $script:secondaryText.Visibility = if ($secondaryLines.Count) { "Visible" } else { "Collapsed" }
-  $script:secondaryText.Text = $secondaryLines -join "`n"
+  $script:lastTextKey = $key
   $engine = [string]$latest.engineLabel
   if ($engine) {
     $script:engineText.Text = $engine
@@ -217,8 +190,8 @@ function Invoke-LyricPoll {
     $contentKey = $json -replace '"now":[0-9]+,', ''
     if ($contentKey -eq $script:lastContentKey) { return }
     $data = $json | ConvertFrom-Json
-    $script:lastContentKey = $contentKey
     Update-LyricView $data
+    $script:lastContentKey = $contentKey
   } catch {
     $script:misses++
     if ($script:misses -ge 35) { try { $script:window.Close() } catch {} }
@@ -232,8 +205,7 @@ try {
   $script:productText = $script:window.FindName('ProductText')
   $script:engineBadge = $script:window.FindName('EngineBadge')
   $script:engineText = $script:window.FindName('EngineText')
-  $script:primaryText = $script:window.FindName('PrimaryText')
-  $script:secondaryText = $script:window.FindName('SecondaryText')
+  Initialize-CaptionRows
 
   $work = [System.Windows.SystemParameters]::WorkArea
   $width = 1040

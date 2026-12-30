@@ -129,7 +129,7 @@
     document.querySelector('#stopBtn span').textContent = '停止翻译'
     document.querySelector('#liveHint').textContent = '保持播放即可，主窗口可以最小化'
     $('autoOverlayRow').hidden = false
-    if(['local','off','auto'].includes(appState.defaultSong)) $('songMode').value=appState.defaultSong
+    if(['local','off','auto','netease'].includes(appState.defaultSong)) $('songMode').value=appState.defaultSong
     if (!appState.localInstalled && !appState.translation?.compact?.installed) {
       document.querySelector('.privacy-row span:last-child').textContent = '本地翻译留在本机。在线翻译会将待译文字发给所选服务商。'
     }
@@ -277,7 +277,7 @@
     const supported = !!appState?.song
     const state = isSharing && appState?.capture?.sessionId === sessionId ? appState.song : null
     const active = mode !== 'off' && supported
-    const online = mode === 'auto'
+    const online = mode === 'auto' || mode === 'netease'
     $('songMode').disabled = !supported || songBusy || starting
     $('songOptions').hidden = !active
     $('songTrack').textContent = active && state?.title ? [state.title, state.artist].filter(Boolean).join(' · ') : ''
@@ -288,7 +288,9 @@
         (imported.length ? '已选 ' + imported.length + ' 份歌词，等待匹配唱词' :
           isSharing ? (online ? '正在本机检测歌声' : '导入日文或双语 LRC 后自动匹配唱词') : '开始采集后自动启用'))
     $('songStatus').className = 'lyrics-status' + (state?.synced ? ' ready' : '')
-    $('songPrivacy').textContent = online
+    $('songPrivacy').textContent = mode === 'netease'
+      ? '检测到歌声或手动识曲时，向网易云音乐发送声音指纹，不上传原始音频。查词会用歌曲编号、歌名和歌手，也可能用主播报出的曲名。非官方接入。'
+      : online
       ? '检测到歌声或点「识曲一次」后，只向 Shazam 发送音频指纹，不上传原始音频。用歌名和歌手向 LRCLIB 查词。歌词按上方引擎翻译。'
       : '按唱词在导入的歌词里匹配，不发送指纹、不联网查歌。日文歌词按上方引擎翻译。'
     $('songIdentify').hidden = !online
@@ -850,7 +852,7 @@
       const media = await navigator.mediaDevices.getDisplayMedia({
         video: { displaySurface: 'browser', frameRate: { ideal: 1 } },
         audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, suppressLocalAudioPlayback: false },
-        preferCurrentTab: false, selfBrowserSurface: 'exclude', surfaceSwitching: 'include', systemAudio: appState?.desktop || $('songMode').value === 'auto' ? 'exclude' : 'include',
+        preferCurrentTab: false, selfBrowserSurface: 'exclude', surfaceSwitching: 'include', systemAudio: appState?.desktop || ['auto','netease'].includes($('songMode').value) ? 'exclude' : 'include',
         ...(appState?.desktop ? { monitorTypeSurfaces: 'exclude' } : {}),
       })
       const surface = media.getVideoTracks()[0]?.getSettings?.().displaySurface

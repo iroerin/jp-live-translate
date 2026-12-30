@@ -78,6 +78,9 @@ try {
   if (process.env.JP_TEST_PREVIEW) {
     await page.screenshot({path:process.env.JP_TEST_PREVIEW,fullPage:true})
   }
+  await page.selectOption('#songMode','netease')
+  assert.match(await page.textContent('#songPrivacy'),/网易云/)
+  assert.equal(await page.isVisible('#songIdentify'),true)
   await page.selectOption('#songMode','local')
   // Spoken sample, automatic tagging only, without clicking manual identify.
   await page.click('#startBtn')

@@ -117,7 +117,7 @@ window.__ModuleLoader__.load({
         hint: '点「开始采集」→ 选正在播放的标签页并勾选分享音频；字幕会同时显示在这里和采集助手。',
         transcript: '最近字幕', noSubtitles: '还没有字幕。开始采集后，识别出的日语和中文译文会显示在这里。',
         translating: '正在翻译…', translationOff: '自动翻译已关闭', translationOffHint: '显示识别出的日语原文，不调用翻译服务。', translationOn: '中文译文', translationOnHint: '识别日语后生成中文字幕，可选本地或在线引擎。',
-        engineHy:'CPU 高配 · 混元翻译',engineQwen:'GPU 轻量 · Qwen3',rows:'译文行数',extra:'附加日文原文',engineCompact: 'CPU 轻量 · OPUS', engineCompactHint: '日中直译，不占显存。', engineLabel: '翻译引擎', engineAuto: '自动选择（可联网）', engineSakura: '本地 Sakura', engineDsh: 'DSH 当前模型', engineBing: 'Bing 在线翻译',
+        engineHy:'CPU 高配 · 混元翻译',engineQwen:'GPU 轻量 · Qwen3',rows:'译文行数',extra:'每行下方显示日文原文',engineCompact: 'CPU 轻量 · OPUS', engineCompactHint: '日中直译，不占显存。', engineLabel: '翻译引擎', engineAuto: '自动选择（可联网）', engineSakura: '本地 Sakura', engineDsh: 'DSH 当前模型', engineBing: 'Bing 在线翻译',
         engineAutoHint: '优先 Sakura，失败时可能调用 DSH 模型或 Bing。', engineSakuraHint: '日→中专用本地模型，译文不出本机；约占用 4 GB 显存，停止采集后自动释放。', engineDshHint: '复用 DSH 当前模型。识别文字会经当前模型提供商处理，延迟高于本地 Sakura。', engineBingHint: '匿名基础翻译，识别文字会发送给 Microsoft，口语译文相对生硬。',
         engineLoading: '正在加载本地 Sakura 模型…', engineSakuraReady: '本地 Sakura 已就绪 · 译文不出本机', engineSakuraIdle: '本地 Sakura · 开始采集时自动加载', engineSakuraError: '本地 Sakura 不可用',
         engineAutoIdleDsh: '本地优先 · 回退 DSH → Bing', engineAutoIdleBing: '本地优先 · 回退 Bing', engineAutoFallbackDsh: '本地 Sakura 不可用 · 自动回退 DSH / Bing', engineAutoFallbackBing: '本地 Sakura 不可用 · 自动回退 Bing',
@@ -159,7 +159,7 @@ window.__ModuleLoader__.load({
         hint: 'Click Start, pick the tab that is playing, and enable tab-audio sharing. Subtitles appear here and in the helper.',
         transcript: 'Recent subtitles', noSubtitles: 'No subtitles yet. Recognized Japanese and Chinese translations will appear here.',
         translating: 'Translating…', translationOff: 'Auto-translate is off', translationOffHint: 'Shows recognized Japanese only; no translation service is called.', translationOn: 'Chinese translation', translationOnHint: 'Generates Chinese subtitles with a local or online translation engine.',
-        engineHy:'CPU high · HY-MT',engineQwen:'GPU light · Qwen3',rows:'Caption lines',extra:'Show Japanese',engineCompact: 'CPU light · OPUS', engineCompactHint: 'Direct CPU translation.', engineLabel: 'Translation engine', engineAuto: 'Auto (may go online)', engineSakura: 'Local Sakura', engineDsh: 'DSH current model', engineBing: 'Bing online',
+        engineHy:'CPU high · HY-MT',engineQwen:'GPU light · Qwen3',rows:'Caption lines',extra:'Show Japanese below each translation',engineCompact: 'CPU light · OPUS', engineCompactHint: 'Direct CPU translation.', engineLabel: 'Translation engine', engineAuto: 'Auto (may go online)', engineSakura: 'Local Sakura', engineDsh: 'DSH current model', engineBing: 'Bing online',
         engineAutoHint: 'Prefers Sakura and can fall back to DSH or Bing.', engineSakuraHint: 'Local Japanese → Chinese model. Text never leaves this PC; uses about 4 GB of GPU memory and releases it after capture stops.', engineDshHint: 'Reuses the current DSH model. Recognized text is processed by that model provider; slower than local Sakura.', engineBingHint: 'Basic anonymous translation. Recognized text is sent to Microsoft; colloquial speech may sound stiff.',
         engineLoading: 'Loading local Sakura…', engineSakuraReady: 'Local Sakura is ready · Text stays on this PC', engineSakuraIdle: 'Local Sakura · Loads when capture starts', engineSakuraError: 'Local Sakura is unavailable',
         engineAutoIdleDsh: 'Local first · Fallback DSH → Bing', engineAutoIdleBing: 'Local first · Fallback Bing', engineAutoFallbackDsh: 'Local Sakura unavailable · Fallback DSH / Bing', engineAutoFallbackBing: 'Local Sakura unavailable · Fallback Bing',
@@ -521,7 +521,7 @@ window.__ModuleLoader__.load({
                 })
               ) : h('div', { className: 'jplt-empty' }, t('noSubtitles')),
               h('div', { className: 'jplt-foot' },
-                h('span', null, data?.song?.mode === 'auto' ? t('privacySong') : t(privacyKey)),
+                h('span', null, ['auto','netease'].includes(data?.song?.mode) ? t('privacySong') : t(privacyKey)),
                 footerLinks
               )
             )

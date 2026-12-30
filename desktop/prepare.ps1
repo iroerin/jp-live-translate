@@ -13,6 +13,22 @@ function Get-CheckedArchive([string]$url, [string]$sha) {
     if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $sha) { throw "Unexpected checksum for $file" }
     return $file
 }
+# Use only the local encoder from the pinned ISC package. Do not install
+# npm build scripts, decoders or its HTTP client.
+$ncm=Join-Path $root 'runtime\netease'
+$encoder=@{
+    'afp.wasm'='8064415BB66E45410E88877F07CD007A3AE62EBF463AAC13C159A8F13E4C8FE8'
+    'sandbox.bundle.cjs'='AC81EF0D783E9048C5EEBCAAC0B367D330149D72AA1A6D8F2F30FB99E3AD46B3'
+}
+[void][IO.Directory]::CreateDirectory($ncm)
+foreach($file in $encoder.Keys){
+    if(!(Test-Path -LiteralPath "$ncm\$file")){
+        $pkg=Get-CheckedArchive 'https://registry.npmjs.org/ncm-audio-recognize/-/ncm-audio-recognize-1.4.0.tgz' '479F0CF56880B18D04824A2CFE6989FE8B34D1F2891F295841FC72ECFFDFFA2D'
+        & tar.exe -xzf $pkg -C $ncm --strip-components 2 "package/src/$file"
+        if($LASTEXITCODE){throw 'Cannot unpack the NetEase fingerprint encoder'}
+    }
+    if((Get-FileHash -LiteralPath "$ncm\$file" -Algorithm SHA256).Hash -ne $encoder[$file]){throw "Unexpected fingerprint encoder file $file"}
+}
 $nuget = @{
     Core   = '794645DBFD30E4880663D52D9D9224D55C301FA54228FF623C95D572C7887347'
     Wasapi = 'C8396B8DBAB86A2619EDFD9158BEAF18C21CB86677099B5594950FD8651B9D1A'

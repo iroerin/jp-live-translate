@@ -14,7 +14,7 @@ function pairs(value) {
   return out
 }
 
-export function parseLrc({ lrc, title = '', artist = '' }) {
+function timedRows(lrc) {
   if (typeof lrc !== 'string' || lrc.length > 100000) return null
   lrc = lrc.replace(/^\uFEFF/, '')
   const offset = Math.min(60000, Math.max(-60000, Number(tag(lrc, 'offset')) || 0))
@@ -33,14 +33,47 @@ export function parseLrc({ lrc, title = '', artist = '' }) {
       if (rows.size > 600) return null
     }
   }
+  return rows
+}
+
+export function parseLrc({ lrc, translationLrc = '', title = '', artist = '' }) {
+  const rows = timedRows(lrc)
+  if (!rows) return null
+  lrc = lrc.replace(/^\uFEFF/, '')
+  // NetEase supplies the Chinese text separately. Reserve exact timestamps
+  // first. Never let an unmatched translation create a new original line.
+  const translated = new Map()
+  if (translationLrc) {
+    const extra = timedRows(translationLrc)
+    for (const [at, values] of extra || []) {
+      const zh = values.find(t => han.test(t) && !kana.test(t))
+      if (zh) translated.set(at, zh)
+    }
+  }
   const lines = []
   for (const [at, group] of [...rows].sort((a, b) => a[0] - b[0])) {
     const text = group.find(t => kana.test(t)) || group[0]
-    const chinese = group.find(t => t !== text && han.test(t) && !kana.test(t)) || ''
+    const chinese = group.find(t => t !== text && han.test(t) && !kana.test(t)) ||
+      (translated.get(at) !== text ? translated.get(at) : '') || ''
     const key = soundText(text)
     if (key) lines.push({ at, text, chinese, key })
   }
   if (lines.length < 2) return null
+  for (const at of rows.keys()) translated.delete(at)
+  if (translated.size) {
+    for (const line of lines) {
+      if (line.chinese) continue
+      let nearest, gap = 301
+      for (const at of translated.keys()) {
+        const delta = Math.abs(at - line.at)
+        if (delta < gap) { gap = delta; nearest = at }
+      }
+      if (nearest != null && translated.get(nearest) !== line.text) {
+        line.chinese = translated.get(nearest)
+        translated.delete(nearest)
+      }
+    }
+  }
   return {
     title: tag(lrc, 'ti') || String(title || '本地歌词').replace(/\.lrc$/i, '').slice(0, 100),
     artist: tag(lrc, 'ar') || String(artist).slice(0, 100), lines,

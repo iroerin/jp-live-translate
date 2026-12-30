@@ -388,13 +388,16 @@ export function mount(ctx, desktop = false) {
     const translationLines = Array.isArray(shown.captions) && shown.captions.length
       ? shown.captions
       : (translated ? splitCaptionBeats(shown.translation, { maxLength: CAPTION_MAX }) : [])
-    const previous=[]
-    for(let i=confirmed.indexOf(shown)-1;i>=0 && previous.length<lyricsSettings.lines-1;i--){
-      const e=confirmed[i]
-      if(!e.draft && e.status!=='translating') previous.unshift(e.translation||e.source)
+    // Keep an utterance together when older rows scroll off the overlay.
+    const pairs = [{ id: shown.id, primary, secondary }]
+    for (let i = confirmed.indexOf(shown) - 1; i >= 0 && pairs.length < lyricsSettings.lines; i--) {
+      const e = confirmed[i]
+      if (e.draft || e.status === 'translating') continue
+      const done = e.status === 'done' && !!e.translation
+      pairs.unshift({ id: e.id, primary: done ? e.translation : e.source, secondary: done ? e.source : '' })
     }
     return {
-      previous,
+      pairs, previous: pairs.slice(0, -1).map(row => row.primary),
       id: shown.id, updatedAt: shown.updatedAt, status: shown.status,
       primary, secondary,
       captions: translated ? translationLines : sourceLines,
@@ -746,7 +749,7 @@ export function mount(ctx, desktop = false) {
     const method = req.method || 'GET'
 
     if (method === 'GET' && route === '/state') { sendJson(res, 200, publicState(new URL(req.url, origin).searchParams.has('compact'))); return }
-    if (method === 'GET' && route === '/health') { sendJson(res, 200, { ok: true, version: '0.9.0', api: API, origin, asr: asr.phase, capture: capture.active, lyrics: lyrics.phase }); return }
+    if (method === 'GET' && route === '/health') { sendJson(res, 200, { ok: true, version: '0.10.0', api: API, origin, asr: asr.phase, capture: capture.active, lyrics: lyrics.phase }); return }
     if (method === 'GET' && route === '/icon.svg') { sendFile(res, join(HERE, 'icon.svg'), 'image/svg+xml'); return }
     if (method === 'GET' && route === '/helper') { sendFile(res, join(HERE, 'helper.html'), 'text/html; charset=utf-8'); return }
     if (method === 'GET' && route === '/audio-worklet.js') { sendFile(res, join(HERE, 'audio-worklet.js'), 'application/javascript; charset=utf-8'); return }

@@ -1,19 +1,20 @@
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { identify, findLyrics } from './song-catalog.js'
+import { identify, findLyrics, findNetEaseLyrics } from './song-catalog.js'
 import { lineAt, matchLine, parseLrc, soundText } from './song-lines.js'
 
 const WORKER = fileURLToPath(new URL('./song-worker.js', import.meta.url))
 const WINDOW = 12 * 32000
-export const songModes = ['off', 'local', 'auto']
+export const songModes = ['off', 'local', 'netease', 'auto']
 
 export function singingTag({ singing, music, speech }) {
   return (singing >= .16 && speech < .52) || (singing >= .035 && music >= .42 && speech < .32)
 }
 
 export class SongSession {
-  constructor({ changed, display, recognize = identify, lookup = findLyrics, suggest, assistEnabled = () => false }) {
-    Object.assign(this, { changed, display, recognize, lookup, suggest, assistEnabled })
+  constructor({ changed, display, recognize = identify, lookup, suggest, assistEnabled = () => false }) {
+    Object.assign(this, { changed, display, recognize, suggest, assistEnabled })
+    this.lookup = lookup || ((...args) => (this.mode === 'netease' ? findNetEaseLyrics : findLyrics)(...args))
     this.mode = 'off'
     this.tracks = []
     this.results = []
@@ -21,6 +22,8 @@ export class SongSession {
     this.request = null
     this.reset()
   }
+
+  get online() { return this.mode === 'auto' || this.mode === 'netease' }
 
   info() {
     const track = this.current || this.found
@@ -99,7 +102,7 @@ export class SongSession {
   }
 
   async search(query) {
-    if (this.mode !== 'auto') throw new Error('请先开启联网识曲。')
+    if (!this.online) throw new Error('请先开启联网识曲。')
     if (!query?.trim()) throw new Error('请填写歌名。')
     if (this.request) throw new Error('正在查询，请稍候。')
     const task = this.request = new AbortController()
@@ -134,7 +137,7 @@ export class SongSession {
   }
 
   requestMatch() {
-    if (this.mode !== 'auto') throw new Error('请先开启联网识曲。')
+    if (!this.online) throw new Error('请先开启联网识曲。')
     if (this.request || this.manual) return
     this.release('正在收集识曲所需的声音特征…')
     this.manual = true
@@ -181,7 +184,7 @@ export class SongSession {
     // Fingerprint only the song section. A long chat preceding the first
     // chorus used to take up most of the first recognition sample.
     const songBytes = Math.min(this.used, Math.floor((this.clock - this.singingAt) * 32))
-    const signature = this.mode === 'auto' && (force || (!this.request && !this.current && this.singing &&
+    const signature = this.online && (force || (!this.request && !this.current && this.singing &&
       this.clock >= this.nextLookup && songBytes >= 8 * 32000))
     this.nextCheck = this.clock + (this.manual && !force ? 700 : 2000)
     const songWindow = Math.min(songBytes, this.missesOnline%2 ? 10*32000 : WINDOW)
@@ -189,7 +192,7 @@ export class SongSession {
     const begin = (WINDOW + this.cursor - bytes) % WINDOW
     const clip = begin + bytes <= WINDOW ? this.ring.subarray(begin, begin + bytes) :
       Buffer.concat([this.ring.subarray(begin), this.ring.subarray(0, this.cursor)])
-    this.analyze({ pcm: clip, signature, force })
+    this.analyze({ pcm: clip, signature, force, provider: this.mode })
   }
 
   analyze(job) {
@@ -228,7 +231,12 @@ export class SongSession {
         if (job.force) this.manual = false
         if (job.signature && (job.force || this.singing) && !this.current && !this.request) {
           if (reply.print) void this.query(reply.print, at, job.force)
-          else { this.message = '声音特征不足，等待下一段歌声。'; this.stage = '声音特征不足'; this.nextLookup = this.clock + 5500 }
+          else {
+            this.stage = reply.encoderFailed ? '指纹组件不可用' : '声音特征不足'
+            this.message = reply.encoderFailed ? '无法生成指纹，请检查识曲组件。仍可按歌名查词。' : '声音特征不足，等待下一段歌声。'
+            this.nextLookup = this.clock + (reply.encoderFailed ? 30000 : 5500)
+            this.changed()
+          }
         }
       })
       child.send(job, err => { if (err && this.child === child) fail() })
@@ -249,8 +257,8 @@ export class SongSession {
         this.missesOnline = this.attempts = 0
         this.nextAssist = 0
         this.nextLookup = Math.min(this.nextLookup,this.clock+5000)
-        this.stage = this.mode === 'auto' ? '等待清晰唱段' : '仅本机检测'
-        this.message = this.mode === 'auto' ? '已进入歌回，先翻译唱词，正在积累识曲片段。' : '已进入歌回，正在本机翻译唱词。可导入歌词或开启联网识曲。'
+        this.stage = this.online ? '等待清晰唱段' : '仅本机检测'
+        this.message = this.online ? '已进入歌回，先翻译唱词，正在积累识曲片段。' : '已进入歌回，正在本机翻译唱词。可导入歌词或开启联网识曲。'
       }
     } else {
       this.streak = 0
@@ -320,7 +328,7 @@ export class SongSession {
     if (!force) this.autoRequest = task
     this.attempts++
     this.stage='指纹识别中'
-    this.message = '正在匹配歌曲…'
+    this.message = this.mode === 'netease' ? '正在向网易云音乐匹配歌曲…' : '正在向 Shazam 匹配歌曲…'
     this.nextLookup = this.clock + 12000
     this.changed()
     let title
@@ -343,11 +351,11 @@ export class SongSession {
       let track = this.tracks.find(t => soundText(t.title) === soundText(hit.title) &&
         (!t.artist || soundText(t.artist) === soundText(hit.artist)))
       if (!track) {
-        const hits = await this.lookup(hit.title, hit.artist, task.signal)
+        const hits = await this.lookup(hit.title, hit.artist, task.signal, hit)
         if (task.signal.aborted || this.current) return
         track = hits.map(parseLrc).find(Boolean)
       }
-      if (!track && hit.artist) {
+      if (!track && (hit.artist || hit.id)) {
         // Covers and localized artist credits often differ from the listing.
         // Offer title matches, but never assume their recording offset fits.
         const alternatives = await this.lookup(hit.title, '', task.signal)
@@ -374,6 +382,16 @@ export class SongSession {
       this.stage='等待唱词校时'
       const position = hit.position
       if (!Number.isFinite(position) || position < 0 || position > track.lines.at(-1).at + 8000) {
+        // Include words already heard while the fingerprint and LRC were in flight.
+        for (const sample of [...this.heard].reverse()) {
+          if (this.clock - sample.at > 12000) continue
+          const match = matchLine([track], sample.text, null, 0)
+          if (match && match.score >= .79 && match.line.key.length >= 6) {
+            this.lock(track, sample.at - match.line.at - sample.duration)
+            return
+          }
+        }
+        this.nextLookup = this.clock + 60000
         this.message = '已找到歌词，等待唱词校准进度。'
         return
       }
@@ -435,7 +453,7 @@ export class SongSession {
   // accompaniment or key differs from the studio recording.
   transcript(text, duration) {
     if (this.mode === 'off') return false
-    if (this.mode==='auto') {
+    if (this.online) {
       const intro=text.match(/(?:次の曲は|次に歌うのは|お聴きください|曲名は)[、\s]*[「『]([^」』]{2,48})[」』]/u)
       const announced = intro || text.match(/^(?:それでは|では|えーと|えっと)?[、\s]*(?:次の曲は|次に歌うのは|曲名は)[、\s]*([^。、！？「」]{2,32}?)(?:です|になります|を歌います)[。！\s]*$/u)
       if(announced && !/[0-9０-９]{5,}|http|どうしよう|何にし|なんだろ|どうする|秘密|こちら|これから|まだ決/.test(announced[1]))

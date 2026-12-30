@@ -24,12 +24,12 @@ internal static class ModelEntry {
             var file=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"日语同传.exe");
             if(check)return matches(file,sha)?0:2;
             EventWaitHandle existing;
-            if(EventWaitHandle.TryOpenExisting(@"Local\JPTranslate09-"+id,out existing)){
+            if(EventWaitHandle.TryOpenExisting(@"Local\JPTranslate010-"+id,out existing)){
                 using(existing)existing.Set();
                 return 0;
             }
             if(!matches(file,sha)){
-                var where=new OpenFileDialog{Title="选择已解压的日语同传 0.9.0 主程序",Filter="日语同传|日语同传.exe",CheckFileExists=true};
+                var where=new OpenFileDialog{Title="选择已解压的日语同传 0.10.0 主程序",Filter="日语同传|日语同传.exe",CheckFileExists=true};
                 if(where.ShowDialog()!=true)return 0;
                 file=where.FileName;
                 if(!matches(file,sha))throw new InvalidDataException();

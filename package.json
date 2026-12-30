@@ -1,6 +1,6 @@
 {
   "name": "@local/jp-live-translate",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "private": true,
   "type": "module",
   "description": "Japanese live captions and Chinese translation for Windows and DeepSeek Harness.",
@@ -17,6 +17,9 @@
     "local-resources.js",
     "audio-worklet.js",
     "song-worker.js",
+    "runtime/netease/afp.wasm",
+    "runtime/netease/sandbox.bundle.cjs",
+    "desktop/notices/ncm-audio-recognize.txt",
     "song-catalog.js",
     "song-session.js",
     "song-lines.js",

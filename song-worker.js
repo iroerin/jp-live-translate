@@ -44,11 +44,32 @@ function fingerprint(pcm) {
   }
 }
 
-process.on('message', ({ pcm, signature, force }) => {
+// The encoder expects a mono AudioBuffer at 48 kHz. Use the newest six
+// seconds of the existing 16 kHz ring, without recording a second stream.
+async function neteaseFingerprint(pcm) {
+  const seconds = 6
+  const start = pcm.length - seconds * 32000
+  if (start < 0) return null
+  const { Encode } = require('./runtime/netease/sandbox.bundle.cjs')
+  const channel = new Float32Array(seconds * 48000)
+  for (let i = 0; i < channel.length; i += 3) {
+    const value = pcm.readInt16LE(start + (i / 3) * 2) / 32768
+    channel[i] = channel[i + 1] = channel[i + 2] = value
+  }
+  const rawdata = await Encode({ sampleRate: 48000, getChannelData: () => channel }, 0, seconds, 0)
+  if (typeof rawdata !== 'string' || rawdata.length < 64 || rawdata.length > 65536) return null
+  return { provider: 'netease', rawdata }
+}
+
+process.on('message', async ({ pcm, signature, force, provider }) => {
   try {
     const tags = force ? null : classify(pcm)
-    const print = signature ? fingerprint(pcm) : null
-    process.send({ tags, print, rss: process.memoryUsage.rss() })
+    let print = null, encoderFailed = false
+    if (signature) {
+      try { print = provider === 'netease' ? await neteaseFingerprint(pcm) : fingerprint(pcm) }
+      catch (err) { encoderFailed = !/too short/i.test(String(err)) }
+    }
+    process.send({ tags, print, encoderFailed, rss: process.memoryUsage.rss() })
   } catch {
     process.send({ failed: true })
   }

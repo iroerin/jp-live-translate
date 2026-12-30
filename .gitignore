@@ -74,3 +74,5 @@
 !/tests/api-test.mjs
 !/tests/desktop-profiles.mjs
 !/tests/overlay-test.ps1
+!/tests/netease-test.mjs
+!/desktop/notices/ncm-audio-recognize.txt

@@ -136,7 +136,7 @@ internal static partial class DesktopApp {
     static void packEvents(string[] args) {
         foreach(var t in tiers) {
             var pack=t;
-            var wake=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\JPTranslate09-"+pack[0]);
+            var wake=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\JPTranslate010-"+pack[0]);
             requests.Add(wake);
             ThreadPool.RegisterWaitForSingleObject(wake,(state,timedOut)=>{
                 if(!closing)window.Dispatcher.BeginInvoke(new Action(()=>requestPack(pack)));
@@ -158,11 +158,11 @@ internal static partial class DesktopApp {
         var menu=new ContextMenu();
         for(int n=1;n<=6;n++) {
             int i=n;
-            var line=new MenuItem{Header="译文最多 "+n+" 行",IsChecked=rows==n,Padding=new Thickness(10,5,12,5)};
+            var line=new MenuItem{Header=showOriginal ? "中日对照 "+n+" 组" : "译文最多 "+n+" 行",IsChecked=rows==n,Padding=new Thickness(10,5,12,5)};
             line.Click+=(s,e)=>send("lines "+i);menu.Items.Add(line);
         }
         menu.Items.Add(new Separator());
-        var sub=new MenuItem{Header="附加 1 行日文原文",IsChecked=showOriginal,Padding=new Thickness(10,6,12,6)};
+        var sub=new MenuItem{Header="每行译文下方显示日文原文",IsChecked=showOriginal,Padding=new Thickness(10,6,12,6)};
         sub.Click+=(s,e)=>send("sourceLine");menu.Items.Add(sub);
         menu.PlacementTarget=button("Rows");menu.IsOpen=true;
     }

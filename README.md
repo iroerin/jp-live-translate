@@ -13,16 +13,16 @@ Windows x64 桌面应用与 DeepSeek Harness 插件。桌面版可以直接听�
 
 ## 四档离线翻译与悬浮字幕
 
-先解压 [Windows x64 主程序](https://github.com/iroerin/jp-live-translate/releases/download/v0.9.0/JP-Live-Translate-v0.9.0-windows-x64.zip)。下面是四个可选下载入口，均不含权重。
+先解压 [Windows x64 主程序](https://github.com/iroerin/jp-live-translate/releases/download/v0.10.0/JP-Live-Translate-v0.10.0-windows-x64.zip)。下面是四个可选下载入口，均不含权重。
 
 | 档位 | 模型与翻译权重大小 | GitHub 下载入口 |
 | --- | --- | --- |
-| CPU 轻量 | OPUS-MT INT8，约 80 MB | [下载 OPUS](https://github.com/iroerin/jp-live-translate/releases/download/v0.9.0/JP-Model-CPU-Lite-OPUS.exe) |
-| CPU 高配 | [混元翻译 1.8B](https://huggingface.co/tencent/HY-MT1.5-1.8B-GGUF)，约 1.1 GB | [下载 HY-MT](https://github.com/iroerin/jp-live-translate/releases/download/v0.9.0/JP-Model-CPU-High-HY-MT.exe) |
-| GPU 轻量 | [Qwen3 4B Instruct](https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF)，约 2.3 GB | [下载 Qwen3](https://github.com/iroerin/jp-live-translate/releases/download/v0.9.0/JP-Model-GPU-Lite-Qwen3.exe) |
-| GPU 高配 | Sakura GalTransl 7B，约 4.3 GB | [下载 Sakura](https://github.com/iroerin/jp-live-translate/releases/download/v0.9.0/JP-Model-GPU-High-Sakura.exe) |
+| CPU 轻量 | OPUS-MT INT8，约 80 MB | [下载 OPUS](https://github.com/iroerin/jp-live-translate/releases/download/v0.10.0/JP-Model-CPU-Lite-OPUS.exe) |
+| CPU 高配 | [混元翻译 1.8B](https://huggingface.co/tencent/HY-MT1.5-1.8B-GGUF)，约 1.1 GB | [下载 HY-MT](https://github.com/iroerin/jp-live-translate/releases/download/v0.10.0/JP-Model-CPU-High-HY-MT.exe) |
+| GPU 轻量 | [Qwen3 4B Instruct](https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF)，约 2.3 GB | [下载 Qwen3](https://github.com/iroerin/jp-live-translate/releases/download/v0.10.0/JP-Model-GPU-Lite-Qwen3.exe) |
+| GPU 高配 | Sakura GalTransl 7B，约 4.3 GB | [下载 Sakura](https://github.com/iroerin/jp-live-translate/releases/download/v0.10.0/JP-Model-GPU-High-Sakura.exe) |
 
-点「译文 2 行 + 原文」设置悬浮字幕，译文可选 1 到 6 行，日文原文另占一行，可单独关闭。长句会自动缩放。默认稳定字幕只显示定稿，实时草稿会在句尾修订。
+点「中日对照 · 2 组」可选 1 到 6 组悬浮字幕。每组上方是中文译文，下方是对应的日文原文，两行一起滚动。长句单独缩放。取消「每行译文下方显示日文原文」可只看译文。稳定字幕只显示定稿，实时草稿会在句尾修订。
 
 在「模型与 API」里切换或下载离线模型。默认 CPU 轻量使用 OPUS-MT，CPU 高配使用混元翻译，GPU 轻量使用 Qwen3 4B，GPU 高配使用 Sakura 7B。GPU 模式需要 NVIDIA 显卡和支持 CUDA 12.4 的驱动。显存不足时 Qwen3 暂停，Sakura 可在已安装 CPU 推理组件时回退。打开应用不会预加载大模型。
 
@@ -36,7 +36,11 @@ GitHub 发布页也提供四个 JP-Model 开头的入口。先打开同一版本
 
 ## 歌回辅助
 
-主窗口点「联网识曲 · 关」，选择联网识曲并确认。本机默认只检测歌声并翻译唱词，正常退出后会记住你的选择。联网模式会在开唱约 8 到 12 秒后尝试用指纹识曲，也可点「识曲一次」。未命中会换片段重试。Shazam 收到声音指纹，LRCLIB 收到歌名和可能的歌手名，也会尝试匹配主播明确报出的曲名。不会上传原始音频。
+主窗口在「歌回辅助」右侧选择「网易云音乐」或「Shazam」，确认后生效。新安装默认只在本机检测歌声。正常退出会记住选择。联网模式在检测到连续歌声后自动识曲，也可以点「识曲一次」。未命中会换一段重试，期间照常翻译。
+
+- 网易云音乐接收本机生成的 6 秒音频指纹。命中后优先按歌曲编号查找日文和中文时间轴，再用本机识别的唱词校时。有歌名但进度未对上时，可以等下一句或手动跟词。
+- Shazam 接收音频指纹，LRCLIB 按歌名和歌手查词。
+- 两个渠道独立，不自动切换。两者都可能用主播明确报出的曲名查词，不上传原始音频。识曲为非官方接入，可能受地区、曲库或服务变更影响。
 
 翻唱、变调或清唱不保证识别成功。可以在 API 设置勾选「翻唱辅助」，允许联网识曲未命中时将最多三句唱词文字交给 AI 推测歌名。只有唱词匹配才自动跟随候选歌词。也可输入歌名点「查歌词」选择版本，或导入 UTF-8 的本地 LRC。需要时点「从首句跟词」手动开始，用「提前 2 秒」「推迟 2 秒」校时。双语歌词可直接显示中文，日文歌词用所选引擎翻译。恢复聊天后会退出跟词。
 
@@ -69,7 +73,7 @@ GitHub 发布页也提供四个 JP-Model 开头的入口。先打开同一版本
 - 桌面版在点击开始后才采集系统播放声。Chrome 标签页模式还需要用户确认分享。应用只监听本机随机端口，桌面系统音频的启动命令通过本地进程管道发送。
 - 识别在本机完成，不保存音频。每次最多保留 40 条字幕。点 **清空字幕** 可清除。桌面版不读取 DeepSeek 账号或会话。
 - 选择在线 API、DSH 或 Bing 时，识别文字和需要翻译的歌词会交给相应服务。自动选择也可能用到这些服务。
-- 歌回辅助在内存中保留最近最多 12 秒声音。选择联网识曲后，非官方 Shazam 接口收到本机计算的音频指纹，LRCLIB 收到歌名和可能的歌手名。联网服务可以看到请求来源 IP。
+- 歌回辅助在内存中保留最近最多 12 秒声音。选择联网识曲后，仅向所选识曲服务发送音频指纹，查词使用歌曲编号、歌名或歌手。联网服务可以看到请求来源 IP。
 - 个人数据、密钥、直播音频、歌词库、模型权重、llama.cpp 和 DeepSeek 程序均未打包发布。第三方服务和模型各自适用其使用条件。使用者应自行取得必要的许可。
 
 ## 开发和验证
@@ -81,12 +85,14 @@ pnpm install --frozen-lockfile
 node tests/captioning-test.mjs
 node tests/song-test.mjs
 node tests/song-transitions.mjs
+.\desktop\prepare.ps1
+node tests/netease-test.mjs
 node tests/api-test.mjs
 node tests/pressure-test.mjs
 .\desktop\package.ps1
 ~~~
 
-打包脚本从上游准备 Node.js、嵌入版 Python、固定版本的推理依赖和 NAudio。用系统 C# 编译器构建窗口、系统音频采集与资源监控程序，按白名单生成 ZIP 和 SHA-256 文件。第三方运行组件说明见 [desktop/notices](desktop/notices)。
+打包脚本从上游准备 Node.js、嵌入版 Python、固定版本的推理依赖和 NAudio。网易云指纹编码器来自 [ncm-audio-recognize 1.4.0](https://github.com/akinazuki/NeteaseCloudMusic-Audio-Recognize)。准备脚本会校验压缩包和两个运行文件。插件单独安装时也请运行 `desktop/prepare.ps1`。`node tests/netease-test.mjs` 使用随机噪声和模拟接口，增加 `--probe` 可将一次随机噪声指纹发给网易云测试连通性。用系统 C# 编译器构建窗口、系统音频采集与资源监控程序，按白名单生成 ZIP 和 SHA-256 文件。第三方运行组件说明见 [desktop/notices](desktop/notices)。
 
 浏览器测试需要 Playwright、Chrome 和本地测试用日语语音。可用 JP_TEST_PLAYWRIGHT 指定 Playwright 路径，JP_TEST_WAV 指向自备的 16 kHz 单声道 PCM16 WAV。安装上述五组模型后，用 `node tests/standalone-check.mjs .` 测试 Chrome 备用路径，附加 `--source` 可以测试只显示日文。测试用虚拟流，不会请求真实桌面或用户标签页。
 

@@ -4,6 +4,7 @@ import { createInterface } from 'node:readline'
 import { existsSync } from 'node:fs'
 import { SystemAudio } from './system-audio.js'
 import { hasCompact } from '../compact.js'
+import { songModes } from '../song-session.js'
 import { mount } from '../index.js'
 import { DEFAULT_SAKURA_MODEL, DEFAULT_SAKURA_ENGINE, CPU_SAKURA_ENGINE } from '../translator.js'
 import { missing, install } from './models.js'
@@ -138,7 +139,7 @@ async function command(cmd) {
   if (cmd.startsWith('opacity ')) await post('/lyrics/settings',{backgroundOpacity:Number(cmd.slice(8))})
   if (cmd.startsWith('song ')) {
     const mode = cmd.slice(5)
-    if (['local','off','auto'].includes(mode)) {
+    if (songModes.includes(mode)) {
       songMode = mode
       if (mode === 'off') queuedLyrics = null
       if (sound.session) await songAction('mode',{mode})
@@ -148,7 +149,7 @@ async function command(cmd) {
     const args = JSON.parse(Buffer.from(cmd.slice(5),'base64').toString('utf8'))
     if (args.action==='preferences' && !receivedPreferences && !s.capture.active) {
       receivedPreferences=true
-      if(['auto','off','local'].includes(args.song)) songMode=args.song
+      if(songModes.includes(args.song)) songMode=args.song
       if(args.api)cloud.set(cloudSettings(args.api))
       await post('/lyrics/settings',{lines:args.lines,showSource:args.showSource})
       if(args.engine && (offline.includes(args.engine)||args.engine==='cloud'&&cloud.enabled||args.engine==='source'))

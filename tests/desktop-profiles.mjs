@@ -34,8 +34,10 @@ try {
   const get=async path=>(await fetch(api+path)).text()
   const sendJson=async(path,obj)=>fetch(api+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(obj)})
   const conf={url:'http://127.0.0.1:'+mock.address().port+'/v1',model:'fixture',key}
-  data({action:'preferences',song:'auto',lines:5,showSource:false,engine:'compact',api:conf})
-  await wait(s=>s.lines===5 && !s.showSource && s.song==='auto' && s.cloudReady)
+  data({action:'preferences',song:'netease',lines:5,showSource:false,engine:'compact',api:conf})
+  await wait(s=>s.lines===5 && !s.showSource && s.song==='netease' && s.cloudReady)
+  send('song auto');await wait(s=>s.song==='auto')
+  send('song netease');await wait(s=>s.song==='netease')
   for (const v of [0,7,-1,1.5,'3'])assert.equal((await sendJson('/lyrics/settings',{lines:v})).status,400)
   for(const n of [1,2,3,4,5,6]){
     send('lines '+n);await wait(s=>s.lines===n)
@@ -63,11 +65,36 @@ try {
   await wait(s=>s.text==='测试。')
   const state=await get('/state')
   assert.ok(!state.includes(key) && !state.includes(conf.url) && !leak && touched>=2)
+  // Six distinct bilingual test notices. Step the local timeline without
+  // playing audio, sending lyrics to an API, or relying on ASR accuracy.
+  const action = async (action, params={})=>{
+    const res=await sendJson('/song',{sessionId,action,...params})
+    assert.equal(res.status,200)
+    return (await res.json()).song
+  }
+  const lrc=Array.from({length:6},(_,i)=>{
+    const t='[00:'+String(i*2).padStart(2,'0')+']'
+    return t+'次は第'+(i+1)+'番です\n'+t+'下一站是第'+(i+1)+'站。'
+  }).join('\n')
+  assert.equal((await action('mode',{mode:'netease'})).mode,'netease')
+  await action('import',{files:[{title:'テスト案内',lrc}]})
+  const requests=touched
+  await action('startSelected')
+  for(let i=0;i<5;i++)await action('adjust',{delta:2000})
+  await pause(1320)
+  const live=JSON.parse(await get('/lyrics/live'))
+  const recent=JSON.parse(await get('/state')).entries.slice(-6)
+  assert.ok(recent.every(e=>e.engine==='lyrics' && e.source && e.translation))
+  assert.equal(touched,requests)
+  assert.equal(live.latest.pairs.length,6)
+  assert.deepEqual(live.latest.pairs,recent.map(e=>({id:e.id,primary:e.translation,secondary:e.source})))
+  await sendJson('/lyrics/settings',{lines:2})
+  assert.deepEqual(JSON.parse(await get('/lyrics/live')).latest.pairs,live.latest.pairs.slice(-2))
   await sendJson('/capture/stop',{sessionId})
   data({action:'cloudClear'})
   await wait(s=>!s.cloudReady && s.translation==='compact')
-  assert.equal(last.song,'auto')
-  console.log('Desktop settings, profile switching, API through private pipe, row bounds and mock translation PASS')
+  assert.equal(last.song,'netease')
+  console.log('Desktop settings, profile switching, API through private pipe, six bilingual pairs and mock translation PASS')
 }finally{
   child.stdin.end('quit\n');await closed
   mock.closeAllConnections();mock.close()

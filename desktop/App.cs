@@ -16,7 +16,7 @@ using System.Runtime.InteropServices;
 
 [assembly:System.Reflection.AssemblyTitle("日语同传")]
 [assembly:System.Reflection.AssemblyProduct("JP Live Translate")]
-[assembly:System.Reflection.AssemblyVersion("0.9.0.0")]
+[assembly:System.Reflection.AssemblyVersion("0.10.0.0")]
 
 internal static partial class DesktopApp {
     static readonly string root = AppDomain.CurrentDomain.BaseDirectory;
@@ -41,7 +41,7 @@ internal static partial class DesktopApp {
         Func<string,string> text = key => d.ContainsKey(key) ? Convert.ToString(d[key]) : "";
         Func<string,bool> yes = key => d.ContainsKey(key) && Object.Equals(d[key], true);
         active = yes("active");
-        online = text("song") == "auto";
+        online = text("song") == "auto" || text("song") == "netease";
         hasSakura = yes("installed");
         light = yes("compact");
         bool native = yes("native"), system = text("deviceMode") == "system";
@@ -71,7 +71,7 @@ internal static partial class DesktopApp {
         button("Input").Content = system ? "音源 · 系统播放声" : "音源 · Chrome 标签页";
         button("Translate").Content = modelLabel(text("translation")) + "  ▾";
         button("Translate").IsEnabled = button("Models").IsEnabled = !downloading;
-        button("Rows").Content = "译文 " + rows + " 行" + (showOriginal ? " + 原文" : "") + "  ▾";
+        button("Rows").Content = (showOriginal ? "中日对照 · " + rows + " 组" : "译文 " + rows + " 行") + "  ▾";
         button("Rows").IsEnabled = !downloading;
         button("Auto").Content = "自动悬浮 · " + (yes("autoOverlay") ? "开" : "关");
         button("Through").Content = "鼠标穿透 · " + (yes("through") ? "开" : "关");
@@ -83,7 +83,7 @@ internal static partial class DesktopApp {
           text("shell") == "opening" ? "正在打开…" : !system ? "选择标签页" : text("translation") == "source" ? "开始日文识别" : "开始翻译";
         button("Capture").Background = paint(native ? "#A4465D" : "#516EE9");
         button("Mode").IsEnabled = button("Overlay").IsEnabled = !downloading && ready;
-        button("SongMode").Content = (online ? "联网识曲 · 开" : text("song") == "off" ? "歌回关闭" : "联网识曲 · 关") + "  ▾";
+        button("SongMode").Content = (text("song") == "netease" ? "网易云识曲" : online ? "Shazam 识曲" : text("song") == "off" ? "歌回关闭" : "联网识曲 · 关") + "  ▾";
         button("Identify").IsEnabled = button("Find").IsEnabled = online && native && !yes("songBusy");
         button("SongMode").IsEnabled = button("Import").IsEnabled = system && !downloading;
         button("Identify").Visibility = online && system ? Visibility.Visible : Visibility.Collapsed;
@@ -121,7 +121,7 @@ internal static partial class DesktopApp {
         field<TextBlock>("Headline").ToolTip = text("title");
         string help = !ready ? "下载语音和本地翻译模型后即可使用，已有文件会保留。" :
             !system ? "标签页模式请在 Chrome 分享页面调整歌回与字幕设置。" :
-            online ? "开唱后自动匹配音频指纹。翻唱可在下方输入歌名查词，或在「模型与 API」开启 AI 辅助。" :
+            online ? "开唱后自动匹配音频指纹。翻唱没命中时，可输入歌名查词，或在「模型与 API」开启 AI 辅助。" :
             text("song")=="off" ? "已关闭歌声检测。可以切回本机检测，或开启联网识曲。" :
             "仅在本机检测歌声和翻译唱词。要查歌名，请打开右侧「联网识曲」或导入 LRC。";
         if (active && text("song") != "off" && text("message").Length > 0) help = text("message");
@@ -152,8 +152,18 @@ internal static partial class DesktopApp {
         Task.Run(()=>send("data "+encoded));
     }
     static void choice(ContextMenu m, string label, string cmd, bool enabled) {
-        var item=new MenuItem { Header=label, IsEnabled=enabled, Padding=new Thickness(10,6,12,6) };
+        var item=new MenuItem { Header=label, IsEnabled=enabled, IsChecked=cmd=="song "+songOption, Padding=new Thickness(10,6,12,6) };
         item.Click += (s,e) => send(cmd);m.Items.Add(item);
+    }
+    static void onlineChoice(ContextMenu m, string label, string mode, string description) {
+        var item = new MenuItem{Header=label,IsChecked=songOption==mode,Padding=new Thickness(10,6,12,6)};
+        item.Click += (s,e) => {
+            if (songOption==mode) return;
+            string privacy=description+"\n\n歌曲识别不上传原始音频。系统播放声可能混入其他应用。此选择会保存在本机。";
+            if (MessageBox.Show(window,privacy,"开启联网识曲",MessageBoxButton.OKCancel,MessageBoxImage.Information)==MessageBoxResult.OK)
+                send("song "+mode);
+        };
+        m.Items.Add(item);
     }
     static void wire() {
         button("Models").Click += (s,e)=> showModels(false);
@@ -170,9 +180,10 @@ internal static partial class DesktopApp {
         button("SongMode").Click += (s,e) => {
             var m = new ContextMenu();
             choice(m,"本机检测歌声并翻译唱词", "song local",true);
-            var enable = new MenuItem{Header="联网识曲   ·   匹配歌名与同步歌词",IsChecked=online, Padding=new Thickness(10,6,12,6)};
-            enable.Click+=(ss,ee)=>{ if(online || MessageBox.Show(window,"检测到歌声后向 Shazam 发送声音指纹，用识别出的歌名、歌手或主播明确报出的曲名向 LRCLIB 查词。系统播放声可能混入其他应用。不会上传原始音频。此选择会保存在本机。","开启联网识曲",MessageBoxButton.OKCancel,MessageBoxImage.Information)==MessageBoxResult.OK) send("song auto");};
-            m.Items.Add(enable);
+            onlineChoice(m,"网易云音乐   ·   国内识曲与查词","netease",
+                "检测到歌声或手动识曲时，将本机生成的声音指纹发送到网易云音乐。查词会使用歌曲编号、歌名、歌手或主播报出的曲名。此为非官方接入。");
+            onlineChoice(m,"Shazam   ·   LRCLIB 查词","auto",
+                "检测到歌声或手动识曲时，向 Shazam 发送声音指纹。用识别出的歌名、歌手或主播明确报出的曲名向 LRCLIB 查词。");
             choice(m,"关闭歌回辅助", "song off",true);
             m.PlacementTarget=button("SongMode");m.IsOpen=true;
         };
@@ -231,6 +242,12 @@ internal static partial class DesktopApp {
         var read = service.StandardOutput.ReadLineAsync();
         if (!read.Wait(12000) || read.Result == null) throw new Exception("Host failed to start. " + lastError);
         render(read.Result);
+        send("song netease");
+        var domestic = service.StandardOutput.ReadLineAsync();
+        if (!domestic.Wait(5000) || domestic.Result == null) throw new Exception("Song selection timed out");
+        render(domestic.Result);
+        if (!online || songOption!="netease" || !button("SongMode").Content.ToString().Contains("网易云"))
+            throw new Exception("Domestic provider unavailable");
         view.Measure(new Size(682,652)); view.Arrange(new Rect(0,0,682,652)); view.UpdateLayout();
         var pixels = new RenderTargetBitmap(682,652,96,96,PixelFormats.Pbgra32);
         pixels.Render(view);

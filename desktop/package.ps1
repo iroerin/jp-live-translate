@@ -30,6 +30,7 @@ $files = @($exe, 'package.json','index.js','asr-worker.js','recognition.js','loc
     'captioning.js','lyrics-overlay.ps1','helper.js','helper.html','helper.css','icon.svg','README.md',
     'desktop\host.js','desktop\models.js','desktop\system-audio.js','desktop\cloud.js','desktop\offline.js','desktop\unpack.py','compact.js','compact-worker.py',
     'runtime\wasapi\SystemAudio.exe','runtime\wasapi\NAudio.Core.dll','runtime\wasapi\NAudio.Wasapi.dll',
+    'runtime\netease\afp.wasm','runtime\netease\sandbox.bundle.cjs','desktop\notices\ncm-audio-recognize.txt',
     'desktop\notices\naudio.txt','desktop\notices\ctranslate2.txt','desktop\notices\sentencepiece.txt',
     "desktop\$help",'runtime\node.exe','runtime\ResourceWatch.exe',
     'desktop\notices\node.txt','desktop\notices\onnxruntime.txt','desktop\notices\sherpa-onnx.txt',
