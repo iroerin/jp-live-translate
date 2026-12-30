@@ -25,6 +25,7 @@ export class Recognition {
   }
 
   clearAudio() {
+    this.songProbe?.finish('')
     this.audio = []
     this.bytes = 0
     this.inFlight = null
@@ -91,6 +92,8 @@ export class Recognition {
             this.inFlight = null
             this.pump()
           }
+        } else if (msg.type === 'songProbe') {
+          if (this.songProbe?.seq === msg.seq) this.songProbe.finish(msg.text)
         } else if (msg.type === 'error') {
           failed(String(msg.message || '识别失败'))
         } else if (msg.type === 'warning') {
@@ -108,6 +111,28 @@ export class Recognition {
       this.child.stdin.write(JSON.stringify(message) + '\n')
       return true
     } catch { this.failed('无法写入识别进程。'); return false }
+  }
+
+  // Share the running recognizer. Don't load a second model or queue
+  // optional analysis when ordinary captions are already behind.
+  readSong(pcm, signal) {
+    if (signal.aborted || this.songProbe || this.phase !== 'ready' || this.gap ||
+        this.bytes > 16000 || !Buffer.isBuffer(pcm) || pcm.length > 6*32000) return ''
+    return new Promise(resolve => {
+      const seq = ++this.seq
+      const cancel = () => finish('')
+      const finish = text => {
+        if (this.songProbe?.seq !== seq) return
+        this.songProbe = null
+        clearTimeout(timer)
+        signal.removeEventListener('abort',cancel)
+        resolve(typeof text==='string' ? text.slice(0,100) : '')
+      }
+      const timer = setTimeout(cancel,2500)
+      this.songProbe={ seq,finish }
+      signal.addEventListener('abort',cancel,{once:true})
+      if (!this.send({type:'songProbe',seq,pcm:pcm.toString('base64')})) cancel()
+    })
   }
 
   configure() {
@@ -140,6 +165,7 @@ export class Recognition {
   pump() {
     if (this.inFlight || this.phase !== 'ready') return
     if (this.gap) {
+      this.songProbe?.finish('')
       this.gap = false
       this.onGap()
       this.send({ type: 'reset', epoch: ++this.epoch })
@@ -197,6 +223,7 @@ export class Recognition {
   }
 
   disconnect() {
+    this.songProbe?.finish('')
     const child = this.child
     this.child = null
     this.epoch++

@@ -26,7 +26,7 @@ function Copy-ReleaseFile([string]$relative) {
     Copy-Item -LiteralPath (Join-Path $root $relative) -Destination $dest
 }
 $files = @($exe, 'package.json','index.js','asr-worker.js','recognition.js','local-resources.js',
-    'audio-worklet.js','song-worker.js','song-catalog.js','song-session.js','song-lines.js','translator.js',
+    'audio-worklet.js','song-worker.js','song-catalog.js','song-session.js','song-lines.js','cover-match.js','translator.js',
     'captioning.js','lyrics-overlay.ps1','helper.js','helper.html','helper.css','icon.svg','README.md',
     'desktop\host.js','desktop\models.js','desktop\system-audio.js','desktop\cloud.js','desktop\offline.js','desktop\unpack.py','compact.js','compact-worker.py',
     'runtime\wasapi\SystemAudio.exe','runtime\wasapi\NAudio.Core.dll','runtime\wasapi\NAudio.Wasapi.dll',

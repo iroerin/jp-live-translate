@@ -9,7 +9,7 @@ async function request(url, options, signal, limit) {
   const response = await fetch(url, {
     ...options, signal: AbortSignal.any([signal, AbortSignal.timeout(8500)]),
     redirect: 'error', credentials: 'omit',
-    headers: { Accept: 'application/json', 'User-Agent': 'JP-Live-Translate/0.10 (Windows; desktop)', ...options.headers },
+    headers: { Accept: 'application/json', 'User-Agent': 'JP-Live-Translate/0.11 (Windows; desktop)', ...options.headers },
   })
   if (!response.ok) {
     await response.body?.cancel()
@@ -93,6 +93,57 @@ export async function findNetEaseLyrics(title, artist, signal, hit) {
   signal.throwIfAborted()
   if (rows.length && rows.every(r => r.status === 'rejected')) throw rows[0].reason
   return rows.map(r => r.value).filter(Boolean)
+}
+
+// NetEase lyric index (type 1006) searches inside timed text, not titles.
+// Only retain identifiers and metadata. Never use an arbitrary result URL.
+export async function findByPhrases(phrases, signal) {
+  if (!Array.isArray(phrases) || !phrases.length || phrases.length>2 ||
+      phrases.some(p=>typeof p!=='string' || !/^[ぁ-んァ-ヶー一-龯々]{7,18}$/u.test(p) || !/[ぁ-んァ-ヶ]/u.test(p)))
+    throw Error('Invalid lyric search')
+  const lookups=await Promise.allSettled([...new Set(phrases)].map(s=>netease('search/get/web', {
+    s, type:'1006', limit:'5', offset:'0', total:'true',
+  },signal)))
+  signal.throwIfAborted()
+  const limited=lookups.find(r=>r.reason?.message==='HTTP 429')
+  if (limited) throw limited.reason
+  const songs = new Map()
+  let valid=false
+  for (const {value} of lookups) {
+    const result=value?.result
+    if (!result || (!Array.isArray(result.songs) && result.songCount!==0)) continue
+    valid=true
+    const seen=new Set()
+    for (const [i, raw] of (result.songs || []).slice(0,5).entries()) {
+      const song=neteaseSong(raw)
+      if (!song || seen.has(song.id)) continue
+      seen.add(song.id)
+      const row=songs.get(song.id) || {song,score:0}
+      row.score+=10-i
+      songs.set(song.id,row)
+    }
+  }
+  if (!valid) throw lookups[0].reason || Error('Invalid lyric search response')
+  const order=[...songs.values()].sort((a,b)=>b.score-a.score)
+  const titles=new Set(), unique=[], versions=[]
+  for (const {song} of order) {
+    const text=normalize(song.title)
+    if (titles.has(text)) versions.push(song)
+    else {titles.add(text);unique.push(song)}
+  }
+  const chosen=[...unique,...versions].slice(0,4)
+  const results=[]
+  // Limit simultaneous lookups and give up promptly on cancellation/limits.
+  for (let i=0;i<chosen.length;i+=2) {
+    signal.throwIfAborted()
+    const page=await Promise.allSettled(chosen.slice(i,i+2).map(s=>neteaseLines(s,signal)))
+    signal.throwIfAborted()
+    const blocked=page.find(r=>r.reason?.message==='HTTP 429')
+    if (blocked) throw blocked.reason
+    results.push(...page)
+  }
+  if (results.length && results.every(r=>r.status==='rejected')) throw results[0].reason
+  return results.map(r=>r.value).filter(Boolean)
 }
 
 export async function identify(print, signal) {

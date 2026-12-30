@@ -34,10 +34,11 @@ try {
   const get=async path=>(await fetch(api+path)).text()
   const sendJson=async(path,obj)=>fetch(api+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(obj)})
   const conf={url:'http://127.0.0.1:'+mock.address().port+'/v1',model:'fixture',key}
-  data({action:'preferences',song:'netease',lines:5,showSource:false,engine:'compact',api:conf})
-  await wait(s=>s.lines===5 && !s.showSource && s.song==='netease' && s.cloudReady)
+  data({action:'preferences',song:'netease-cover',lines:5,showSource:false,engine:'compact',api:conf})
+  await wait(s=>s.lines===5 && !s.showSource && s.song==='netease-cover' && s.cloudReady)
   send('song auto');await wait(s=>s.song==='auto')
   send('song netease');await wait(s=>s.song==='netease')
+  send('song netease-cover');await wait(s=>s.song==='netease-cover' && s.wordAttempts===0)
   for (const v of [0,7,-1,1.5,'3'])assert.equal((await sendJson('/lyrics/settings',{lines:v})).status,400)
   for(const n of [1,2,3,4,5,6]){
     send('lines '+n);await wait(s=>s.lines===n)
@@ -76,7 +77,7 @@ try {
     const t='[00:'+String(i*2).padStart(2,'0')+']'
     return t+'次は第'+(i+1)+'番です\n'+t+'下一站是第'+(i+1)+'站。'
   }).join('\n')
-  assert.equal((await action('mode',{mode:'netease'})).mode,'netease')
+  assert.equal((await action('mode',{mode:'netease-cover'})).mode,'netease-cover')
   await action('import',{files:[{title:'テスト案内',lrc}]})
   const requests=touched
   await action('startSelected')
@@ -93,7 +94,7 @@ try {
   await sendJson('/capture/stop',{sessionId})
   data({action:'cloudClear'})
   await wait(s=>!s.cloudReady && s.translation==='compact')
-  assert.equal(last.song,'netease')
+  assert.equal(last.song,'netease-cover')
   console.log('Desktop settings, profile switching, API through private pipe, six bilingual pairs and mock translation PASS')
 }finally{
   child.stdin.end('quit\n');await closed

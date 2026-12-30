@@ -13,14 +13,14 @@ Windows x64 桌面应用与 DeepSeek Harness 插件。桌面版可以直接听�
 
 ## 四档离线翻译与悬浮字幕
 
-先解压 [Windows x64 主程序](https://github.com/iroerin/jp-live-translate/releases/download/v0.10.0/JP-Live-Translate-v0.10.0-windows-x64.zip)。下面是四个可选下载入口，均不含权重。
+先解压 [Windows x64 主程序](https://github.com/iroerin/jp-live-translate/releases/download/v0.11.0/JP-Live-Translate-v0.11.0-windows-x64.zip)。下面是四个可选下载入口，均不含权重。
 
 | 档位 | 模型与翻译权重大小 | GitHub 下载入口 |
 | --- | --- | --- |
-| CPU 轻量 | OPUS-MT INT8，约 80 MB | [下载 OPUS](https://github.com/iroerin/jp-live-translate/releases/download/v0.10.0/JP-Model-CPU-Lite-OPUS.exe) |
-| CPU 高配 | [混元翻译 1.8B](https://huggingface.co/tencent/HY-MT1.5-1.8B-GGUF)，约 1.1 GB | [下载 HY-MT](https://github.com/iroerin/jp-live-translate/releases/download/v0.10.0/JP-Model-CPU-High-HY-MT.exe) |
-| GPU 轻量 | [Qwen3 4B Instruct](https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF)，约 2.3 GB | [下载 Qwen3](https://github.com/iroerin/jp-live-translate/releases/download/v0.10.0/JP-Model-GPU-Lite-Qwen3.exe) |
-| GPU 高配 | Sakura GalTransl 7B，约 4.3 GB | [下载 Sakura](https://github.com/iroerin/jp-live-translate/releases/download/v0.10.0/JP-Model-GPU-High-Sakura.exe) |
+| CPU 轻量 | OPUS-MT INT8，约 80 MB | [下载 OPUS](https://github.com/iroerin/jp-live-translate/releases/download/v0.11.0/JP-Model-CPU-Lite-OPUS.exe) |
+| CPU 高配 | [混元翻译 1.8B](https://huggingface.co/tencent/HY-MT1.5-1.8B-GGUF)，约 1.1 GB | [下载 HY-MT](https://github.com/iroerin/jp-live-translate/releases/download/v0.11.0/JP-Model-CPU-High-HY-MT.exe) |
+| GPU 轻量 | [Qwen3 4B Instruct](https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF)，约 2.3 GB | [下载 Qwen3](https://github.com/iroerin/jp-live-translate/releases/download/v0.11.0/JP-Model-GPU-Lite-Qwen3.exe) |
+| GPU 高配 | Sakura GalTransl 7B，约 4.3 GB | [下载 Sakura](https://github.com/iroerin/jp-live-translate/releases/download/v0.11.0/JP-Model-GPU-High-Sakura.exe) |
 
 点「中日对照 · 2 组」可选 1 到 6 组悬浮字幕。每组上方是中文译文，下方是对应的日文原文，两行一起滚动。长句单独缩放。取消「每行译文下方显示日文原文」可只看译文。稳定字幕只显示定稿，实时草稿会在句尾修订。
 
@@ -36,13 +36,15 @@ GitHub 发布页也提供四个 JP-Model 开头的入口。先打开同一版本
 
 ## 歌回辅助
 
-主窗口在「歌回辅助」右侧选择「网易云音乐」或「Shazam」，确认后生效。新安装默认只在本机检测歌声。正常退出会记住选择。联网模式在检测到连续歌声后自动识曲，也可以点「识曲一次」。未命中会换一段重试，期间照常翻译。
+主窗口在「歌回辅助」右侧点开菜单，直播翻唱推荐选「网易云 · 翻唱」。新安装默认只在本机检测歌声。正常退出会记住选择。联网模式在检测到连续歌声后自动识曲，也可以点「识曲一次」。未命中会换一段重试，期间照常翻译。
 
-- 网易云音乐接收本机生成的 6 秒音频指纹。命中后优先按歌曲编号查找日文和中文时间轴，再用本机识别的唱词校时。有歌名但进度未对上时，可以等下一句或手动跟词。
+- 网易云 · 翻唱先尝试指纹。未命中时，程序在本机挑选最近的日文唱词，用网易云歌词检索找歌，每次最多两条，每条不超过 18 个字，间隔至少 20 秒。没有可用分句时会复用本机语音模型补听最近 5 秒。系统混音可能夹入其他应用的声音。该模式的识曲只使用网易云，不会调用 AI 猜歌，也不上传录音。翻译服务仍由你单独选择。
+- 主窗口显示指纹和唱词各自的查询次数。「候选待核对」表示已经查到可能的歌曲，正在本机核对唱词和时间顺序。未确认时保持普通同传，可以手动选择版本。「等待有效唱词」表示没有适合检索的新日文短句。
+- 网易云 · 指纹接收本机生成的 6 秒音频指纹。命中后优先按歌曲编号查找日文和中文时间轴，再用本机识别的唱词校时。有歌名但进度未对上时，可以等下一句或手动跟词。
 - Shazam 接收音频指纹，LRCLIB 按歌名和歌手查词。
-- 两个渠道独立，不自动切换。两者都可能用主播明确报出的曲名查词，不上传原始音频。识曲为非官方接入，可能受地区、曲库或服务变更影响。
+- 各渠道独立，不自动切换。联网模式可能用主播明确报出的曲名查词，不上传原始音频。识曲为非官方接入，可能受地区、曲库或服务变更影响。
 
-翻唱、变调或清唱不保证识别成功。可以在 API 设置勾选「翻唱辅助」，允许联网识曲未命中时将最多三句唱词文字交给 AI 推测歌名。只有唱词匹配才自动跟随候选歌词。也可输入歌名点「查歌词」选择版本，或导入 UTF-8 的本地 LRC。需要时点「从首句跟词」手动开始，用「提前 2 秒」「推迟 2 秒」校时。双语歌词可直接显示中文，日文歌词用所选引擎翻译。恢复聊天后会退出跟词。
+翻唱、变调或清唱不保证识别成功。在「网易云 · 指纹」及 Shazam 模式中，可以另外勾选 API 设置里的「翻唱辅助」，允许指纹未命中时将最多三句唱词文字交给 AI 推测歌名。只有唱词匹配才自动跟随候选歌词。也可输入歌名点「查歌词」选择版本，或导入 UTF-8 的本地 LRC。需要时点「从首句跟词」手动开始，用「提前 2 秒」「推迟 2 秒」校时。双语歌词可直接显示中文，日文歌词用所选引擎翻译。恢复聊天后会退出跟词。
 
 ## 模型和本地翻译
 
@@ -73,8 +75,12 @@ GitHub 发布页也提供四个 JP-Model 开头的入口。先打开同一版本
 - 桌面版在点击开始后才采集系统播放声。Chrome 标签页模式还需要用户确认分享。应用只监听本机随机端口，桌面系统音频的启动命令通过本地进程管道发送。
 - 识别在本机完成，不保存音频。每次最多保留 40 条字幕。点 **清空字幕** 可清除。桌面版不读取 DeepSeek 账号或会话。
 - 选择在线 API、DSH 或 Bing 时，识别文字和需要翻译的歌词会交给相应服务。自动选择也可能用到这些服务。
-- 歌回辅助在内存中保留最近最多 12 秒声音。选择联网识曲后，仅向所选识曲服务发送音频指纹，查词使用歌曲编号、歌名或歌手。联网服务可以看到请求来源 IP。
+- 歌回辅助在内存中保留最近最多 12 秒声音。选择联网识曲后，向所选识曲服务发送音频指纹，查词使用歌曲编号、歌名或歌手。仅在选择网易云翻唱模式时，网易云歌词检索还会收到短句。联网服务可以看到请求来源 IP。
 - 个人数据、密钥、直播音频、歌词库、模型权重、llama.cpp 和 DeepSeek 程序均未打包发布。第三方服务和模型各自适用其使用条件。使用者应自行取得必要的许可。
+
+## 方案参考
+
+[Music Lyrics](https://github.com/yuerana/music-lyrics) 使用语音转写辅助直播翻唱对词。[Auto-Song-Cutter](https://github.com/ngrict/Auto-Song-Cutter) 对不同位置的音频片段分别尝试指纹匹配。本项目在直播中轮换片段，使用网易云歌词索引查询候选，并在本机核对时间轴。自动测试使用自编的车站播报文字、模拟响应和可选的本地日语语音，不代表真实曲库命中率。
 
 ## 开发和验证
 
@@ -87,6 +93,7 @@ node tests/song-test.mjs
 node tests/song-transitions.mjs
 .\desktop\prepare.ps1
 node tests/netease-test.mjs
+node tests/cover-search.mjs
 node tests/api-test.mjs
 node tests/pressure-test.mjs
 .\desktop\package.ps1

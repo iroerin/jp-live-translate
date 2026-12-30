@@ -81,6 +81,9 @@ try {
   await page.selectOption('#songMode','netease')
   assert.match(await page.textContent('#songPrivacy'),/网易云/)
   assert.equal(await page.isVisible('#songIdentify'),true)
+  await page.selectOption('#songMode','netease-cover')
+  assert.match(await page.textContent('#songPrivacy'),/两条/)
+  assert.equal(await page.isVisible('#songIdentify'),true)
   await page.selectOption('#songMode','local')
   // Spoken sample, automatic tagging only, without clicking manual identify.
   await page.click('#startBtn')

@@ -128,7 +128,7 @@ window.__ModuleLoader__.load({
         captionModeFinalTitle: '说完再出：停顿后一次显示完整译文，更稳定。',
         translatingDraft: '正在生成草稿译文…', draftTag: '草稿',
         autoTranslate: '自动翻译', on: '已开启', off: '已关闭', clear: '清空字幕', cleared: '字幕已清空', clearFailed: '清空失败，请重试', settingsFailed: '切换失败，请重试',
-        privacySong: '识曲会发送音频指纹，查词会发送歌名和歌手', privacyOff: '仅本机识别 · 不发送文字', privacyAuto: '音频本机识别 · 翻译按可用引擎自动回退', privacySakura: '本地识别与翻译 · 音频与文字都不出本机', privacyDsh: '音频本机识别 · 译文经 DSH 当前模型', privacyBing: '音频本机识别 · 译文经 Microsoft Bing', helperWindow: '采集助手 ↗', demoHint: '在 Chrome 中打开示例页，可体验真实标签页音频采集。',
+        privacyCover: '网易云翻唱识别 · 指纹未命中时每次最多发送两条日文短句', privacySong: '识曲会发送音频指纹，查词会发送歌名和歌手', privacyOff: '仅本机识别 · 不发送文字', privacyAuto: '音频本机识别 · 翻译按可用引擎自动回退', privacySakura: '本地识别与翻译 · 音频与文字都不出本机', privacyDsh: '音频本机识别 · 译文经 DSH 当前模型', privacyBing: '音频本机识别 · 译文经 Microsoft Bing', helperWindow: '采集助手 ↗', demoHint: '在 Chrome 中打开示例页，可体验真实标签页音频采集。',
         translateSourceOnly: '这一句仅保留日语原文', translateUnavailable: '翻译暂不可用，仅显示日语原文', liveSubtitle: '实时字幕',
         retryAsr: '重新加载模型', retrying: '正在重试…', retrySent: '已请求重新加载本地识别模型。',
         lyricsTitle: '桌面悬浮歌词', lyricsEnable: '开启悬浮歌词', lyricsDisable: '关闭悬浮歌词', lyricsEnabling: '正在打开…',
@@ -170,7 +170,7 @@ window.__ModuleLoader__.load({
         captionModeFinalTitle: 'After a pause: show the complete final translation at once.',
         translatingDraft: 'Generating a draft translation…', draftTag: 'Draft',
         autoTranslate: 'Auto-translate', on: 'On', off: 'Off', clear: 'Clear subtitles', cleared: 'Subtitles cleared', clearFailed: 'Could not clear subtitles. Try again.', settingsFailed: 'Could not change this setting. Try again.',
-        privacySong: 'Online identification sends fingerprints, song titles and artists.', privacyOff: 'On-device recognition only · No text is sent', privacyAuto: 'On-device recognition · Translation falls back automatically', privacySakura: 'Local recognition and translation · Audio and text stay on this PC', privacyDsh: 'On-device recognition · Translation via the current DSH model', privacyBing: 'On-device recognition · Translation via Microsoft Bing', helperWindow: 'Capture helper ↗', demoHint: 'Open the sample in Chrome to try real tab audio capture.',
+        privacyCover: 'NetEase cover search may send two short Japanese phrases after a fingerprint miss.', privacySong: 'Online identification sends fingerprints, song titles and artists.', privacyOff: 'On-device recognition only · No text is sent', privacyAuto: 'On-device recognition · Translation falls back automatically', privacySakura: 'Local recognition and translation · Audio and text stay on this PC', privacyDsh: 'On-device recognition · Translation via the current DSH model', privacyBing: 'On-device recognition · Translation via Microsoft Bing', helperWindow: 'Capture helper ↗', demoHint: 'Open the sample in Chrome to try real tab audio capture.',
         translateSourceOnly: 'Only Japanese was kept for this line', translateUnavailable: 'Translation unavailable; showing Japanese only', liveSubtitle: 'Live subtitles',
         retryAsr: 'Reload model', retrying: 'Retrying…', retrySent: 'Requested a reload of the local speech model.',
         lyricsTitle: 'Desktop lyrics overlay', lyricsEnable: 'Show lyrics overlay', lyricsDisable: 'Close lyrics overlay', lyricsEnabling: 'Opening…',
@@ -521,7 +521,7 @@ window.__ModuleLoader__.load({
                 })
               ) : h('div', { className: 'jplt-empty' }, t('noSubtitles')),
               h('div', { className: 'jplt-foot' },
-                h('span', null, ['auto','netease'].includes(data?.song?.mode) ? t('privacySong') : t(privacyKey)),
+                h('span', null, data?.song?.mode === 'netease-cover' ? t('privacyCover') : ['auto','netease'].includes(data?.song?.mode) ? t('privacySong') : t(privacyKey)),
                 footerLinks
               )
             )

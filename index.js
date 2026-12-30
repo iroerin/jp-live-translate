@@ -287,6 +287,7 @@ export function mount(ctx, desktop = false) {
   let songSuppressing = false
   let readingBilingual = false
   const song = new SongSession({
+    readSong:(pcm,signal)=>asr.readSong(pcm,signal),
     assistEnabled:()=>!!cloud?.config?.songAssist,
     suggest:(lines,signal)=>cloud?.suggest(lines,signal),
     changed() {
@@ -749,7 +750,7 @@ export function mount(ctx, desktop = false) {
     const method = req.method || 'GET'
 
     if (method === 'GET' && route === '/state') { sendJson(res, 200, publicState(new URL(req.url, origin).searchParams.has('compact'))); return }
-    if (method === 'GET' && route === '/health') { sendJson(res, 200, { ok: true, version: '0.10.0', api: API, origin, asr: asr.phase, capture: capture.active, lyrics: lyrics.phase }); return }
+    if (method === 'GET' && route === '/health') { sendJson(res, 200, { ok: true, version: '0.11.0', api: API, origin, asr: asr.phase, capture: capture.active, lyrics: lyrics.phase }); return }
     if (method === 'GET' && route === '/icon.svg') { sendFile(res, join(HERE, 'icon.svg'), 'image/svg+xml'); return }
     if (method === 'GET' && route === '/helper') { sendFile(res, join(HERE, 'helper.html'), 'text/html; charset=utf-8'); return }
     if (method === 'GET' && route === '/audio-worklet.js') { sendFile(res, join(HERE, 'audio-worklet.js'), 'application/javascript; charset=utf-8'); return }

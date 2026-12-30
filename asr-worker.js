@@ -320,6 +320,20 @@ try {
         feed(Buffer.from(msg.pcm || '', 'base64'))
         if (msg.seq) emit({ type: 'ack', seq: msg.seq })
       }
+      else if (msg.type === 'songProbe') {
+        // One local pass over a short, already buffered clip. Singing can
+        // bypass speech VAD entirely. Never mix this text into captions.
+        let text = ''
+        try {
+          const pcm = Buffer.from(msg.pcm || '', 'base64')
+          if (pcm.length >= 32000 && pcm.length <= 6*32000 && !(pcm.length % 2)) {
+            const samples = new Float32Array(pcm.length/2)
+            for (let i=0;i<samples.length;i++) samples[i]=pcm.readInt16LE(i*2)/32768
+            text = decode(finalRecognizer,samples).replace(/<\|[^|>]*\|>/g,'').trim().slice(0,100)
+          }
+        } catch { /* A missing word hint must not interrupt ordinary ASR. */ }
+        emit({type:'songProbe',seq:msg.seq,text})
+      }
       else if (msg.type === 'config') {
         if (typeof msg.liveDrafts === 'boolean') liveDrafts = msg.liveDrafts
         emit({ type: 'config', liveDrafts })

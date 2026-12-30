@@ -81,7 +81,7 @@ function status() {
     shell, base: origin, active: s.capture.active, asr: s.asr.phase, ready: asrOK, missing: needed.filter(([name])=>!offline.length || !name.startsWith('opus-ja-zh/')).length,
     installed: localInstalled || offline.includes('sakura'), compact:compactInstalled, packs:offline,
     cloudReady:cloud.enabled, apiModel:cloud.config?.model||'', assist:!!cloud.config?.songAssist, probeStatus, probeSeq,
-    lines:s.lyrics.lines, showSource:s.lyrics.showSource, stage:s.song.stage, attempts:s.song.attempts, canStart:s.song.canStart,
+    lines:s.lyrics.lines, showSource:s.lyrics.showSource, stage:s.song.stage, attempts:s.song.attempts, wordAttempts:s.song.wordAttempts, canStart:s.song.canStart,
     light:s.translation.compact.phase, lastMs:s.translation.compact.lastMs,
     local: local.phase, device: local.device, installing, progress, notice,
     autoOverlay, native:!!sound.session, tabWindow:windows.size > 0, deviceMode,

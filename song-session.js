@@ -1,20 +1,21 @@
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { identify, findLyrics, findNetEaseLyrics } from './song-catalog.js'
+import { searchPhrases, verifyCover } from './cover-match.js'
+import { identify, findLyrics, findNetEaseLyrics, findByPhrases } from './song-catalog.js'
 import { lineAt, matchLine, parseLrc, soundText } from './song-lines.js'
 
 const WORKER = fileURLToPath(new URL('./song-worker.js', import.meta.url))
 const WINDOW = 12 * 32000
-export const songModes = ['off', 'local', 'netease', 'auto']
+export const songModes = ['off', 'local', 'netease', 'netease-cover', 'auto']
 
 export function singingTag({ singing, music, speech }) {
   return (singing >= .16 && speech < .52) || (singing >= .035 && music >= .42 && speech < .32)
 }
 
 export class SongSession {
-  constructor({ changed, display, recognize = identify, lookup, suggest, assistEnabled = () => false }) {
-    Object.assign(this, { changed, display, recognize, suggest, assistEnabled })
-    this.lookup = lookup || ((...args) => (this.mode === 'netease' ? findNetEaseLyrics : findLyrics)(...args))
+  constructor({ changed, display, recognize = identify, lookup, readSong, findWords = findByPhrases, suggest, assistEnabled = () => false }) {
+    Object.assign(this, { changed, display, recognize, suggest, assistEnabled, readSong, findWords })
+    this.lookup = lookup || ((...args) => (this.domestic ? findNetEaseLyrics : findLyrics)(...args))
     this.mode = 'off'
     this.tracks = []
     this.results = []
@@ -23,12 +24,14 @@ export class SongSession {
     this.reset()
   }
 
-  get online() { return this.mode === 'auto' || this.mode === 'netease' }
+  get byWords() { return this.mode === 'netease-cover' }
+  get domestic() { return this.mode === 'netease' || this.byWords }
+  get online() { return this.mode === 'auto' || this.domestic }
 
   info() {
     const track = this.current || this.found
     return {
-      attempts:this.attempts, stage:this.stage, canStart:!!this.selected && !this.current,
+      attempts:this.attempts, wordAttempts:this.wordAttempts, stage:this.stage, canStart:!!this.selected && !this.current,
       mode: this.mode, singing: this.singing, synced: !!this.current,
       title: track?.title || '', artist: track?.artist || '', message: this.message,
       busy: !!this.request || this.manual, count: this.tracks.length,
@@ -44,7 +47,12 @@ export class SongSession {
     this.streak = this.quiet = this.misses = this.chat = 0
     this.lastSpeechTag = 0
     this.cueUntil = 0
-    this.attempts = this.missesOnline = 0
+    this.attempts = this.missesOnline = this.wordAttempts = 0
+    this.lastVocalAt = -Infinity
+    this.nextWords = this.limitedUntil = 0
+    this.recentWords = []
+    this.wordCandidates = []
+    this.wordExpiry = 0
     this.stage = ''
     this.nextAssist = 0
     this.heard = []
@@ -139,6 +147,7 @@ export class SongSession {
   requestMatch() {
     if (!this.online) throw new Error('请先开启联网识曲。')
     if (this.request || this.manual) return
+    if (this.clock < this.limitedUntil) throw Error('识曲服务请求受限，请稍后再试。')
     this.release('正在收集识曲所需的声音特征…')
     this.manual = true
     this.nextCheck = this.clock
@@ -147,6 +156,8 @@ export class SongSession {
 
   release(message) {
     this.current = this.found = null
+    if (this.results === this.wordCandidates) this.results=[]
+    this.wordCandidates=[]
     this.stage = ''
     this.candidates = []
     this.index = -1
@@ -169,7 +180,7 @@ export class SongSession {
   // capture therefore cannot silently race ahead of the singer.
   feed(pcm, gap) {
     if (this.mode === 'off') return
-    if (gap) { this.reset(); this.changed() }
+    if (gap) { this.reset(); this.results=[]; this.changed() }
     this.clock += pcm.length / 32
     if (pcm.length > WINDOW) pcm = pcm.subarray(-WINDOW)
     this.tick()
@@ -184,7 +195,7 @@ export class SongSession {
     // Fingerprint only the song section. A long chat preceding the first
     // chorus used to take up most of the first recognition sample.
     const songBytes = Math.min(this.used, Math.floor((this.clock - this.singingAt) * 32))
-    const signature = this.online && (force || (!this.request && !this.current && this.singing &&
+    const signature = this.online && this.clock>=this.limitedUntil && (force || (!this.request && !this.current && this.singing &&
       this.clock >= this.nextLookup && songBytes >= 8 * 32000))
     this.nextCheck = this.clock + (this.manual && !force ? 700 : 2000)
     const songWindow = Math.min(songBytes, this.missesOnline%2 ? 10*32000 : WINDOW)
@@ -192,7 +203,7 @@ export class SongSession {
     const begin = (WINDOW + this.cursor - bytes) % WINDOW
     const clip = begin + bytes <= WINDOW ? this.ring.subarray(begin, begin + bytes) :
       Buffer.concat([this.ring.subarray(begin), this.ring.subarray(0, this.cursor)])
-    this.analyze({ pcm: clip, signature, force, provider: this.mode })
+    this.analyze({ pcm: clip, signature, force, provider: this.domestic ? 'netease' : this.mode })
   }
 
   analyze(job) {
@@ -230,7 +241,8 @@ export class SongSession {
         if (reply.tags) this.updateTags(reply.tags)
         if (job.force) this.manual = false
         if (job.signature && (job.force || this.singing) && !this.current && !this.request) {
-          if (reply.print) void this.query(reply.print, at, job.force)
+          if (reply.print || (this.byWords && this.singing))
+            void this.query(reply.print, at, job.force)
           else {
             this.stage = reply.encoderFailed ? '指纹组件不可用' : '声音特征不足'
             this.message = reply.encoderFailed ? '无法生成指纹，请检查识曲组件。仍可按歌名查词。' : '声音特征不足，等待下一段歌声。'
@@ -246,6 +258,7 @@ export class SongSession {
   updateTags(tags) {
     const was = this.singing
     this.lastSpeechTag = tags.speech
+    if (singingTag(tags)) this.lastVocalAt = this.clock
     const afterIntro = this.clock < this.cueUntil && tags.music > .60 && tags.speech < .18
     if (singingTag(tags) || afterIntro) {
       if (!this.streak && !was) this.singingAt = Math.max(0, this.clock - 3000)
@@ -254,7 +267,8 @@ export class SongSession {
       if (this.streak >= 2 || (tags.singing >= .55 && tags.speech < .18)) this.singing = true
       if (this.singing && !was && !this.current && !this.request) {
         this.heard = []
-        this.missesOnline = this.attempts = 0
+        this.missesOnline = this.attempts = this.wordAttempts = 0
+        this.wordCandidates = []
         this.nextAssist = 0
         this.nextLookup = Math.min(this.nextLookup,this.clock+5000)
         this.stage = this.online ? '等待清晰唱段' : '仅本机检测'
@@ -278,11 +292,100 @@ export class SongSession {
       }
     }
     if (was && !this.singing) {
+      this.lastVocalAt=-Infinity
       this.heard=[]
+      if (this.byWords) this.recentWords=[]
       this.intro=null
       this.nextLookup = Math.min(this.nextLookup, this.clock + 6000)
     }
     if (was !== this.singing) this.changed()
+  }
+
+  confirmWords() {
+    if (!this.byWords || !this.singing || this.current || this.clock>this.wordExpiry) return false
+    const verified = verifyCover(this.wordCandidates, this.heard, this.clock)
+    if (!verified) return false
+    this.add([verified.track])
+    this.lock(verified.track, verified.start)
+    return true
+  }
+
+  async lookupWords(task) {
+    // Do not upload a speech-only introduction, low-confidence instrumental
+    // section or the previous stream's audio. This path never calls AI.
+    const active = () => !task.signal.aborted && this.byWords && this.singing && !this.current
+    const fresh = () => this.clock-this.lastVocalAt<=4500 && this.clock-this.singingAt>=5500
+    if (!active()) return
+    if (this.confirmWords()) return
+    if (this.clock>this.nextWords+40000) this.recentWords=[]
+    if (this.clock<this.nextWords) {
+      if (this.wordCandidates.length && this.clock<=this.wordExpiry) {
+        this.stage='候选待核对'
+        this.message='正在用下一句核对候选歌词，也可手动选择版本。'
+      }
+      return
+    }
+    if (!fresh()) {
+      this.stage='等待清晰唱段'
+      this.message='刚才的声音更像伴奏或说话，暂不发送唱词。'
+      return
+    }
+    const phrases = () => searchPhrases(this.heard,this.clock,this.singingAt,this.recentWords)
+    let words=phrases()
+    // Speech VAD may ignore sustained singing. Reuse the existing recognizer
+    // for one local pass. No second ASR model and no duplicate subtitles.
+    if (!words.length && this.readSong && this.used>=5*32000 && this.ring) {
+      const at=this.clock
+      const begin=(WINDOW+this.cursor-5*32000)%WINDOW
+      const pcm=begin+5*32000<=WINDOW ? this.ring.subarray(begin,begin+5*32000) :
+        Buffer.concat([this.ring.subarray(begin),this.ring.subarray(0,this.cursor)])
+      this.stage='本机补听唱词'
+      this.message='没有清晰分句，正在本机识别最近 5 秒歌声。'
+      this.changed()
+      const text=await this.readSong(pcm,task.signal)
+      if (!active() || !fresh()) return
+      words=phrases()
+      if (!words.length && text && searchPhrases([{text,at}],this.clock,this.singingAt,this.recentWords).length) {
+        this.heard.push({text,at,duration:5000})
+        if (this.heard.length>3) this.heard.shift()
+        words=phrases()
+      }
+    }
+    if (!words.length) {
+      this.stage='等待有效唱词'
+      this.message='暂未听清新的日文唱词，正在继续翻译。可以输入歌名查词。'
+      this.nextLookup=Math.min(this.nextLookup,this.clock+6500)
+      return
+    }
+    this.recentWords=[...this.recentWords,...words.map(soundText)].slice(-10)
+    this.nextWords=this.clock+20000
+    this.wordAttempts++
+    this.stage='按唱词找歌'
+    this.message='已发往网易云 '+words.length+' 条短语，正在本机核对时间轴。'
+    this.changed()
+    try {
+      const signal=AbortSignal.any([task.signal,AbortSignal.timeout(14500)])
+      const rows=await this.findWords(words,signal)
+      if (!active()) return
+      const tracks=rows.slice(0,4).map(parseLrc).filter(Boolean)
+      if (!tracks.length) {
+        this.stage='唱词未命中'
+        this.message='未查到匹配的同步歌词，稍后换一段重试。'
+        return
+      }
+      this.wordExpiry=this.clock+32000
+      this.wordCandidates=tracks
+      if (this.confirmWords()) return
+      this.results=tracks
+      this.stage='候选待核对'
+      this.message='找到 '+tracks.length+' 个候选，正在核对下一句。也可以手动选择版本。'
+    } catch (err) {
+      if (!active()) return
+      const limit=err.message==='HTTP 429'
+      this.stage=limit?'唱词查询限流':'唱词查询失败'
+      this.message=limit?'网易云请求受限，1 分钟后再试。':'网易云歌词检索暂不可用，继续翻译，不会转发到其他服务。'
+      if (limit) this.limitedUntil=this.nextWords=this.nextLookup=this.clock+60000
+    }
   }
 
   // Live covers can have a different backing track. If a title was
@@ -291,6 +394,7 @@ export class SongSession {
   async cover(task) {
     const named=this.intro && this.clock<this.intro.until ? this.intro.title : ''
     let hint=named ? {title:named,artist:''} : null
+    if (!hint && this.byWords) return this.lookupWords(task)
     if (!hint && this.suggest && this.assistEnabled() && this.heard.length>=2 && this.clock>=this.nextAssist) {
       this.nextAssist=this.clock+50000
       this.stage='正在按唱词找歌'
@@ -326,20 +430,20 @@ export class SongSession {
   async query(print, at, force = false) {
     const task = this.request = new AbortController()
     if (!force) this.autoRequest = task
-    this.attempts++
-    this.stage='指纹识别中'
-    this.message = this.mode === 'netease' ? '正在向网易云音乐匹配歌曲…' : '正在向 Shazam 匹配歌曲…'
+    if (print) this.attempts++
+    this.stage=print?'指纹识别中':'等待有效唱词'
+    this.message = this.domestic ? '正在向网易云音乐匹配歌曲…' : '正在向 Shazam 匹配歌曲…'
     this.nextLookup = this.clock + 12000
     this.changed()
     let title
     try {
-      const hit = await this.recognize(print, task.signal)
+      const hit = print ? await this.recognize(print, task.signal) : null
       if (task.signal.aborted || this.current) return
       if (!hit) {
         this.missesOnline++
-        this.stage='指纹未命中'
+        this.stage=print?'指纹未命中':'声音特征不足'
         this.nextLookup=this.clock+(this.missesOnline<3?8000:20000)
-        this.message = this.singing ? '暂未匹配原曲，将换一段重试。翻唱可按歌名查词或开启 AI 辅助。' : '未识别出原曲，可按歌名查词。'
+        this.message = this.singing ? (this.byWords ? '指纹未命中，正在等下一段清晰唱词。' : '暂未匹配原曲，将换一段重试。翻唱可选「网易云 · 翻唱」或按歌名查词。') : '未识别出原曲，可按歌名查词。'
         if (this.singing) await this.cover(task)
         return
       }
@@ -403,7 +507,8 @@ export class SongSession {
         this.stage = (catalog?'查词失败':'识曲连接失败')+status
         this.message = this.stage+'，继续翻译唱词，稍后自动重试。'
         this.nextLookup = this.clock + (status.includes('429')?60000:20000)
-        if (!catalog && this.singing) {
+        if (status.includes('429')) this.limitedUntil=this.nextLookup
+        if (!catalog && this.singing && !status.includes('429')) {
           try { await this.cover(task) } catch { if(!task.signal.aborted) this.stage='查词失败' }
         }
       }
@@ -416,6 +521,7 @@ export class SongSession {
 
   lock(track, start) {
     this.current = this.selected = track
+    this.wordCandidates=[]
     this.candidates=[]
     this.stage='已同步'
     this.results = []
@@ -459,8 +565,11 @@ export class SongSession {
       if(announced && !/[0-9０-９]{5,}|http|どうしよう|何にし|なんだろ|どうする|秘密|こちら|これから|まだ決/.test(announced[1]))
         this.intro={title:announced[1],until:this.clock+60000}
       if(this.singing && !this.current && soundText(text).length>=5 && !announced) {
-        this.heard.push({text:text.slice(0,100),at:this.clock,duration:Math.min(5000,(duration||2)*1000)})
-        if(this.heard.length>3) this.heard.shift()
+        const seconds = Math.min(7000,(duration||2)*1000)
+        if (!this.byWords || (this.clock - seconds >= this.singingAt-300 && this.clock-this.lastVocalAt<=4500)) {
+          this.heard.push({text:text.slice(0,100),at:this.clock,duration:seconds})
+          if(this.heard.length>3) this.heard.shift()
+        }
       }
     }
     if (/次の曲|歌いま[すし]|歌ってみ|聴いてください|聞いてください|曲目|歌わせて/.test(text)) this.cueUntil = this.clock + 26000
@@ -470,9 +579,13 @@ export class SongSession {
       this.autoRequest?.abort()
       if (this.autoRequest === this.request) this.request = null
       this.autoRequest = null
+      this.lastVocalAt=-Infinity
+      this.heard=[]
+      this.recentWords=[]
       this.release('回到聊天，等待下一首。')
       return false
     }
+    if (this.byWords && this.singing && !this.current && this.wordCandidates.length && this.confirmWords()) return true
     let hit = matchLine(this.tracks, text, this.current, this.current ? this.position : 0)
     if (!hit && !this.current && this.singing && this.candidates.length) {
       for(const track of this.candidates){

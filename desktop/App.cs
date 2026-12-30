@@ -16,7 +16,7 @@ using System.Runtime.InteropServices;
 
 [assembly:System.Reflection.AssemblyTitle("日语同传")]
 [assembly:System.Reflection.AssemblyProduct("JP Live Translate")]
-[assembly:System.Reflection.AssemblyVersion("0.10.0.0")]
+[assembly:System.Reflection.AssemblyVersion("0.11.0.0")]
 
 internal static partial class DesktopApp {
     static readonly string root = AppDomain.CurrentDomain.BaseDirectory;
@@ -41,7 +41,8 @@ internal static partial class DesktopApp {
         Func<string,string> text = key => d.ContainsKey(key) ? Convert.ToString(d[key]) : "";
         Func<string,bool> yes = key => d.ContainsKey(key) && Object.Equals(d[key], true);
         active = yes("active");
-        online = text("song") == "auto" || text("song") == "netease";
+        bool covers = text("song") == "netease-cover";
+        online = covers || text("song") == "auto" || text("song") == "netease";
         hasSakura = yes("installed");
         light = yes("compact");
         bool native = yes("native"), system = text("deviceMode") == "system";
@@ -83,7 +84,7 @@ internal static partial class DesktopApp {
           text("shell") == "opening" ? "正在打开…" : !system ? "选择标签页" : text("translation") == "source" ? "开始日文识别" : "开始翻译";
         button("Capture").Background = paint(native ? "#A4465D" : "#516EE9");
         button("Mode").IsEnabled = button("Overlay").IsEnabled = !downloading && ready;
-        button("SongMode").Content = (text("song") == "netease" ? "网易云识曲" : online ? "Shazam 识曲" : text("song") == "off" ? "歌回关闭" : "联网识曲 · 关") + "  ▾";
+        button("SongMode").Content = (covers ? "网易云 · 翻唱" : text("song") == "netease" ? "网易云 · 指纹" : online ? "Shazam 识曲" : text("song") == "off" ? "歌回关闭" : "仅本机 · 不识曲") + "  ▾";
         button("Identify").IsEnabled = button("Find").IsEnabled = online && native && !yes("songBusy");
         button("SongMode").IsEnabled = button("Import").IsEnabled = system && !downloading;
         button("Identify").Visibility = online && system ? Visibility.Visible : Visibility.Collapsed;
@@ -118,12 +119,15 @@ internal static partial class DesktopApp {
             yes("singing") ? "♫  检测到歌声" : "歌回辅助";
         if (!yes("synced") && text("title").Length > 0) detail = "♫  " + text("title");
         if (online && active && text("stage").Length>0 && !yes("synced")) detail = text("stage") + (Convert.ToInt32(d["attempts"])>0 ? "   ·   第 " + d["attempts"] + " 次" : "");
+        if (covers && active && !yes("synced") && Convert.ToInt32(d["attempts"])>0)
+            detail = text("stage")+"   ·   指纹 "+d["attempts"]+" / 唱词 "+d["wordAttempts"];
         field<TextBlock>("Headline").ToolTip = text("title");
         string help = !ready ? "下载语音和本地翻译模型后即可使用，已有文件会保留。" :
             !system ? "标签页模式请在 Chrome 分享页面调整歌回与字幕设置。" :
-            online ? "开唱后自动匹配音频指纹。翻唱没命中时，可输入歌名查词，或在「模型与 API」开启 AI 辅助。" :
+            covers ? "先用指纹匹配。未命中时，每次最多用两句日文向网易云找歌，在本机核对歌词进度。" :
+            online ? "开唱后自动匹配音频指纹。直播翻唱可切换「网易云 · 翻唱」，也可以按歌名查词。" :
             text("song")=="off" ? "已关闭歌声检测。可以切回本机检测，或开启联网识曲。" :
-            "仅在本机检测歌声和翻译唱词。要查歌名，请打开右侧「联网识曲」或导入 LRC。";
+            "当前只检测歌声和翻译唱词。点「仅本机 · 不识曲」可选网易云翻唱识别。";
         if (active && text("song") != "off" && text("message").Length > 0) help = text("message");
         label("Detail", downloading ? "正在下载并校验" : message.Length > 0 ? "服务提示" : detail);
         label("Hint", downloading ? text("progress") : message.Length > 0 ? message : help);
@@ -180,7 +184,9 @@ internal static partial class DesktopApp {
         button("SongMode").Click += (s,e) => {
             var m = new ContextMenu();
             choice(m,"本机检测歌声并翻译唱词", "song local",true);
-            onlineChoice(m,"网易云音乐   ·   国内识曲与查词","netease",
+            onlineChoice(m,"网易云 · 翻唱   ·   指纹未命中时按唱词找歌","netease-cover",
+                "先向网易云音乐发送声音指纹。未命中时，每次最多发送两条本机识别的日文短句，每条最多 18 个字。查词使用歌曲编号、歌名、歌手或报出的曲名。此模式不调用 AI 猜歌，识曲仅使用网易云。非官方接入。");
+            onlineChoice(m,"网易云 · 指纹   ·   不按唱词搜索","netease",
                 "检测到歌声或手动识曲时，将本机生成的声音指纹发送到网易云音乐。查词会使用歌曲编号、歌名、歌手或主播报出的曲名。此为非官方接入。");
             onlineChoice(m,"Shazam   ·   LRCLIB 查词","auto",
                 "检测到歌声或手动识曲时，向 Shazam 发送声音指纹。用识别出的歌名、歌手或主播明确报出的曲名向 LRCLIB 查词。");
@@ -242,11 +248,11 @@ internal static partial class DesktopApp {
         var read = service.StandardOutput.ReadLineAsync();
         if (!read.Wait(12000) || read.Result == null) throw new Exception("Host failed to start. " + lastError);
         render(read.Result);
-        send("song netease");
+        send("song netease-cover");
         var domestic = service.StandardOutput.ReadLineAsync();
         if (!domestic.Wait(5000) || domestic.Result == null) throw new Exception("Song selection timed out");
         render(domestic.Result);
-        if (!online || songOption!="netease" || !button("SongMode").Content.ToString().Contains("网易云"))
+        if (!online || songOption!="netease-cover" || !button("SongMode").Content.ToString().Contains("翻唱"))
             throw new Exception("Domestic provider unavailable");
         view.Measure(new Size(682,652)); view.Arrange(new Rect(0,0,682,652)); view.UpdateLayout();
         var pixels = new RenderTargetBitmap(682,652,96,96,PixelFormats.Pbgra32);
