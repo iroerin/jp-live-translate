@@ -30,7 +30,7 @@ public static class JpLyricsNative {
 $script:xaml = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Japanese Live Lyrics" Width="1040" MinHeight="170" SizeToContent="Height"
+        Title="Japanese Live Lyrics" Width="1040" MinHeight="94" SizeToContent="Height"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent"
         Topmost="True" ShowInTaskbar="False" ShowActivated="False"
         ResizeMode="NoResize" WindowStartupLocation="Manual"
@@ -58,24 +58,28 @@ $script:xaml = @'
           <TextBlock x:Name="EngineText" FontSize="10.5" Foreground="#F2E8F3FF"/>
         </Border>
       </Grid>
-      <TextBlock x:Name="PrimaryText" Grid.Row="1" VerticalAlignment="Center"
+      <Viewbox Grid.Row="1" Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Center">
+      <TextBlock x:Name="PrimaryText" VerticalAlignment="Center"
                  FontSize="30" FontWeight="SemiBold" Foreground="#FFFFFFFF" TextAlignment="Center"
-                 TextWrapping="Wrap"
+                 TextWrapping="NoWrap"
                  LineStackingStrategy="BlockLineHeight" LineHeight="40"
                  Margin="0,3,0,0">
         <TextBlock.Effect>
           <DropShadowEffect Color="#FF000000" BlurRadius="10" ShadowDepth="1.6" Direction="270" Opacity="0.95"/>
         </TextBlock.Effect>
       </TextBlock>
-      <TextBlock x:Name="SecondaryText" Grid.Row="2" VerticalAlignment="Bottom"
+      </Viewbox>
+      <Viewbox Grid.Row="2" Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Center">
+      <TextBlock x:Name="SecondaryText" VerticalAlignment="Bottom"
                  FontFamily="Yu Gothic UI" FontSize="15.5" Foreground="#E8D4E8FF" TextAlignment="Center"
-                 TextWrapping="Wrap"
+                 TextWrapping="NoWrap"
                  LineStackingStrategy="BlockLineHeight" LineHeight="23"
                  Margin="0,3,0,0">
         <TextBlock.Effect>
           <DropShadowEffect Color="#FF000000" BlurRadius="8" ShadowDepth="1.5" Direction="270" Opacity="0.95"/>
         </TextBlock.Effect>
       </TextBlock>
+      </Viewbox>
     </Grid>
   </Border>
 </Window>
@@ -145,8 +149,27 @@ function Update-LyricView($data) {
   $primaryLines = @()
   $secondaryLines = @()
   if ($null -ne $latest) {
+    $limit = [Math]::Max(1,[Math]::Min(6,[int]$data.settings.lines))
     $primaryLines = @(Get-CaptionLines $latest.captions $latest.primary)
-    $secondaryLines = @(Get-CaptionLines $latest.sourceCaptions $latest.secondary)
+    if ($primaryLines.Count -gt $limit) {
+      $all = [string]$latest.primary
+      $primaryLines = @()
+      $text = [System.Globalization.StringInfo]::new($all)
+      $length = $text.LengthInTextElements
+      for ($i=0;$i -lt $limit;$i++) {
+        $start=[Math]::Floor($length*$i/$limit)
+        $end=[Math]::Floor($length*($i+1)/$limit)
+        if ($end -gt $start) { $primaryLines += $text.SubstringByTextElements([int]$start,[int]($end-$start)) }
+      }
+    }
+    $remaining = $limit - $primaryLines.Count
+    if ($remaining -gt 0 -and $latest.previous) {
+      $old = @($latest.previous | Select-Object -Last $remaining)
+      $primaryLines = $old + $primaryLines
+    }
+    if ($data.settings.showSource -ne $false -and $latest.secondary) {
+      $secondaryLines = @([string]$latest.secondary)
+    }
     $key = "$key|$($latest.id)|$($latest.updatedAt)|$($primaryLines -join "`n")|$($secondaryLines -join "`n")|$($latest.engineLabel)"
   }
   if ($key -eq $script:lastTextKey) { return }
@@ -165,6 +188,7 @@ function Update-LyricView($data) {
   $script:primaryText.FontWeight = [System.Windows.FontWeights]::SemiBold
   $script:primaryText.Foreground = [System.Windows.Media.Brushes]::White
   $script:primaryText.Text = $primaryLines -join "`n"
+  $script:secondaryText.Visibility = if ($secondaryLines.Count) { "Visible" } else { "Collapsed" }
   $script:secondaryText.Text = $secondaryLines -join "`n"
   $engine = [string]$latest.engineLabel
   if ($engine) {
@@ -213,7 +237,7 @@ try {
 
   $work = [System.Windows.SystemParameters]::WorkArea
   $width = 1040
-  if ($work.Width -lt 680) { $width = [Math]::Max(360, [int]$work.Width - 32) }
+  if ($work.Width -lt 1072) { $width = [Math]::Max(360, [int]$work.Width - 32) }
   $script:workTop = [double]$work.Top
   $script:workBottom = [double]$work.Bottom
   $script:window.Width = $width

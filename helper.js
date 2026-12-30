@@ -58,8 +58,8 @@
   let imported = []
   let songBusy = false
   let lastSongs = ''
-  const ENGINE_SHORT = { compact:'本地轻量', lyrics: '双语歌词', sakura: 'Sakura 本地', dsh: 'DSH 模型', bing: 'Bing' }
-  const ENGINE_CHIP = { compact:'轻量 · 本地', sakura: 'Sakura · 本地', dsh: 'DSH 当前模型', bing: 'Bing · 在线', auto: '自动选择' }
+  const ENGINE_SHORT = { cloud:'在线 API',hy:'混元',qwen:'Qwen3',compact:'本地轻量', lyrics: '双语歌词', sakura: 'Sakura 本地', dsh: 'DSH 模型', bing: 'Bing' }
+  const ENGINE_CHIP = { cloud:'在线 API',hy:'CPU 高配',qwen:'GPU 轻量',compact:'轻量 · 本地', sakura: 'Sakura · 本地', dsh: 'DSH 当前模型', bing: 'Bing · 在线', auto: '自动选择' }
 
   // The meter is purely decorative: rAF smooths the real RMS measured from captured PCM.
   for (let i = 0; i < 18; i++) el.meter.appendChild(document.createElement('i'))
@@ -129,8 +129,9 @@
     document.querySelector('#stopBtn span').textContent = '停止翻译'
     document.querySelector('#liveHint').textContent = '保持播放即可，主窗口可以最小化'
     $('autoOverlayRow').hidden = false
+    if(['local','off','auto'].includes(appState.defaultSong)) $('songMode').value=appState.defaultSong
     if (!appState.localInstalled && !appState.translation?.compact?.installed) {
-      document.querySelector('.privacy-row span:last-child').textContent = '当前未配置本地 Sakura。选择 Bing 在线翻译会把需要翻译的文字发给 Microsoft，原始音频留在本机。'
+      document.querySelector('.privacy-row span:last-child').textContent = '本地翻译留在本机。在线翻译会将待译文字发给所选服务商。'
     }
   }
 
@@ -173,6 +174,8 @@
     const local = translation.local || {}
     const dsh = translation.dsh || {}
     const requested = translation.requested || 'auto'
+    if (requested==='cloud') return {tone:'ready',text:'在线 API · 请在桌面主窗口配置服务商'}
+    if (requested==='hy'||requested==='qwen') return {tone:local.ready?'ready':'idle',text:local.message||local.model}
     if (requested === 'compact') {
       const light = translation.compact || {}
       if (light.phase === 'error') return {tone:'error', text:light.message}
@@ -233,6 +236,12 @@
       if (!appState.localInstalled) el.engineSelect.querySelector('[value="sakura"]').disabled = true
       if (!appState.settings.translate) Object.assign(summary, { tone: 'idle', text: '仅识别日语 · 可切换到可用的翻译引擎' })
     }
+    for(const id of ['hy','qwen']){
+      el.engineSelect.querySelector('[value="'+id+'"]').disabled=!appState?.offlinePacks?.includes(id)
+    }
+    const online=el.engineSelect.querySelector('[value="cloud"]')
+    if(translation?.requested==='cloud' && !online) el.engineSelect.add(new Option('在线 API · 桌面版','cloud'))
+    if(translation?.requested!=='cloud' && online)online.remove()
     const option = el.engineSelect.querySelector('[value="compact"]')
     if (option) option.disabled = !translation?.compact?.installed
     el.translationStatus.textContent = summary.text
@@ -396,6 +405,8 @@
     el.opacityValue.textContent = opacity + '%'
     el.opacityRange.disabled = !supported || offline || starting || lyricsBusy === 'toggle'
     const through = lyricsDraftThrough !== null ? lyricsDraftThrough : !!(info && info.clickThrough)
+    $('captionRows').value=String(info?.lines || 2)
+    $('extraSource').checked=info?.showSource!==false
     el.clickThroughToggle.checked = through
     el.clickThroughToggle.disabled = !supported || offline || starting || !!lyricsBusy
     el.lyricsHint.textContent = !supported
@@ -818,7 +829,7 @@
     showLive(false)
     if (message) setSetupNotice('local', message)
     lastHistorySignature = ''
-    imported = []; $('songMode').value = 'off'; $('songQuery').value = ''; songError()
+    imported = []; if (!appState?.desktop) $('songMode').value = 'off'; $('songQuery').value = ''; songError()
     renderEngine(); renderSong(); renderSubtitles()
   }
 
@@ -914,6 +925,12 @@
   }
 
   el.startBtn.addEventListener('click', () => { void startCapture() })
+  for (const id of ['captionRows','extraSource']) $(id).addEventListener('change',async()=>{
+    try{
+      const r=await postJson('/lyrics/settings',id==='captionRows'?{lines:Number($(id).value)}:{showSource:$(id).checked})
+      if(appState)appState.lyrics=r.lyrics
+    }catch{el.lyricsHint.textContent='保存字幕设置失败。'}
+  })
   el.engineSelect.addEventListener('change', async () => {
     if (engineChanging || !appState) return
     const engine = el.engineSelect.value

@@ -46,7 +46,7 @@
         </Border>
         <StackPanel Margin="13,0,0,0" VerticalAlignment="Center">
           <TextBlock Text="日语同传" FontSize="20" FontWeight="DemiBold"/>
-          <TextBlock Text="JP LIVE TRANSLATE    /    0.8" FontFamily="Segoe UI Semibold" FontSize="10" Foreground="#879DCB" Margin="1,2,0,0"/>
+          <TextBlock Text="JP LIVE TRANSLATE    /    0.9" FontFamily="Segoe UI Semibold" FontSize="10" Foreground="#879DCB" Margin="1,2,0,0"/>
         </StackPanel>
       </StackPanel>
       <Border HorizontalAlignment="Right" Background="#172339" CornerRadius="15" Padding="13,7" VerticalAlignment="Center">
@@ -95,11 +95,12 @@
       <Button x:Name="Overlay" Grid.Column="4" Content="显示悬浮字幕"/>
       </Grid>
       <Grid Margin="0,9,0,0">
-        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
         <TextBlock Text="字幕背景" Foreground="#91A4CE" VerticalAlignment="Center" FontSize="12"/>
         <Slider Grid.Column="1" x:Name="Opacity" VerticalAlignment="Center" Minimum="0" Maximum="100" Value="55" Margin="10,0" TickFrequency="5" IsSnapToTickEnabled="True"/>
         <TextBlock Grid.Column="2" x:Name="OpacityText" Width="42" Foreground="#94E3DB" VerticalAlignment="Center" FontSize="12"/>
-        <Button x:Name="Through" Grid.Column="3" Style="{StaticResource Quiet}" Content="鼠标穿透 · 关"/>
+        <Button x:Name="Rows" Grid.Column="3" Style="{StaticResource Quiet}" Content="字幕 · 2 行  ▾" ToolTip="设置悬浮窗译文行数和日文原文"/>
+        <Button x:Name="Through" Grid.Column="4" Style="{StaticResource Quiet}" Content="鼠标穿透 · 关"/>
       </Grid>
     </StackPanel>
     <Border Grid.Row="6" CornerRadius="12" Background="#151E32" Padding="16,12">
@@ -107,6 +108,7 @@
         <DockPanel LastChildFill="True">
           <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
             <Button x:Name="SongMode" Style="{StaticResource Quiet}" Content="本机检测  ▾"/>
+            <Button x:Name="StartSong" Style="{StaticResource Quiet}" Content="从首句跟词" Visibility="Collapsed"/>
             <Button x:Name="Identify" Style="{StaticResource Quiet}" Content="识曲一次"/>
             <Button x:Name="Import" Style="{StaticResource Quiet}" Content="导入 LRC"/>
           </StackPanel>
@@ -128,6 +130,7 @@
     <Grid Grid.Row="8">
       <Button x:Name="Folder" Content="模型文件夹" Style="{StaticResource Quiet}" HorizontalAlignment="Left" Margin="-10,0,0,0"/>
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+        <Button x:Name="Models" Content="模型与 API" Foreground="#B3C5FF" Style="{StaticResource Quiet}"/>
         <Button x:Name="Guide" Content="配置说明" Style="{StaticResource Quiet}"/>
         <Button x:Name="Install" Content="下载所需模型" Margin="10,0,0,0" Padding="14,6" Visibility="Collapsed"/>
       </StackPanel>

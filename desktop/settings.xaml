@@ -1,0 +1,76 @@
+<Grid xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      Background="#0C1120" TextElement.Foreground="#EDF1FF" TextElement.FontFamily="Microsoft YaHei UI">
+  <Grid.Resources>
+    <Style TargetType="Button">
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Background" Value="#23304B"/><Setter Property="Foreground" Value="#ECF2FF"/>
+      <Setter Property="FontSize" Value="13"/><Setter Property="Padding" Value="15,9"/>
+      <Setter Property="Template">
+        <Setter.Value><ControlTemplate TargetType="Button">
+          <Border Background="{TemplateBinding Background}" CornerRadius="8" Padding="{TemplateBinding Padding}">
+            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter Property="Opacity" Value=".83"/></Trigger>
+            <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".58"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate></Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="TextBox">
+      <Setter Property="Padding" Value="10,7"/><Setter Property="FontSize" Value="13"/>
+      <Setter Property="Foreground" Value="#F2F4FF"/><Setter Property="CaretBrush" Value="White"/>
+      <Setter Property="BorderBrush" Value="#394B71"/><Setter Property="Background" Value="#151F36"/>
+    </Style>
+    <Style x:Key="Label" TargetType="TextBlock">
+      <Setter Property="Foreground" Value="#ABBCDC"/><Setter Property="Margin" Value="0,11,0,5"/>
+      <Setter Property="FontSize" Value="12"/>
+    </Style>
+  </Grid.Resources>
+  <Grid Margin="26,19,26,18">
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <DockPanel LastChildFill="True" Margin="0,0,0,14">
+      <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
+        <Button x:Name="LocalTab" Content="离线模型" Margin="0,0,6,0"/><Button x:Name="OnlineTab" Content="在线 API"/>
+      </StackPanel>
+      <TextBlock Text="模型与 API" FontSize="21" FontWeight="DemiBold" VerticalAlignment="Center"/>
+    </DockPanel>
+    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+      <Grid>
+        <StackPanel x:Name="LocalView">
+          <TextBlock Foreground="#A0B6DB" Text="一次仅加载一个翻译模型，开始翻译时才占用推理资源。" Margin="0,2,0,14"/>
+          <TextBlock Text="CPU   ·   无需独立显卡" Foreground="#80E5D5" FontWeight="DemiBold" FontSize="13" Margin="0,0,0,8"/>
+          <StackPanel x:Name="CpuRows"/>
+          <TextBlock Text="GPU   ·   NVIDIA 显卡" Foreground="#80E5D5" FontWeight="DemiBold" FontSize="13" Margin="0,10,0,8"/>
+          <StackPanel x:Name="GpuRows"/>
+          <TextBlock Text="标注大小仅计翻译权重。首次下载还会补齐语音模型及必要的运行库，已安装的文件可复用。GPU 模式需要兼容 CUDA 12.4 的驱动。" TextWrapping="Wrap" LineHeight="20" Margin="0,7,0,0" Foreground="#93A8CE"/>
+          <TextBlock x:Name="PackInfo" TextWrapping="Wrap" LineHeight="19" Margin="0,9,0,0" Foreground="#94E3DB"/>
+        </StackPanel>
+        <StackPanel x:Name="OnlineView" Visibility="Collapsed">
+          <TextBlock Text="选择服务商，填写该平台提供的密钥和模型 ID。使用时会发送待翻译文字，可能按量收费。" TextWrapping="Wrap" LineHeight="20" Foreground="#99AFD5"/>
+          <TextBlock Text="服务商" Style="{StaticResource Label}"/>
+          <ComboBox x:Name="Provider" Height="35" VerticalContentAlignment="Center" Padding="10,4" FontSize="13"/>
+          <TextBlock Text="接口地址   ·   Base URL" Style="{StaticResource Label}"/>
+          <TextBox x:Name="Endpoint" MaxLength="500"/>
+          <TextBlock Text="模型 ID   ·   以服务商控制台为准" Style="{StaticResource Label}"/>
+          <TextBox x:Name="ModelId" MaxLength="180"/>
+          <TextBlock x:Name="KeyLabel" Text="API Key" Style="{StaticResource Label}"/>
+          <PasswordBox x:Name="Secret" MaxLength="2048" Padding="10,7" FontSize="13" Foreground="#F2F4FF" Background="#151F36" CaretBrush="White" BorderBrush="#394B71"/>
+          <CheckBox x:Name="Assist" Content="翻唱辅助   ·   指纹未命中时，用 AI 猜歌名" Foreground="#DEEAFF" Margin="0,16,0,5"/>
+          <TextBlock Text="仅在联网识曲时，向此 API 发送最多 3 句唱词。匹配到歌词后先在本机核对。" TextWrapping="Wrap" LineHeight="19" Foreground="#96A9CB"/>
+          <TextBlock x:Name="ApiNote" Text="保存时用当前 Windows 用户身份加密。密钥不会放入程序目录。" TextWrapping="Wrap" LineHeight="19" Margin="0,10,0,5" Foreground="#82E1D4"/>
+          <WrapPanel Margin="0,6,0,0">
+            <Button x:Name="Test" Content="测试连接" ToolTip="发送一句固定的测试日语，可能产生少量费用。"/>
+            <Button x:Name="Forget" Content="删除配置" Margin="7,0,0,0"/>
+            <Button x:Name="Save" Content="仅保存" Margin="7,0,0,0"/>
+            <Button x:Name="Activate" Content="保存并使用" Background="#516EE9" Margin="7,0,0,0"/>
+          </WrapPanel>
+        </StackPanel>
+      </Grid>
+    </ScrollViewer>
+    <DockPanel Grid.Row="2" Margin="0,12,0,0">
+      <Button x:Name="Done" DockPanel.Dock="Right" Content="返回"/>
+      <TextBlock x:Name="Current" VerticalAlignment="Center" Foreground="#99AFD5" TextTrimming="CharacterEllipsis"/>
+    </DockPanel>
+  </Grid>
+</Grid>

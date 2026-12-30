@@ -9,7 +9,7 @@ async function request(url, options, signal, limit) {
   const response = await fetch(url, {
     ...options, signal: AbortSignal.any([signal, AbortSignal.timeout(8500)]),
     redirect: 'error', credentials: 'omit',
-    headers: { Accept: 'application/json', 'User-Agent': 'JP-Live-Translate/0.8 (Windows; desktop)', ...options.headers },
+    headers: { Accept: 'application/json', 'User-Agent': 'JP-Live-Translate/0.9 (Windows; desktop)', ...options.headers },
   })
   if (!response.ok) {
     await response.body?.cancel()
@@ -35,10 +35,13 @@ export async function identify(print, signal) {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ timezone: 'UTC', timestamp: Date.now(), signature: { uri: print.uri, samplems: print.samplems } }),
   }, signal, 512 * 1024)
+  if(!answer || answer.error || answer.errors?.length) throw Error('Identification service unavailable')
   const first = answer.matches?.[0]
   const title = short(answer.track?.title)
-  if (!title || !first || Math.abs(Number(first.timeskew || 0)) > 0.06) return null
-  const position = Number.isFinite(first.offset) ? Math.round(first.offset * 1000 + print.samplems) : null
+  if (!title || !first) return null
+  // A changed tempo invalidates timing, not a positive identification.
+  const reliable = Math.abs(Number(first.timeskew || 0)) <= 0.06
+  const position = reliable && Number.isFinite(first.offset) ? Math.round(first.offset * 1000 + print.samplems) : null
   return { title, artist: short(answer.track.subtitle), position }
 }
 

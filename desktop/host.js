@@ -7,6 +7,13 @@ import { hasCompact } from '../compact.js'
 import { mount } from '../index.js'
 import { DEFAULT_SAKURA_MODEL, DEFAULT_SAKURA_ENGINE, CPU_SAKURA_ENGINE } from '../translator.js'
 import { missing, install } from './models.js'
+import { available, installPack, packs } from './offline.js'
+import { Cloud, cloudSettings } from './cloud.js'
+import { randomUUID } from 'node:crypto'
+const privateToken=randomUUID()
+const cloud=new Cloud()
+let offline=available(), probeStatus='', probeSeq=0, download
+let receivedPreferences=false, lastNotice="", noticeTime=0
 
 const api = '/api/jp-live-translate'
 let route, dispose, snapshot, closing = false, installing = false, progress = '', notice = '', last = ''
@@ -55,7 +62,7 @@ const localInstalled = existsSync(process.env.JP_TRANSLATE_SAKURA_MODEL || DEFAU
   (existsSync(process.env.JP_TRANSLATE_SAKURA_ENGINE || DEFAULT_SAKURA_ENGINE) ||
    existsSync(process.env.JP_TRANSLATE_SAKURA_CPU_ENGINE || CPU_SAKURA_ENGINE))
 mount({
-  localInstalled, connect: (get, accept) => { snapshot = get; acceptPcm = accept },
+  cloud, packs:()=>offline, defaultSong:()=>songMode, localInstalled, trusted:req=>req.headers['x-jp-control']===privateToken, connect: (get, accept) => { snapshot = get; acceptPcm = accept },
   webServer: { getOrigin: () => origin, register(spec) { route = spec; return () => { route = null } } },
   effect(fn) { dispose = fn() },
 }, true)
@@ -65,11 +72,16 @@ const songAction = (action, extra={}) => post('/song',{action, sessionId:snapsho
 function status() {
   if (closing || process.stdout.writableNeedDrain) return
   const s = snapshot()
+  if(notice!==lastNotice){lastNotice=notice;noticeTime=Date.now()}
+  if(s.capture.active && notice && Date.now()-noticeTime>6500)notice=lastNotice=''
   const e = s.entries[0], local = s.translation.local
   const asrOK = !needed.some(([p]) => !p.startsWith('song-tags/') && !p.startsWith('opus-ja-zh/'))
   const detail = {
-    shell, base: origin, active: s.capture.active, asr: s.asr.phase, ready: asrOK, missing: needed.length,
-    installed: localInstalled, compact:compactInstalled, light:s.translation.compact.phase, lastMs:s.translation.compact.lastMs,
+    shell, base: origin, active: s.capture.active, asr: s.asr.phase, ready: asrOK, missing: needed.filter(([name])=>!offline.length || !name.startsWith('opus-ja-zh/')).length,
+    installed: localInstalled || offline.includes('sakura'), compact:compactInstalled, packs:offline,
+    cloudReady:cloud.enabled, apiModel:cloud.config?.model||'', assist:!!cloud.config?.songAssist, probeStatus, probeSeq,
+    lines:s.lyrics.lines, showSource:s.lyrics.showSource, stage:s.song.stage, attempts:s.song.attempts, canStart:s.song.canStart,
+    light:s.translation.compact.phase, lastMs:s.translation.compact.lastMs,
     local: local.phase, device: local.device, installing, progress, notice,
     autoOverlay, native:!!sound.session, tabWindow:windows.size > 0, deviceMode,
     inputReady:sound.ready || false, through:s.lyrics.clickThrough, opacity:s.lyrics.backgroundOpacity,
@@ -80,19 +92,20 @@ function status() {
     text: e?.translation || e?.source || '', sub: e?.translation ? e.source : '', draft: !!e?.draft,
     error: s.asr.phase === 'error' ? s.asr.message : s.lyrics.phase === 'error' ? s.lyrics.message :
       s.settings.engine === 'compact' && s.translation.compact.phase === 'error' ? s.translation.compact.message :
-      s.settings.engine === 'sakura' && local.phase === 'error' ? local.message : s.translation.lastError,
+      ['hy','qwen','sakura'].includes(s.settings.engine) && local.phase === 'error' ? local.message : s.translation.lastError,
   }
   const next = JSON.stringify(detail)
   if (next !== last) { process.stdout.write(next + '\n'); last = next }
 }
 async function post(path, data = {}) {
-  const response = await fetch(origin + api + path, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(data), signal: AbortSignal.timeout(5000) })
+  const response = await fetch(origin + api + path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-JP-Control': privateToken },
+    body: JSON.stringify(data), signal: AbortSignal.timeout(path==='/song'?28500:6000) })
   const answer = await response.json()
   if (!response.ok || !answer.ok) throw Error(answer.message || answer.error || '操作失败')
 }
 async function command(cmd) {
   if (cmd === 'quit') return close()
+  if (cmd==='cancelInstall') {download?.abort();return}
   if (installing || closing) return
   notice = ''
   const s = snapshot()
@@ -114,9 +127,12 @@ async function command(cmd) {
   if (cmd.startsWith('engine ')) {
     const engine = cmd.slice(7)
     if (engine === 'source') await post('/settings', {translate:false})
-    else if (['sakura','compact','bing'].includes(engine)) await post('/settings', {engine,translate:true})
+    else if (engine==='bing'||(engine==='cloud'&&cloud.enabled)||offline.includes(engine)||engine==='sakura'&&localInstalled) await post('/settings', {engine,translate:true})
+    else notice='该引擎尚未就绪，请先配置或下载。'
   }
   if (cmd === 'input' && !s.capture.active) deviceMode = deviceMode === 'system' ? 'chrome' : 'system'
+  if (cmd.startsWith('lines ')) await post('/lyrics/settings',{lines:Number(cmd.slice(6))})
+  if (cmd==='sourceLine') await post('/lyrics/settings',{showSource:!s.lyrics.showSource})
   if (cmd === 'autoOverlay') autoOverlay = !autoOverlay
   if (cmd === 'through') await post('/lyrics/settings',{clickThrough:!s.lyrics.clickThrough})
   if (cmd.startsWith('opacity ')) await post('/lyrics/settings',{backgroundOpacity:Number(cmd.slice(8))})
@@ -130,7 +146,28 @@ async function command(cmd) {
   }
   if (cmd.startsWith('data ')) {
     const args = JSON.parse(Buffer.from(cmd.slice(5),'base64').toString('utf8'))
-    if (args.action === 'import') {
+    if (args.action==='preferences' && !receivedPreferences && !s.capture.active) {
+      receivedPreferences=true
+      if(['auto','off','local'].includes(args.song)) songMode=args.song
+      if(args.api)cloud.set(cloudSettings(args.api))
+      await post('/lyrics/settings',{lines:args.lines,showSource:args.showSource})
+      if(args.engine && (offline.includes(args.engine)||args.engine==='cloud'&&cloud.enabled||args.engine==='source'))
+        await command('engine '+args.engine)
+      else if(!compactInstalled && !localInstalled && offline.length) await command('engine '+offline[0])
+    } else if (args.action==='cloudTest'){
+      const seq=++probeSeq
+      probeStatus='正在测试…'; status()
+      try{await cloud.test(args); if(probeSeq===seq)probeStatus='连接成功，测试句已返回。'}
+      catch(e){if(probeSeq===seq)probeStatus=e.message}
+    } else if (args.action==='cloudSet'){
+      cloud.set(cloudSettings(args))
+      if(args.activate) await command('engine cloud')
+      notice=args.activate?'已切换为在线翻译。':'API 设置已更新。'
+    } else if (args.action==='cloudClear'){
+      cloud.set(null)
+      if(s.settings.engine==='cloud') await command('engine '+(compactInstalled?'compact':'source'))
+      notice='已清除在线模型配置。'
+    } else if (args.action === 'import') {
       if (songMode === 'off') {
         songMode='local'
         if (sound.session) await songAction('mode',{mode:songMode})
@@ -140,6 +177,7 @@ async function command(cmd) {
       else notice='已选择歌词，开始翻译后自动对词。'
     } else if (sound.session && args.action === 'search') await songAction('search',{title:args.title})
   }
+  if (cmd==='startSelected' && sound.session) await songAction('startSelected')
   if (cmd === 'identify' && sound.session) await songAction('identify')
   if (cmd.startsWith('select ') && sound.session) await songAction('select',{index:Number(cmd.slice(7))})
   if (cmd.startsWith('adjust ') && sound.session) await songAction('adjust',{delta:Number(cmd.slice(7))})
@@ -159,15 +197,30 @@ async function command(cmd) {
   if (cmd === 'overlay') await post(s.lyrics.running ? '/lyrics/stop' : '/lyrics/start')
   if (cmd === 'mode') await post('/settings', { captionMode: s.settings.captionMode === 'live' ? 'final' : 'live' })
   if (cmd === 'clear') await post('/clear')
+  if (cmd.startsWith('pack ') && !s.capture.active) {
+    const id=cmd.slice(5)
+    if(!Object.hasOwn(packs,id)) return
+    installing=true
+    download=new AbortController()
+    progress='正在连接下载源…'
+    status()
+    try{
+      await installPack(id,line=>{progress=line;status()},AbortSignal.any([abort.signal,download.signal]))
+      await post('/settings',{engine:id,translate:true})
+      notice='模型已就绪 · '+packs[id].label
+    }catch(e){notice=download.signal.aborted?'已暂停下载。再次下载可续传大文件。':String(e.message).slice(0,145)}
+    finally { needed=missing();offline=available();compactInstalled=hasCompact();installing=false;download=null;progress='' }
+  }
   if (cmd === 'install' && !s.capture.active) {
-    installing = true
+    installing = true; download=new AbortController()
     try {
-      await install(line => { progress = line; status() }, abort.signal)
+      await install(line => { progress = line; status() }, AbortSignal.any([abort.signal,download.signal]))
       compactInstalled = hasCompact()
       if (compactInstalled && !s.settings.translate) await post('/settings',{engine:'compact', translate:true})
       notice = '模型已就绪，点开始翻译即可。'
       if (s.asr.phase === 'error') await post('/asr/restart')
-    } finally { needed = missing(); installing = false; progress = '' }
+    } catch(e){notice=download.signal.aborted?'已暂停。再次安装时将跳过已完成的文件。':String(e.message).slice(0,140)}
+    finally { download=null; needed = missing(); offline=available(); compactInstalled=hasCompact(); installing = false; progress = '' }
   }
   status()
 }
@@ -179,6 +232,7 @@ function close() {
   clearTimeout(detachTimer)
   clearTimeout(launchTimer)
   abort.abort()
+  cloud.set(null)
   void sound.stop()
   dispose?.()
   server.closeAllConnections()

@@ -9,9 +9,13 @@ const fallback = () => ({ commit: -1, ram: Math.floor(freemem() / 1048576), vram
 
 // All values are available MiB. Commit headroom matters independently of
 // physical RAM: the CUDA process on this PC reserves ~4.6 GiB of commit.
-export function chooseDevice(stats, cpuOnly = false) {
+export function chooseDevice(stats, cpuOnly = false, profile = 'sakura') {
   const { commit, ram, vram } = stats
   if ((commit >= 0 && commit < 4096) || ram < 2048) return 'paused'
+  if (profile==='qwen') {
+    if (cpuOnly || (commit>=0 && commit<6656) || (vram>=0 && vram<3968)) return 'paused'
+    return 'cuda'
+  }
   if (cpuOnly || (commit >= 0 && commit < 10240) || (vram >= 0 && vram < 5376)) {
     return ram < 3072 ? 'paused' : 'cpu'
   }

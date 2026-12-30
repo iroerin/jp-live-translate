@@ -17,14 +17,15 @@ import { ResourceMonitor, chooseDevice, memoryPressure } from './local-resources
 import { randomBytes } from 'node:crypto'
 import { normalizeCaptionText, normalizeJapaneseSource } from './captioning.js'
 
-export const ENGINES = ['auto', 'compact', 'sakura', 'dsh', 'bing']
+export const ENGINES = ['auto', 'compact', 'hy', 'qwen', 'sakura', 'cloud', 'dsh', 'bing']
+export const LLAMA_ENGINES = ['auto','hy','qwen','sakura']
 export const ENGINE_LABELS = {
-  auto: '自动', compact: '本地轻量',
+  auto:'自动', compact:'CPU 轻量 · OPUS', hy:'CPU 高配 · 混元', qwen:'GPU 轻量 · Qwen3', cloud:'在线 API',
   sakura: '本地 Sakura',
   dsh: 'DSH 当前模型',
   bing: 'Bing 基础翻译',
 }
-export const ENGINE_SHORT = { compact: '轻量本地', lyrics: '双语歌词', sakura: 'Sakura', dsh: 'DSH 模型', bing: 'Bing', auto: '自动' }
+export const ENGINE_SHORT = { hy:'混元 · CPU',qwen:'Qwen3 · GPU',cloud:'在线 API',compact: '轻量本地', lyrics: '双语歌词', sakura: 'Sakura', dsh: 'DSH 模型', bing: 'Bing', auto: '自动' }
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 export const DEFAULT_SAKURA_MODEL = join(HERE, 'models', 'llm', 'Sakura-Galtransl-7B-v3.7-IQ4_XS.gguf')
@@ -256,9 +257,13 @@ export class SakuraService {
   constructor(options = {}) {
     this.enginePath = options.enginePath || process.env.JP_TRANSLATE_SAKURA_ENGINE || DEFAULT_SAKURA_ENGINE
     this.modelPath = options.modelPath || process.env.JP_TRANSLATE_SAKURA_MODEL || DEFAULT_SAKURA_MODEL
+    this.baseModel = this.modelPath
+    this.profile = 'sakura'
+    this.modelLabel = 'Sakura GalTransl 7B v3.7 (IQ4_XS)'
     this.engineDir = options.engineDir || dirname(this.enginePath)
     this.cpuEngine = options.cpuEngine || process.env.JP_TRANSLATE_SAKURA_CPU_ENGINE || CPU_SAKURA_ENGINE
     this.forceCpu = options.forceCpu ?? (process.env.JP_TRANSLATE_DEVICE === 'cpu')
+    this.defaultCpu = this.forceCpu
     this.monitor = options.monitor || new ResourceMonitor((sample) => this._checkMemory(sample))
     this.cpuOnly = this.forceCpu
     this.generation = 0
@@ -277,9 +282,21 @@ export class SakuraService {
     this.lastError = ''
   }
 
+  select(id) {
+    id = ['hy','qwen'].includes(id) ? id : 'sakura'
+    if (id === this.profile) return
+    this.stop()
+    this.profile=id
+    this.forceCpu = id==='hy' || id==='sakura' && this.defaultCpu
+    this.cpuOnly = this.forceCpu
+    this.modelLabel = id==='hy'?'混元翻译 1.8B':id==='qwen'?'Qwen3 4B Instruct':'Sakura GalTransl 7B v3.7 (IQ4_XS)'
+    this.modelPath = id==='sakura' ? this.baseModel : join(HERE,'models','llm',
+      id==='hy'?'HY-MT1.5-1.8B-Q4_K_M.gguf':'Qwen3-4B-Instruct-2507-IQ4_XS.gguf')
+  }
+
   info() {
     return {
-      phase: this.phase, message: this.message, model: 'Sakura GalTransl 7B v3.7 (IQ4_XS)',
+      phase: this.phase, message: this.message, model: this.modelLabel, profile:this.profile,
       ready: this.phase === 'ready', lastError: this.lastError, device: this.device,
       retryAt: this.retryAt, monitored: Boolean(this.monitor.latest),
     }
@@ -326,7 +343,7 @@ export class SakuraService {
     this.phase = device === 'paused' ? 'paused' : 'idle'
     this.device = device
     this.message = device === 'paused'
-      ? '系统内存紧张，已释放 Sakura，暂时显示日语，稍后自动重试。'
+      ? '内存或显存不足，已释放模型，暂时显示日语，稍后重试。'
       : '已释放显存，下一句改用 CPU 本地翻译。'
     this.lastError = ''
   }
@@ -337,7 +354,7 @@ export class SakuraService {
     if (!action) { this.pressureCount = 0; return }
     // Respond immediately to commit exhaustion. Ignore a single transient VRAM dip.
     if (++this.pressureCount < (this.device === 'cpu' ? 4 : 2) && (sample.commit < 0 || sample.commit >= 3584)) return
-    this._protect(action)
+    this._protect(this.profile==='qwen'?'paused':action)
   }
 
   start() {
@@ -347,11 +364,11 @@ export class SakuraService {
     if (Date.now() < this.retryAt) return Promise.resolve(false)
     const generation = ++this.generation
     this.phase = 'starting'
-    this.message = '正在加载本地 Sakura 翻译模型…'
+    this.message = '正在加载 '+this.modelLabel+'…'
     this.startPromise = this._start(generation).catch((error) => {
       if (generation === this.generation) {
         this._release()
-        this._fail('本地 Sakura 启动失败：' + (error.message || String(error)))
+        this._fail(this.modelLabel+' 启动失败，' + (error.message || String(error)))
       }
       return false
     }).finally(() => { if (generation === this.generation) this.startPromise = null })
@@ -359,17 +376,18 @@ export class SakuraService {
   }
 
   async _start(generation) {
-    if (!existsSync(this.modelPath)) throw new Error('未找到 Sakura 模型，请检查 models/llm 或 JP_TRANSLATE_SAKURA_MODEL。')
+    if (!existsSync(this.modelPath)) throw new Error('请先下载 '+this.modelLabel+' 模型。')
     await this.exiting
     if (generation !== this.generation) return false
     const stats = await this.monitor.sample(this.enginePath, this.cpuEngine)
     if (generation !== this.generation) return false
-    const device = chooseDevice(stats, this.cpuOnly || !existsSync(this.enginePath))
-    if (device === 'paused') { this._protect(device); return false }
+    const device = chooseDevice(stats, this.cpuOnly || !existsSync(this.enginePath),this.profile)
+    if (device === 'paused' || (this.profile==='qwen' && device!=='cuda')) { this._protect('paused'); return false }
     if (device === 'cuda') {
       try { return await this._launch('cuda', generation) } catch (error) {
         if (generation !== this.generation) return false
         this._release()
+        if (this.profile==='qwen') throw error
         this.cpuOnly = true
         await this.exiting
         if (generation !== this.generation) return false
@@ -398,7 +416,7 @@ export class SakuraService {
       ...(cpu ? ['-ngl', '0', '--fit', 'off'] : ['--fit-target', '2048', '-ngl', 'auto']),
       '--no-warmup', '--load-mode', 'mmap', '--cache-ram', '0', '--ctx-checkpoints', '0',
       '-fa', 'on', '-ctk', 'q8_0', '-ctv', 'q8_0', '--no-webui', '--no-slots',
-      '--chat-template', 'chatml', '--reasoning-format', 'none',
+      ...(this.profile==='hy'?['--jinja']:['--chat-template','chatml']), '--reasoning-format', 'none',
       '--host', '127.0.0.1', '--port', String(port), '--api-key', this.apiKey,
     ]
     const child = spawn(path, args, {
@@ -415,8 +433,8 @@ export class SakuraService {
       if (this.child !== child || generation !== this.generation) return
       this.child = null
       if (this.phase === 'starting') return
-      if (!cpu) this.cpuOnly = true
-      this._fail('本地 Sakura 进程退出（' + code + '），稍后自动重试。')
+      if (!cpu && this.profile!=='qwen') this.cpuOnly = true
+      this._fail(this.modelLabel+' 进程退出（' + code + '），稍后自动重试。')
     })
     const deadline = Date.now() + 45000
     while (Date.now() < deadline && this.child === child) {
@@ -471,12 +489,17 @@ export class SakuraService {
         method: 'POST', signal: timeout.signal,
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${this.apiKey}` },
         body: JSON.stringify({
-          model: 'sakura', messages: lyric ? [
+          model:this.profile, messages:this.profile==='hy' ? [
+            {role:'user',content:'将以下文本翻译为简体中文，注意只需要输出翻译后的结果，不要额外解释：\n\n'+text},
+          ] : this.profile==='qwen' ? [
+            {role:'system',content:'将日语直播原文翻译成简体中文。只输出本句译文，不要解释或补充。人名保持原样。'},
+            {role:'user',content:text},
+          ] : lyric ? [
             { role: 'system', content: LYRIC_STYLE },
             { role: 'user', content: '将以下歌词从日文翻译成简体中文：\n' + text },
           ] : buildSakuraMessages(text, history),
-          temperature: 0.3, top_p: 0.8, repeat_penalty: 1.1, repeat_last_n: 128, seed: -1,
-          max_tokens: 384, stream: false, chat_template_kwargs: { enable_thinking: false },
+          temperature: this.profile==='sakura' ? 0.3 : 0.1, top_p: 0.8, repeat_penalty: 1.1, repeat_last_n: 128, seed: -1,
+          max_tokens: this.profile==='sakura'?384:Math.min(240,Math.max(56,text.length*3)), stream: false, chat_template_kwargs: { enable_thinking: false },
         }),
       })
       if (!response.ok) { await response.body?.cancel(); throw new Error(`Sakura HTTP ${response.status}`) }
@@ -493,7 +516,7 @@ export class SakuraService {
         this.lastError = cleanLine(error.message || String(error)).slice(0, 300)
         if (timeout.signal.aborted || error.name === 'TypeError') {
           this._release()
-          if (this.device === 'cuda') this.cpuOnly = true
+          if (this.device === 'cuda' && this.profile!=='qwen') this.cpuOnly = true
           this._fail('本地翻译响应超时或连接断开，稍后自动重试。')
         }
       }

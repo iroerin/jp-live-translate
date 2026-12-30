@@ -28,7 +28,7 @@ function Copy-ReleaseFile([string]$relative) {
 $files = @($exe, 'package.json','index.js','asr-worker.js','recognition.js','local-resources.js',
     'audio-worklet.js','song-worker.js','song-catalog.js','song-session.js','song-lines.js','translator.js',
     'captioning.js','lyrics-overlay.ps1','helper.js','helper.html','helper.css','icon.svg','README.md',
-    'desktop\host.js','desktop\models.js','desktop\system-audio.js','compact.js','compact-worker.py',
+    'desktop\host.js','desktop\models.js','desktop\system-audio.js','desktop\cloud.js','desktop\offline.js','desktop\unpack.py','compact.js','compact-worker.py',
     'runtime\wasapi\SystemAudio.exe','runtime\wasapi\NAudio.Core.dll','runtime\wasapi\NAudio.Wasapi.dll',
     'desktop\notices\naudio.txt','desktop\notices\ctranslate2.txt','desktop\notices\sentencepiece.txt',
     "desktop\$help",'runtime\node.exe','runtime\ResourceWatch.exe',
@@ -77,5 +77,16 @@ if ($LASTEXITCODE -ne 0) { throw 'Incomplete portable translation runtime' }
 [IO.Compression.ZipFile]::CreateFromDirectory($target,$zip,[IO.Compression.CompressionLevel]::Optimal,$true)
 $sum = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
 [IO.File]::WriteAllText("$zip.sha256", $sum + '  ' + $label + ".zip" + [Environment]::NewLine,[Text.Encoding]::ASCII)
+# A launcher contains only a profile ID and the expected SHA-256 of this build.
+$desktopHash=(Get-FileHash -LiteralPath (Join-Path $target $exe) -Algorithm SHA256).Hash
+$entries=@{ compact='CPU-Lite-OPUS'; hy='CPU-High-HY-MT'; qwen='GPU-Lite-Qwen3'; sakura='GPU-High-Sakura' }
+foreach ($id in $entries.Keys) {
+    $meta=Join-Path $stage "$id.txt"
+    [IO.File]::WriteAllLines($meta,@($id,$desktopHash),[Text.Encoding]::ASCII)
+    $launcher=Join-Path $stage ("JP-Model-"+$entries[$id]+".exe")
+    & $compiler @common '/target:winexe' "/out:$launcher" '/win32icon:desktop\app.ico' "/resource:$meta,model.txt" "/lib:$framework\WPF" '/reference:WindowsBase.dll,PresentationCore.dll,PresentationFramework.dll,System.Xaml.dll' 'desktop\Download.cs'
+    if ($LASTEXITCODE -ne 0) { throw 'Model entry build failed' }
+    Write-Output $launcher
+}
 Write-Output $zip
 Write-Output $sum

@@ -65,3 +65,12 @@
 !/tests/song-transitions.mjs
 !/tests/stable-boundaries.mjs
 !/tests/recovery.mjs
+!/desktop/settings.xaml
+!/desktop/Settings.cs
+!/desktop/Download.cs
+!/desktop/cloud.js
+!/desktop/offline.js
+!/desktop/unpack.py
+!/tests/api-test.mjs
+!/tests/desktop-profiles.mjs
+!/tests/overlay-test.ps1

@@ -42,7 +42,9 @@
         <div class="translation-select">
           <select id="engineSelect" class="engine-select" aria-label="选择翻译引擎">
             <option value="auto">自动 · 本地 Sakura 优先</option>
-            <option value="compact">本地轻量 · 低内存</option>
+            <option value="compact">CPU 轻量 · OPUS-MT</option>
+            <option value="hy">CPU 高配 · 混元翻译</option>
+            <option value="qwen">GPU 轻量 · Qwen3</option>
             <option value="sakura">本地 Sakura · 离线翻译</option>
             <option value="dsh">DSH 当前模型 · API</option>
             <option value="bing">Bing 基础翻译 · 在线</option>
@@ -111,6 +113,13 @@
           <span>背景不透明度</span>
           <input id="opacityRange" type="range" min="0" max="100" step="1" value="55" aria-label="悬浮歌词背景不透明度">
           <output id="opacityValue" for="opacityRange">55%</output>
+        </label>
+        <select class="engine-select" id="captionRows" aria-label="悬浮译文行数">
+          <option value="1">译文 1 行</option><option value="2">译文 2 行</option><option value="3">译文 3 行</option><option value="4">译文 4 行</option><option value="5">译文 5 行</option><option value="6">译文 6 行</option>
+        </select>
+        <label class="through-control" for="extraSource">
+          <input type="checkbox" id="extraSource" checked>
+          <span class="through-track" aria-hidden="true"></span><span>日文原文</span>
         </label>
         <label class="through-control" for="clickThroughToggle">
           <input id="clickThroughToggle" type="checkbox">

@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url'
 import { CompactTranslator, hasCompact } from './compact.js'
 import { Recognition } from './recognition.js'
 import { SongSession, songModes } from './song-session.js'
-import { ENGINES, ENGINE_LABELS, ENGINE_SHORT, SakuraService, DshTranslator, translateBing, untilCancelled } from './translator.js'
+import { ENGINES, LLAMA_ENGINES, ENGINE_LABELS, ENGINE_SHORT, SakuraService, DshTranslator, translateBing, untilCancelled } from './translator.js'
 import { normalizeCaptionText, normalizeJapaneseSource, splitCaptionBeats } from './captioning.js'
 
 export const inject = ['webServer']
@@ -128,13 +128,15 @@ export function mount(ctx, desktop = false) {
   const hasDemo = existsSync(DEMO_WAV)
   const settings = {
     translate: !desktop || ctx.localInstalled || hasCompact(),
-    engine: !desktop && ENGINES.includes(requestedEngine) ? requestedEngine :
+    engine: !desktop && requestedEngine!=='cloud' && ENGINES.includes(requestedEngine) ? requestedEngine :
       hasCompact() ? 'compact' : desktop ? 'sakura' : 'auto',
     captionMode: CAPTION_MODES.includes(requestedCaptionMode) ? requestedCaptionMode : 'final',
   }
   let managedOverlay = false
-  const lyricsSettings = { backgroundOpacity: 55, clickThrough: false }
+  const lyricsSettings = { backgroundOpacity: 55, clickThrough: false, lines:2, showSource:true }
+  const cloud=desktop ? ctx.cloud : null
   const sakura = new SakuraService()
+  sakura.select(settings.engine)
   const getLlm = () => {
     try { return (typeof ctx.get === 'function' ? ctx.get('llm') : null) || ctx.llm || null } catch { return null }
   }
@@ -285,6 +287,8 @@ export function mount(ctx, desktop = false) {
   let songSuppressing = false
   let readingBilingual = false
   const song = new SongSession({
+    assistEnabled:()=>!!cloud?.config?.songAssist,
+    suggest:(lines,signal)=>cloud?.suggest(lines,signal),
     changed() {
       const suppress = Boolean(song.current || song.singing)
       if (suppress !== songSuppressing) {
@@ -334,7 +338,12 @@ export function mount(ctx, desktop = false) {
       revision, now: Date.now(), api: API,
       helperUrl: `${origin}${API}/helper`,
       demoUrl: hasDemo ? `${origin}${API}/demo` : null,
-      desktop, localInstalled: !desktop || ctx.localInstalled,
+      desktop, localInstalled: !desktop || ctx.localInstalled || Boolean(ctx.packs?.().includes('sakura')),
+      defaultSong:desktop ? ctx.defaultSong?.() : null,
+      offlinePacks: ctx.packs ? ctx.packs() : [
+        ...(existsSync(join(HERE,'models','llm','HY-MT1.5-1.8B-Q4_K_M.gguf')) && existsSync(join(HERE,'runtime','llama','cpu','llama-server.exe')) ? ['hy'] : []),
+        ...(existsSync(join(HERE,'models','llm','Qwen3-4B-Instruct-2507-IQ4_XS.gguf')) && existsSync(join(HERE,'runtime','llama','cuda','llama-server.exe')) ? ['qwen'] : []),
+      ],
       asr: {
         phase: asr.phase, message: asr.message, lastError: asr.lastWorkerError || '',
         model: asr.model || '', draftModel: asr.draftModel || '',
@@ -379,7 +388,13 @@ export function mount(ctx, desktop = false) {
     const translationLines = Array.isArray(shown.captions) && shown.captions.length
       ? shown.captions
       : (translated ? splitCaptionBeats(shown.translation, { maxLength: CAPTION_MAX }) : [])
+    const previous=[]
+    for(let i=confirmed.indexOf(shown)-1;i>=0 && previous.length<lyricsSettings.lines-1;i--){
+      const e=confirmed[i]
+      if(!e.draft && e.status!=='translating') previous.unshift(e.translation||e.source)
+    }
     return {
+      previous,
       id: shown.id, updatedAt: shown.updatedAt, status: shown.status,
       primary, secondary,
       captions: translated ? translationLines : sourceLines,
@@ -389,10 +404,10 @@ export function mount(ctx, desktop = false) {
     }
   }
 
-  const wantsLocal = () => settings.translate && ['compact','auto','sakura'].includes(settings.engine)
+  const wantsLocal = () => settings.translate && ['compact',...LLAMA_ENGINES].includes(settings.engine)
     && ((capture.active && !readingBilingual) || queueRunning || translationQueue.length > 0)
   const cacheKey = (text, engine = settings.engine, draft = false, title = '') =>
-    JSON.stringify([engine, draft, title, text])
+    JSON.stringify([engine, engine==='cloud'?cloud?.version:0, draft, title, text])
   const remember = (source, translation, engine, addHistory = true, title = '') => {
     if (addHistory && !title) {
       translationHistory.push({ source, translation })
@@ -446,7 +461,7 @@ export function mount(ctx, desktop = false) {
     if (!settings.translate || settings.engine !== 'compact') {
       if (compact.child) compact.stop()
     }
-    if (!settings.translate || !['auto','sakura'].includes(settings.engine)) {
+    if (!settings.translate || !LLAMA_ENGINES.includes(settings.engine)) {
       if (sakura.child || sakura.startPromise || sakura.monitor.child) sakura.stop()
     }
   }
@@ -476,7 +491,7 @@ export function mount(ctx, desktop = false) {
   function prewarmLocal() {
     if (disposed || readingBilingual) return false
     wakeAsr()
-    if (!settings.translate || !['compact', 'auto', 'sakura'].includes(settings.engine)) return false
+    if (!settings.translate || !['compact',...LLAMA_ENGINES].includes(settings.engine)) return false
     if (wantsLocal()) { ensureLocalIfWanted(); return true }
     clearTimeout(idleTimer)
     const service = settings.engine === 'compact' ? compact : sakura
@@ -501,16 +516,17 @@ export function mount(ctx, desktop = false) {
 
   async function translateEntry(text, history, signal, desired = settings.engine, lyric = false) {
     const local = async () => {
-      if (!(await untilCancelled(sakura.start(), signal))) throw new Error(sakura.message || '本地 Sakura 暂不可用')
+      if (!(await untilCancelled(sakura.start(), signal))) throw new Error(sakura.message || '本地翻译模型暂不可用')
       if (signal.aborted) throw signal.reason
-      return { translation: await sakura.translate(text, { history, signal, lyric }), engine: 'sakura' }
+      return { translation: await sakura.translate(text, { history, signal, lyric }), engine: sakura.profile }
     }
     const remoteDsh = async () => {
       if (!dsh.info().available) throw new Error('DSH 当前模型服务不可用')
       return { translation: await dsh.translate(text, { history, signal, lyric }), engine: 'dsh' }
     }
     if (desired === 'compact') return { translation: await compact.translate(text, {signal, lyric}), engine: 'compact' }
-    if (desired === 'sakura') return local()
+    if (desired==='cloud' && cloud) return {translation:await cloud.translate(text,signal),engine:'cloud'}
+    if (['hy','qwen','sakura'].includes(desired)) return local()
     if (desired === 'dsh') return remoteDsh()
     if (desired === 'bing') return { translation: await translateBing(text, signal), engine: 'bing' }
     const failures = []
@@ -593,7 +609,7 @@ export function mount(ctx, desktop = false) {
             continue
           }
           if ((controller.signal.aborted && !settings.translate) ||
-              (['sakura', 'auto'].includes(desired) && ['paused', 'idle'].includes(sakura.phase))) {
+              (LLAMA_ENGINES.includes(desired) && ['paused', 'idle'].includes(sakura.phase))) {
             keepSource(entry)
             translationStatus.lastError = ''
           } else {
@@ -730,7 +746,7 @@ export function mount(ctx, desktop = false) {
     const method = req.method || 'GET'
 
     if (method === 'GET' && route === '/state') { sendJson(res, 200, publicState(new URL(req.url, origin).searchParams.has('compact'))); return }
-    if (method === 'GET' && route === '/health') { sendJson(res, 200, { ok: true, version: '0.8.0', api: API, origin, asr: asr.phase, capture: capture.active, lyrics: lyrics.phase }); return }
+    if (method === 'GET' && route === '/health') { sendJson(res, 200, { ok: true, version: '0.9.0', api: API, origin, asr: asr.phase, capture: capture.active, lyrics: lyrics.phase }); return }
     if (method === 'GET' && route === '/icon.svg') { sendFile(res, join(HERE, 'icon.svg'), 'image/svg+xml'); return }
     if (method === 'GET' && route === '/helper') { sendFile(res, join(HERE, 'helper.html'), 'text/html; charset=utf-8'); return }
     if (method === 'GET' && route === '/audio-worklet.js') { sendFile(res, join(HERE, 'audio-worklet.js'), 'application/javascript; charset=utf-8'); return }
@@ -753,6 +769,10 @@ export function mount(ctx, desktop = false) {
         && (typeof body.backgroundOpacity !== 'number' || !Number.isFinite(body.backgroundOpacity) || body.backgroundOpacity < 0 || body.backgroundOpacity > 100)) {
         sendJson(res, 400, { error: 'invalid_background_opacity' }); return
       }
+      if ((body.lines!==undefined && (!Number.isInteger(body.lines) || body.lines<1 || body.lines>6)) ||
+          (body.showSource!==undefined && typeof body.showSource!=='boolean')) {
+        sendJson(res,400,{error:'invalid_caption_lines'});return
+      }
       if (body.clickThrough !== undefined && typeof body.clickThrough !== 'boolean') {
         sendJson(res, 400, { error: 'invalid_click_through' }); return
       }
@@ -762,6 +782,9 @@ export function mount(ctx, desktop = false) {
       }
       if (body.clickThrough !== undefined && body.clickThrough !== lyricsSettings.clickThrough) {
         lyricsSettings.clickThrough = body.clickThrough; changed = true
+      }
+      for(const key of ['lines','showSource']) {
+        if(body[key]!==undefined && body[key]!==lyricsSettings[key]) {lyricsSettings[key]=body[key];changed=true}
       }
       if (changed) bump()
       sendJson(res, 200, { ok: true, lyrics: lyrics.info() }); return
@@ -785,6 +808,7 @@ export function mount(ctx, desktop = false) {
           case 'mode': song.setMode(body.mode); break
           case 'import': song.load(body.files); break
           case 'identify': song.requestMatch(); break
+          case 'startSelected': song.startSelected(); break
           case 'search': await song.search(cleanText(body.title, 120)); break
           case 'select':
             if (!Number.isInteger(body.index)) throw new Error('无效的歌词选择。')
@@ -801,7 +825,8 @@ export function mount(ctx, desktop = false) {
     }
     if (method === 'POST' && route === '/settings') {
       const body = await readJson(req)
-      if (body.engine !== undefined && (!ENGINES.includes(body.engine) || (desktop && !['compact', 'sakura', 'bing'].includes(body.engine)))) {
+      if (body.engine !== undefined && (!ENGINES.includes(body.engine) || (body.engine==='cloud' && (!cloud?.enabled || !ctx.trusted?.(req)))
+          || (desktop && !['compact','sakura','hy','qwen','cloud','bing'].includes(body.engine)))) {
         sendJson(res, 400, { error: 'invalid_engine', allowed: ENGINES }); return
       }
       if (body.captionMode !== undefined && !CAPTION_MODES.includes(body.captionMode)) {
@@ -823,6 +848,8 @@ export function mount(ctx, desktop = false) {
       }
       if (typeof body.engine === 'string' && body.engine !== settings.engine) {
         settings.engine = body.engine; changed = true
+        sakura.select(body.engine)
+        translationHistory=[]
         activeAbort?.abort(new Error('engine_changed'))
         translationStatus.lastError = ''
         if (wantsLocal()) ensureLocalIfWanted(); else scheduleLocalStop()

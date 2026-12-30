@@ -30,8 +30,8 @@ export const manifest = [
 ]
 export const missing = (root = project) => manifest.filter(([name]) => !existsSync(join(root, 'models', name)))
 
-export async function install(status, abort, root = project) {
-  const wanted = missing(root)
+export async function install(status, abort, root = project, compact = true) {
+  const wanted = missing(root).filter(([p])=>compact || !p.startsWith('opus-ja-zh/'))
   // Avoid mixing the owner's custom tokenizer/model with a partial download.
   for (const group of ['reazon-ja/', 'opus-ja-zh/']) {
     const files = manifest.filter(([p]) => p.startsWith(group))

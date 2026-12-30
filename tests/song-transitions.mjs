@@ -18,7 +18,7 @@ function scenario(config = {}) {
   session.setMode('auto')
   session.analyze = job => {
     session.updateTags(tags)
-    if (job.signature && session.singing && session.streak>=2) void session.query(job.pcm.length,session.clock)
+    if (job.signature && session.singing && !session.request && !session.current) void session.query(job.pcm.length,session.clock)
   }
   return {session, outputs, info:()=>({calls,sample}),
     async feed(scores,seconds) {
@@ -68,4 +68,19 @@ assert.ok(miss.session.info().singing && !miss.session.current)
 assert.equal(miss.session.transcript('字幕の確認です',2),false)
 await miss.feed(chat,4)
 assert.equal(miss.session.singing,false)
+const intro=scenario({recognize:async()=>null})
+await intro.feed(chat,5)
+intro.session.transcript('次の曲は時刻表です。',2)
+await intro.feed(music,7)
+intro.session.transcript('ここは東京駅です',1)
+await intro.feed(music,7)
+assert.ok(intro.session.info().synced)
+intro.session.setMode('off')
+
+// Short gaps between sung lines should not suppress the next fingerprint.
+const gap=scenario({recognize:async()=>null})
+await gap.feed(music,7)
+await gap.feed({music:.75,speech:.1,singing:0},6)
+assert.equal(gap.session.info().attempts,1)
+gap.session.setMode('off')
 console.log('Conversation + BGM → singing → matching, cover, network miss → chat PASS')
