@@ -16,7 +16,7 @@ using System.Runtime.InteropServices;
 
 [assembly:System.Reflection.AssemblyTitle("日语同传")]
 [assembly:System.Reflection.AssemblyProduct("JP Live Translate")]
-[assembly:System.Reflection.AssemblyVersion("0.13.0.0")]
+[assembly:System.Reflection.AssemblyVersion("0.14.0.0")]
 
 internal static partial class DesktopApp {
     static readonly string root = AppDomain.CurrentDomain.BaseDirectory;
@@ -51,6 +51,7 @@ internal static partial class DesktopApp {
         bool hasText = text("text").Length > 0;
         refreshModels(d);
         refreshPersonal(d);
+        refreshScenes(d);
         string engine = text("translation") == "compact" ? "CPU 轻量 · OPUS" : text("translation") == "source" ? "仅日文" : text("translation") == "bing" ? "Bing 在线翻译" :
             text("translation") == "cloud" ? "在线 API · " + trimModel(text("apiModel")) :
             modelLabel(text("translation")) + (text("local") == "ready" ? " · " + text("device").ToUpperInvariant() :
@@ -136,6 +137,13 @@ internal static partial class DesktopApp {
             text("song")=="off" ? "已关闭歌声检测。可以切回本机检测，或开启联网识曲。" :
             "当前只检测歌声和翻译唱词。点「仅本机 · 不识曲」可选网易云翻唱识别。";
         if (active && text("song") != "off" && text("message").Length > 0) help = text("message");
+        button("SongMode").Visibility=button("Import").Visibility=quietScene?Visibility.Collapsed:Visibility.Visible;
+        if(quietScene){
+            detail=meetingScene?"日企会议  ·  仅本机":"学习提示";
+            help=text("sceneHint");
+            button("Personal").IsEnabled=false;
+            button("Personal").Content="直播学习 · 暂停";
+        } else if(options.personal!=null)button("Personal").Content=options.personal.enabled?"个人学习 · 开":"个人学习 · 关";
         label("Detail", downloading ? "正在下载并校验" : message.Length > 0 ? "服务提示" : detail);
         label("Hint", downloading ? text("progress") : message.Length > 0 ? message : help);
     }
@@ -177,6 +185,7 @@ internal static partial class DesktopApp {
         m.Items.Add(item);
     }
     static void wire() {
+        button("Scenes").Click+=(s,e)=>showScenes();
         button("Personal").Click += (s,e)=>showPersonal();
         button("Models").Click += (s,e)=> showModels(false);
         button("Rows").Click += (s,e)=> rowMenu();
@@ -274,6 +283,7 @@ internal static partial class DesktopApp {
         if (!changed.Wait(5000) || changed.Result == null || !changed.Result.Contains("\"mode\":\"live\""))
             throw new Exception("Host control failed.");
         checkPersonalControl();
+        checkScenes(output);
     }
     [DllImport("user32.dll")] static extern bool IsIconic(IntPtr handle);
     [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr handle, int cmd);

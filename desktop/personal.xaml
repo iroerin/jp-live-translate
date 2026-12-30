@@ -54,7 +54,7 @@
     <Border Background="#16223A" CornerRadius="14" Padding="16,14">
       <StackPanel>
         <CheckBox x:Name="Enabled" Content="跨场学习口癖和语气，应用个人译法" Foreground="#F1F5FF" FontWeight="DemiBold" FontSize="16" Padding="6,0" VerticalContentAlignment="Center" Cursor="Hand"/>
-        <TextBlock Text="当前 Windows 账户的所有直播共用一份档案。仅在本机加密保存短语、译法和统计，不存录音。取消勾选会暂停学习和应用，保留已有条目。" Foreground="#B5C4E2" TextWrapping="Wrap" FontSize="12" LineHeight="20" Margin="0,9,0,0"/>
+        <TextBlock Text="当前 Windows 账户的所有直播共用一份档案。仅在本机加密保存短语、译法及常见名字等统计，不存录音。取消勾选会暂停学习和应用，保留已有条目。" Foreground="#B5C4E2" TextWrapping="Wrap" FontSize="12" LineHeight="20" Margin="0,9,0,0"/>
         <TextBlock x:Name="Totals" Foreground="#80E4CF" FontSize="13" Margin="0,10,0,0"/>
       </StackPanel>
     </Border>

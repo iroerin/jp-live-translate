@@ -20,6 +20,7 @@ internal static partial class DesktopApp {
     }
     public sealed class Options {
         public PersonalData personal {get;set;}
+        public ScenePrefs scenes {get;set;}
         public string provider {get;set;}
         public Dictionary<string,ApiProfile> profiles {get;set;}
         public int lines {get;set;}
@@ -78,7 +79,7 @@ internal static partial class DesktopApp {
         chosen=(string)d["translation"];systemSource=(string)d["deviceMode"]=="system";
         cloudReady=(bool)d["cloudReady"];cloudModel=(string)d["apiModel"];
         installBusy=(bool)d["installing"];
-        if(systemSource)songOption=(string)d["song"];
+        if(systemSource)songOption=(string)d["liveSong"];
         lastProbe=Convert.ToInt32(d["probeSeq"]);
         if(panel!=null && waitingForProbe>0 && lastProbe>=waitingForProbe) {
             string message=(string)d["probeStatus"];
@@ -107,7 +108,7 @@ internal static partial class DesktopApp {
             options.profiles.TryGetValue(options.provider??"",out selected);
             canWrite=true;
             sendObject(new{action="preferences",lines=Math.Min(6,Math.Max(1,options.lines)),
-                 showSource=options.showSource,song=options.song,engine=options.engine,api=selected,personal=options.personal});
+                 showSource=options.showSource,song=options.song,engine=options.engine,api=selected,personal=options.personal,scenes=options.scenes});
         } catch {
             canWrite=false;
             options=new Options();
@@ -137,7 +138,7 @@ internal static partial class DesktopApp {
     static void packEvents(string[] args) {
         foreach(var t in tiers) {
             var pack=t;
-            var wake=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\JPTranslate013-"+pack[0]);
+            var wake=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\JPTranslate014-"+pack[0]);
             requests.Add(wake);
             ThreadPool.RegisterWaitForSingleObject(wake,(state,timedOut)=>{
                 if(!closing)window.Dispatcher.BeginInvoke(new Action(()=>requestPack(pack)));
@@ -177,10 +178,10 @@ internal static partial class DesktopApp {
             menu.Items.Add(item);
         }
         menu.Items.Add(new Separator());
-        if(cloudReady) choice(menu,"在线 API    "+trimModel(cloudModel),"engine cloud",true);
+        if(!meetingScene && cloudReady) choice(menu,"在线 API    "+trimModel(cloudModel),"engine cloud",true);
         var api=new MenuItem{Header="配置在线 API…",Padding=new Thickness(10,6,12,6)};
         api.Click+=(s,e)=>showModels(true);menu.Items.Add(api);
-        choice(menu,"Bing   ·   将文字发送给 Microsoft","engine bing",true);
+        if(!meetingScene)choice(menu,"Bing   ·   将文字发送给 Microsoft","engine bing",true);
         choice(menu,"只显示日文","engine source",true);
         menu.PlacementTarget=button("Translate");menu.IsOpen=true;
     }
@@ -228,6 +229,7 @@ internal static partial class DesktopApp {
         note("使用当前 Windows 账户加密保存在本机，密钥不会放入发布包。");
     }
     static void handleApi(bool test, bool activate) {
+        if(meetingScene && (activate || test)){note("日企会议只用离线模型，请切换场景后再使用在线 API。");return;}
         var provider=providers[option<ComboBox>("Provider").SelectedIndex];
         string address=option<TextBox>("Endpoint").Text.Trim().TrimEnd('/');
         string model=option<TextBox>("ModelId").Text.Trim();

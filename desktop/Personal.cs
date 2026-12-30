@@ -19,7 +19,12 @@ internal static partial class DesktopApp {
         public int count {get;set;}
         public int votes {get;set;}
     }
+    public sealed class KnownName {
+        public string name {get;set;}
+        public int count {get;set;}
+    }
     public sealed class PersonalData {
+        public List<KnownName> names {get;set;}
         public bool enabled {get;set;}
         public int sessions {get;set;}
         public int uses {get;set;}
@@ -108,7 +113,7 @@ internal static partial class DesktopApp {
         var p=options.personal;
         member<CheckBox>("Enabled").IsChecked=p.enabled;
         member<TextBlock>("Totals").Text=String.Format("累计 {0} 场     ·     可用 {1} 条     ·     已应用 {2} 次",p.sessions,p.rows.Count(r=>r.ready),p.uses);
-        member<TextBlock>("Used").Text=p.rows.Count+" / 96";
+        member<TextBlock>("Used").Text=(p.names!=null?p.names.Count+" 个常见名字    ·    ":"")+p.rows.Count+" / 96";
         var list=member<ListBox>("Phrases");
         var selected=selectedRow();
         var empty=member<TextBlock>("Empty");

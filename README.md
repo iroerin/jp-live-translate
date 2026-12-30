@@ -11,6 +11,55 @@ Windows x64 桌面应用与 DeepSeek Harness 插件。桌面版可以直接听�
 3. 播放直播，点 **开始翻译**。默认打开置顶悬浮字幕，主窗口可以最小化。可拖动字幕、调节背景、开关鼠标穿透。点 **停止翻译** 可停止采集并收起自动打开的字幕。
 4. 默认的 **系统播放声** 通过 Windows WASAPI 读取默认播放设备，不使用麦克风。它也会听到其他应用和通知，请留意私人通话等声音。需要单独听某个网页时，停止采集，点音源切到 **Chrome 标签页**，选择要分享的标签页并勾选分享音频。该模式有 Chrome 的授权和共享提示。
 
+## 桌面版场景包
+
+主窗口底部点 **场景 · 通用直播**。停止翻译后选择场景，程序自动保存选择。六个场景已随桌面版安装，也可以[单独下载全部 JSON 词表](https://github.com/iroerin/jp-live-translate/releases/download/v0.14.0/JP-Scene-Packs-v0.14.0.zip)。
+
+| 场景 | 用途 |
+| --- | --- |
+| [通用直播](packs/live.json) | 公开版默认。直播术语、游戏杂谈、个人势和其他社团。 |
+| [彩虹社](packs/niji.json) | 优先使用常用中文名，没有可靠译名时保留官方名。结合读音、称呼和联动语境辨别主播与组合。 |
+| [hololive](packs/holo.json) | 主播、组合、读音和常用昵称。 |
+| [VSPO!](packs/vspo.json) | 成员姓名、日语读音和社团名称。 |
+| [日语学习](packs/study.json) | 侧重敬语、时态、否定和疑问。主窗口提示常见句型，可配合中日对照字幕。 |
+| [日企会议](packs/meeting.json) | 商务礼貌表达、会议纪要、交期和报价等术语。仅允许本地模型或日文识别，不调用在线翻译和识曲。 |
+
+学习和会议会停用歌回辅助，暂停直播口癖的学习与应用。切回直播包会恢复之前的歌回偏好。会议包沿用选定音源，默认只听电脑播放的声音，不会自动加入会议或收录自己的麦克风。轻量翻译模型主要依靠词表和固定译法，大模型还会调整翻译指令。请核对会议中的金额、日期、责任人等重要内容。
+
+### 更新主播名单
+
+社团包中点 **联网更新名单**。程序只请求对应社团的公开页面，在本机匹配姓名，不把字幕、音频、用户词条或 API 密钥发给名单网站。更新失败时继续使用之前的名单或内置词表。名单仅缓存在当前 Windows 用户的本机目录，不随公开包分发。此操作独立于在线翻译和联网识曲。
+
+- [彩虹社官网](https://www.nijisanji.jp/talents)提供原名和英文名。中文名用[彩虹社 Wiki 中文表记](https://wikiwiki.jp/nijisanji/メンバーデータ一覧/中国語表記)与官网姓名匹配，[组合索引](https://wikiwiki.jp/nijisanji/ユニットページの最終更新日時一覧)只作为候选，出现组合或联动线索时才使用。社区整理的译名和组合可能有误。
+- [hololive 官网](https://hololive.hololivepro.com/talents/)和 [VSPO! 官网](https://vspo.jp/member/)用于补充各自的名单。部分日语读音由罗马字推算，昵称和同音词仍可能漏认或误判。
+- 开启个人学习后，仅在日常对话中统计匹配到的常见名字，最多 64 个。重复 3 次后可结合其他称呼线索辅助判断简称。清空档案会清除这些计数。个人词表和翻译档案保存在当前账户的加密设置中，独立于公开名单。
+
+### 制作或分享词表
+
+先选对应场景，填写 **日文或识别写法** 和 **指定中文或保留原名**，点 **保存词条**。也可搜索一个名字直接修改。自定义词优先于公开名单。**重置本包** 只会移除当前场景的自定义词。
+
+**导入词表** 接受 UTF-8 JSON，最多 128 KB，每个场景最多 128 条自定义词。导入只合并词条，同名以新值为准，不改变场景功能，不运行第三方代码。**导出自定义** 保存当前场景的自定义词条明文，分享前请检查机密信息。
+
+~~~json
+{
+  "format": "jp-live-pack/1",
+  "title": "示例",
+  "terms": [
+    ["こめつぶ先生", "米粒老师", "コメツブ先生", "", "name"],
+    ["定例会", "例会"],
+    ["承知いたしました", "明白了。", "", "", "exact"]
+  ]
+}
+~~~
+
+数组前两项依次为原文和译文。后面三项可选，依次为别名、需要称呼等线索的别名、类型。多个别名用竖线分隔。类型包括普通词 `term`、人名 `name`、组合 `group`、需要上下文的组合 `unit`、整句 `exact` 和学习提示 `hint`。其他场景的提示词不会改变当前翻译风格。
+
+## 日语断句
+
+翻译时，单独切出来的「で」「で。」「で？」不立即送给模型。若主播紧接着说下去，程序会根据上一句的结尾和下一句判断是否承接。离线模式可把附近的常见地点、工具等短词接回原句，例如「学校」＋「で」＋「待ち合わせしよう」。在线模式不会为此额外上传上一句。只有前文像完整陈述、识别出的「で？」后又持续安静时，才会单独显示「然后呢？」。
+
+已确认字幕保持原样，普通句子不增加等待时间。该处理默认开启，独立于个人学习。仅识别日文、歌声转写和已匹配的歌词保持原有处理方式。
+
 ## 笑声、杂音与个人学习
 
 桌面版和插件默认处理非语音片段。连续的明确笑声只出一次 **（笑）**，尽量过滤咳嗽、静音和短促敲击，不送去翻译。边笑边说时保留对白。歌回跟词时优先显示歌词。直播混音、很轻的人声和连续拟声词可能误判。
@@ -23,14 +72,14 @@ Windows x64 桌面应用与 DeepSeek Harness 插件。桌面版可以直接听�
 
 ## 四档离线翻译与悬浮字幕
 
-先解压 [Windows x64 主程序](https://github.com/iroerin/jp-live-translate/releases/download/v0.13.0/JP-Live-Translate-v0.13.0-windows-x64.zip)。下面是四个可选下载入口，均不含权重。
+先解压 [Windows x64 主程序](https://github.com/iroerin/jp-live-translate/releases/download/v0.14.0/JP-Live-Translate-v0.14.0-windows-x64.zip)。下面是四个可选下载入口，均不含权重。
 
 | 档位 | 模型与翻译权重大小 | GitHub 下载入口 |
 | --- | --- | --- |
-| CPU 轻量 | OPUS-MT INT8，约 80 MB | [下载 OPUS](https://github.com/iroerin/jp-live-translate/releases/download/v0.13.0/JP-Model-CPU-Lite-OPUS.exe) |
-| CPU 高配 | [混元翻译 1.8B](https://huggingface.co/tencent/HY-MT1.5-1.8B-GGUF)，约 1.1 GB | [下载 HY-MT](https://github.com/iroerin/jp-live-translate/releases/download/v0.13.0/JP-Model-CPU-High-HY-MT.exe) |
-| GPU 轻量 | [Qwen3 4B Instruct](https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF)，约 2.3 GB | [下载 Qwen3](https://github.com/iroerin/jp-live-translate/releases/download/v0.13.0/JP-Model-GPU-Lite-Qwen3.exe) |
-| GPU 高配 | Sakura GalTransl 7B，约 4.3 GB | [下载 Sakura](https://github.com/iroerin/jp-live-translate/releases/download/v0.13.0/JP-Model-GPU-High-Sakura.exe) |
+| CPU 轻量 | OPUS-MT INT8，约 80 MB | [下载 OPUS](https://github.com/iroerin/jp-live-translate/releases/download/v0.14.0/JP-Model-CPU-Lite-OPUS.exe) |
+| CPU 高配 | [混元翻译 1.8B](https://huggingface.co/tencent/HY-MT1.5-1.8B-GGUF)，约 1.1 GB | [下载 HY-MT](https://github.com/iroerin/jp-live-translate/releases/download/v0.14.0/JP-Model-CPU-High-HY-MT.exe) |
+| GPU 轻量 | [Qwen3 4B Instruct](https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF)，约 2.3 GB | [下载 Qwen3](https://github.com/iroerin/jp-live-translate/releases/download/v0.14.0/JP-Model-GPU-Lite-Qwen3.exe) |
+| GPU 高配 | Sakura GalTransl 7B，约 4.3 GB | [下载 Sakura](https://github.com/iroerin/jp-live-translate/releases/download/v0.14.0/JP-Model-GPU-High-Sakura.exe) |
 
 点「中日对照 · 2 组」可选 1 到 6 组悬浮字幕。每组上方是中文译文，下方是对应的日文原文，两行一起滚动。长句单独缩放。取消「每行译文下方显示日文原文」可只看译文。稳定字幕只显示定稿，实时草稿会在句尾修订。
 
@@ -101,6 +150,8 @@ GitHub 发布页也提供四个 JP-Model 开头的入口。先打开同一版本
 pnpm install --frozen-lockfile
 node tests/captioning-test.mjs
 node tests/sound-filter.mjs
+node tests/speech-context.mjs
+node tests/scenes-test.mjs
 node tests/personal-test.mjs
 node tests/song-test.mjs
 node tests/song-transitions.mjs

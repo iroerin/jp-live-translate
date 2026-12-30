@@ -20,13 +20,13 @@ import { normalizeCaptionText, normalizeJapaneseSource } from './captioning.js'
 export const ENGINES = ['auto', 'compact', 'hy', 'qwen', 'sakura', 'cloud', 'dsh', 'bing']
 export const LLAMA_ENGINES = ['auto','hy','qwen','sakura']
 export const ENGINE_LABELS = {
-  personal:'个人译法',
+  scene:'场景词表',context:'上下文',personal:'个人译法',
   auto:'自动', compact:'CPU 轻量 · OPUS', hy:'CPU 高配 · 混元', qwen:'GPU 轻量 · Qwen3', cloud:'在线 API',
   sakura: '本地 Sakura',
   dsh: 'DSH 当前模型',
   bing: 'Bing 基础翻译',
 }
-export const ENGINE_SHORT = { personal:'个人译法', hy:'混元 · CPU',qwen:'Qwen3 · GPU',cloud:'在线 API',compact: '轻量本地', lyrics: '双语歌词', sakura: 'Sakura', dsh: 'DSH 模型', bing: 'Bing', auto: '自动' }
+export const ENGINE_SHORT = { scene:'场景词表',context:'上下文',personal:'个人译法', hy:'混元 · CPU',qwen:'Qwen3 · GPU',cloud:'在线 API',compact: '轻量本地', lyrics: '双语歌词', sakura: 'Sakura', dsh: 'DSH 模型', bing: 'Bing', auto: '自动' }
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 export const DEFAULT_SAKURA_MODEL = join(HERE, 'models', 'llm', 'Sakura-Galtransl-7B-v3.7-IQ4_XS.gguf')
@@ -476,7 +476,7 @@ export class SakuraService {
     this.stop()
   }
 
-  async translate(text, { history = [], signal, lyric = false, tone = '' } = {}) {
+  async translate(text, { history = [], signal, lyric = false, tone = '', scene = '' } = {}) {
     throwIfAborted(signal)
     if (this.phase !== 'ready' || !this.child) {
       const ok = await this.start()
@@ -486,21 +486,27 @@ export class SakuraService {
     const child = this.child
     // Only fixed sentence particles from the local profile can enter a prompt.
     const toneHint=!lyric && tone ? ' 本句出现了常用句尾，语境合适时用“'+tone+'”保留口语语气。' : ''
+    const domain=scene==='meeting'?'这是日企会议，请译为正式、精确的简体中文。保留日期、数量、金额、责任主体和未确定的语气。':
+      scene==='study'?'请按原文译成简体中文以供日语学习。忠实保留时态、礼貌程度、否定、省略和疑问，不加网络用语。':''
+    const keep=/VT0[1-8]/u.test(text)?' 原文中的 VT01 等编号代表专名，逐个原样保留，不得拆开或省略。':''
     const timeout = timeoutSignal(signal, this.device === 'cpu' ? 25000 : 12000)
     try {
       const response = await fetch(`http://127.0.0.1:${this.port}/v1/chat/completions`, {
         method: 'POST', signal: timeout.signal,
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${this.apiKey}` },
         body: JSON.stringify({
-          model:this.profile, messages:this.profile==='hy' ? [
-            {role:'user',content:toneHint+'将以下文本翻译为简体中文，注意只需要输出翻译后的结果，不要额外解释：\n\n'+text},
+          model:this.profile, messages:domain ? [
+            {role:'system',content:domain+keep+'只输出本句译文。'},
+            {role:'user',content:text},
+          ] : this.profile==='hy' ? [
+            {role:'user',content:toneHint+keep+'将以下文本翻译为简体中文，注意只需要输出翻译后的结果，不要额外解释：\n\n'+text},
           ] : this.profile==='qwen' ? [
-            {role:'system',content:'将日语直播原文翻译成简体中文。只输出本句译文，不要解释或补充。人名保持原样。'+toneHint},
+            {role:'system',content:'将日语直播原文翻译成简体中文。只输出本句译文，不要解释或补充。人名保持原样。'+toneHint+keep},
             {role:'user',content:text},
           ] : lyric ? [
             { role: 'system', content: LYRIC_STYLE },
             { role: 'user', content: '将以下歌词从日文翻译成简体中文：\n' + text },
-          ] : buildSakuraMessages(text, history, toneHint),
+          ] : buildSakuraMessages(text, history, toneHint+keep),
           temperature: this.profile==='sakura' ? 0.3 : 0.1, top_p: 0.8, repeat_penalty: 1.1, repeat_last_n: 128, seed: -1,
           max_tokens: this.profile==='sakura'?384:Math.min(240,Math.max(56,text.length*3)), stream: false, chat_template_kwargs: { enable_thinking: false },
         }),

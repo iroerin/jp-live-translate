@@ -5,6 +5,7 @@ import { existsSync } from 'node:fs'
 import { SystemAudio } from './system-audio.js'
 import { hasCompact } from '../compact.js'
 import { PersonalStyle } from '../personal.js'
+import { SceneBook } from './scenes.js'
 import { songModes } from '../song-session.js'
 import { mount } from '../index.js'
 import { DEFAULT_SAKURA_MODEL, DEFAULT_SAKURA_ENGINE, CPU_SAKURA_ENGINE } from '../translator.js'
@@ -15,6 +16,8 @@ import { randomUUID } from 'node:crypto'
 const privateToken=randomUUID()
 const cloud=new Cloud()
 const personal=new PersonalStyle()
+const scenes=new SceneBook()
+let sentScenes=0,liveSong='local',sceneSave=0,sceneError=false
 let sentProfile=0,personalEdit=0,personalNote=''
 let offline=available(), probeStatus='', probeSeq=0, download
 let receivedPreferences=false, lastNotice="", noticeTime=0
@@ -66,7 +69,7 @@ const localInstalled = existsSync(process.env.JP_TRANSLATE_SAKURA_MODEL || DEFAU
   (existsSync(process.env.JP_TRANSLATE_SAKURA_ENGINE || DEFAULT_SAKURA_ENGINE) ||
    existsSync(process.env.JP_TRANSLATE_SAKURA_CPU_ENGINE || CPU_SAKURA_ENGINE))
 mount({
-  cloud, personal, packs:()=>offline, defaultSong:()=>songMode, localInstalled, trusted:req=>req.headers['x-jp-control']===privateToken, connect: (get, accept) => { snapshot = get; acceptPcm = accept },
+  cloud, personal, scenes, packs:()=>offline, defaultSong:()=>scenes.quiet?'off':songMode, localInstalled, trusted:req=>req.headers['x-jp-control']===privateToken, connect: (get, accept) => { snapshot = get; acceptPcm = accept },
   webServer: { getOrigin: () => origin, register(spec) { route = spec; return () => { route = null } } },
   effect(fn) { dispose = fn() },
 }, true)
@@ -82,6 +85,9 @@ function status() {
   const asrOK = !needed.some(([p]) => !p.startsWith('song-tags/') && !p.startsWith('opus-ja-zh/'))
   const detail = {
     personalRevision:personal.revision, personalEdit, personalNote,
+    sceneId:scenes.id,sceneTitle:scenes.title,sceneMessage:scenes.message,sceneError,sceneBusy:scenes.busy,
+    sceneRevision:scenes.revision,sceneSave,liveSong:scenes.quiet?liveSong:songMode,
+    sceneHint:scenes.quiet?scenes.hint(e?.source):'',
     shell, base: origin, active: s.capture.active, asr: s.asr.phase, ready: asrOK, missing: needed.filter(([name])=>!offline.length || !name.startsWith('opus-ja-zh/')).length,
     installed: localInstalled || offline.includes('sakura'), compact:compactInstalled, packs:offline,
     cloudReady:cloud.enabled, apiModel:cloud.config?.model||'', assist:!!cloud.config?.songAssist, probeStatus, probeSeq,
@@ -104,6 +110,10 @@ function status() {
   if (next !== last) {
     // No profile data in the HTTP API. Send changed snapshots only to
     // the desktop parent's private pipe for DPAPI persistence.
+    if (scenes.revision!==sentScenes) {
+      detail.sceneInfo=scenes.snapshot()
+      sentScenes=scenes.revision
+    }
     if (personal.revision!==sentProfile) {
       detail.personal=personal.snapshot()
       sentProfile=personal.revision
@@ -117,6 +127,13 @@ async function post(path, data = {}) {
     body: JSON.stringify(data), signal: AbortSignal.timeout(path==='/song'?28500:6000) })
   const answer = await response.json()
   if (!response.ok || !answer.ok) throw Error(answer.message || answer.error || '操作失败')
+}
+async function sceneMode() {
+  songMode=scenes.quiet?'off':liveSong
+  if(scenes.quiet)queuedLyrics=null
+  const s=snapshot()
+  if(scenes.meeting && !['compact','hy','qwen','sakura'].includes(s.settings.engine))
+    await command('engine '+(offline[0]||'source'))
 }
 async function command(cmd) {
   if (cmd === 'quit') return close()
@@ -141,6 +158,7 @@ async function command(cmd) {
   }
   if (cmd.startsWith('engine ')) {
     const engine = cmd.slice(7)
+    if (scenes.meeting && ['bing','cloud'].includes(engine)){notice='日企会议只使用本地模型。';status();return}
     if (engine === 'source') await post('/settings', {translate:false})
     else if (engine==='bing'||(engine==='cloud'&&cloud.enabled)||offline.includes(engine)||engine==='sakura'&&localInstalled) await post('/settings', {engine,translate:true})
     else notice='该引擎尚未就绪，请先配置或下载。'
@@ -151,7 +169,7 @@ async function command(cmd) {
   if (cmd === 'autoOverlay') autoOverlay = !autoOverlay
   if (cmd === 'through') await post('/lyrics/settings',{clickThrough:!s.lyrics.clickThrough})
   if (cmd.startsWith('opacity ')) await post('/lyrics/settings',{backgroundOpacity:Number(cmd.slice(8))})
-  if (cmd.startsWith('song ')) {
+  if (!scenes.quiet && cmd.startsWith('song ')) {
     const mode = cmd.slice(5)
     if (songModes.includes(mode)) {
       songMode = mode
@@ -164,12 +182,34 @@ async function command(cmd) {
     if (args.action==='preferences' && !receivedPreferences && !s.capture.active) {
       receivedPreferences=true
       personal.restore(args.personal)
-      if(songModes.includes(args.song)) songMode=args.song
+      scenes.restore(args.scenes,process.env.JP_INITIAL_SCENE)
+      if(songModes.includes(args.song))liveSong=args.song
+      await sceneMode()
       if(args.api)cloud.set(cloudSettings(args.api))
       await post('/lyrics/settings',{lines:args.lines,showSource:args.showSource})
-      if(args.engine && (offline.includes(args.engine)||args.engine==='cloud'&&cloud.enabled||args.engine==='source'))
+      if(args.engine && (offline.includes(args.engine)||args.engine==='cloud'&&cloud.enabled&&!scenes.meeting||args.engine==='source'))
         await command('engine '+args.engine)
       else if(!compactInstalled && !localInstalled && offline.length) await command('engine '+offline[0])
+    } else if (args.action==='scenes' && receivedPreferences) {
+      sceneError=false
+      try{
+        if(scenes.busy)throw Error('正在更新名单，请稍候。')
+        if(args.op==='sync'){
+          const pending=scenes.sync(abort.signal)
+          status();await pending
+        }else{
+          if(args.op==='choose'){
+            if(s.capture.active||toggling||s.translation.pending)throw Error('请先停止翻译，等当前句翻译结束后再切换。')
+            if(!scenes.quiet)liveSong=songMode
+          }
+          scenes.edit(args)
+          if(args.op==='choose')await sceneMode()
+          sceneSave++
+        }
+      }catch(e){
+        sceneError=true
+        scenes.message=args.op==='sync'?'联网更新失败，继续使用原有名单。':e.message
+      }
     } else if (args.action==='personal' && receivedPreferences) {
       try { personal.edit(args);personalNote='' }
       catch (e) { personalNote=e.message }
@@ -181,13 +221,13 @@ async function command(cmd) {
       catch(e){if(probeSeq===seq)probeStatus=e.message}
     } else if (args.action==='cloudSet'){
       cloud.set(cloudSettings(args))
-      if(args.activate) await command('engine cloud')
+      if(args.activate && !scenes.meeting) await command('engine cloud')
       notice=args.activate?'已切换为在线翻译。':'API 设置已更新。'
     } else if (args.action==='cloudClear'){
       cloud.set(null)
       if(s.settings.engine==='cloud') await command('engine '+(compactInstalled?'compact':'source'))
       notice='已清除在线模型配置。'
-    } else if (args.action === 'import') {
+    } else if (!scenes.quiet && args.action === 'import') {
       if (songMode === 'off') {
         songMode='local'
         if (sound.session) await songAction('mode',{mode:songMode})

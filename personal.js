@@ -24,6 +24,7 @@ export class PersonalStyle {
     this.revision=this.generation=0
     this.session=''
     this.counted=false
+    this.names=new Map()
     this.rows=new Map()
     this.pending=new Map()
     this.enabled=false
@@ -31,6 +32,10 @@ export class PersonalStyle {
   }
 
   restore(saved) {
+    this.names.clear()
+    for(const row of (Array.isArray(saved?.names)?saved.names:[]).slice(0,64)){
+      if (typeof row?.name==='string' && row.name.length<=46) this.names.set(row.name,count(row.count))
+    }
     this.rows.clear()
     this.pending.clear()
     this.counted=false
@@ -51,7 +56,18 @@ export class PersonalStyle {
 
   snapshot() {
     return {enabled:this.enabled,sessions:this.sessions,uses:this.uses,
+      ...(this.names.size?{names:[...this.names].map(([name,count])=>({name,count}))}:{}),
       rows:[...this.rows.values()].map(row=>({...row,ready:ready(row)}))}
+  }
+
+  familiar(name){return this.enabled && this.session && (this.names.get(name)||0)>=3}
+  noteNames(list,generation){
+    if(!this.enabled || !this.session || !list?.length || generation!==this.generation)return
+    for(const name of new Set(list)){
+      this.names.set(name,count((this.names.get(name)||0)+1))
+      if(this.names.size>64)this.names.delete(this.names.keys().next().value)
+    }
+    this.revision++
   }
 
   begin(id) {

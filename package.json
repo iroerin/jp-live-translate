@@ -1,6 +1,6 @@
 {
   "name": "@local/jp-live-translate",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "private": true,
   "type": "module",
   "description": "Japanese live captions and Chinese translation for Windows and DeepSeek Harness.",
@@ -23,6 +23,7 @@
     "song-catalog.js",
     "song-session.js",
     "sound-events.js",
+    "speech-context.js",
     "personal.js",
     "song-lines.js",
     "cover-match.js",

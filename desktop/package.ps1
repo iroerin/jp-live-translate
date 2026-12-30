@@ -26,9 +26,10 @@ function Copy-ReleaseFile([string]$relative) {
     Copy-Item -LiteralPath (Join-Path $root $relative) -Destination $dest
 }
 $files = @($exe, 'package.json','index.js','asr-worker.js','recognition.js','local-resources.js',
-    'audio-worklet.js','song-worker.js','song-catalog.js','song-session.js','song-lines.js','cover-match.js','sound-events.js','personal.js','translator.js',
+    'audio-worklet.js','song-worker.js','song-catalog.js','song-session.js','song-lines.js','cover-match.js','sound-events.js','speech-context.js','personal.js','translator.js',
     'captioning.js','lyrics-overlay.ps1','helper.js','helper.html','helper.css','icon.svg','README.md',
-    'desktop\host.js','desktop\models.js','desktop\system-audio.js','desktop\cloud.js','desktop\offline.js','desktop\unpack.py','compact.js','compact-worker.py',
+    'desktop\host.js','desktop\scenes.js','desktop\rosters.js','desktop\models.js',
+    'packs\live.json','packs\niji.json','packs\holo.json','packs\vspo.json','packs\study.json','packs\meeting.json','desktop\system-audio.js','desktop\cloud.js','desktop\offline.js','desktop\unpack.py','compact.js','compact-worker.py',
     'runtime\wasapi\SystemAudio.exe','runtime\wasapi\NAudio.Core.dll','runtime\wasapi\NAudio.Wasapi.dll',
     'runtime\netease\afp.wasm','runtime\netease\sandbox.bundle.cjs','desktop\notices\ncm-audio-recognize.txt',
     'desktop\notices\naudio.txt','desktop\notices\ctranslate2.txt','desktop\notices\sentencepiece.txt',
@@ -76,6 +77,9 @@ foreach ($dist in 'ctranslate2-4.6.3','sentencepiece-0.2.1','numpy-2.2.6','pyyam
 & "$target\$py\python.exe" -I -B -X utf8 -c "from ctranslate2 import Translator; from sentencepiece import SentencePieceProcessor"
 if ($LASTEXITCODE -ne 0) { throw 'Incomplete portable translation runtime' }
 [IO.Compression.ZipFile]::CreateFromDirectory($target,$zip,[IO.Compression.CompressionLevel]::Optimal,$true)
+# Share the six plain JSON templates separately, using the same allowlist.
+$sceneZip = Join-Path $stage "JP-Scene-Packs-v$version.zip"
+[IO.Compression.ZipFile]::CreateFromDirectory((Join-Path $target 'packs'),$sceneZip,[IO.Compression.CompressionLevel]::Optimal,$true)
 $sum = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
 [IO.File]::WriteAllText("$zip.sha256", $sum + '  ' + $label + ".zip" + [Environment]::NewLine,[Text.Encoding]::ASCII)
 # A launcher contains only a profile ID and the expected SHA-256 of this build.
