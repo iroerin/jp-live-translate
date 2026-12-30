@@ -16,7 +16,7 @@ using System.Runtime.InteropServices;
 
 [assembly:System.Reflection.AssemblyTitle("日语同传")]
 [assembly:System.Reflection.AssemblyProduct("JP Live Translate")]
-[assembly:System.Reflection.AssemblyVersion("0.11.0.0")]
+[assembly:System.Reflection.AssemblyVersion("0.12.0.0")]
 
 internal static partial class DesktopApp {
     static readonly string root = AppDomain.CurrentDomain.BaseDirectory;
@@ -58,7 +58,7 @@ internal static partial class DesktopApp {
         label("Status", downloading ? "正在下载" : !ready ? "需要模型" : active ?
           (native ? (yes("inputReady") ? "正在听系统播放声" : "正在连接音频设备") : "正在听标签页") : "待机");
         field<System.Windows.Shapes.Ellipse>("Dot").Fill = paint(!ready ? "#F7C67C" : active ? "#56EBC5" : "#95B5FF");
-        label("Headline", text("title").Length > 0 ? "♫   " + text("title") + (text("artist").Length > 0 ? "  ·  " + text("artist") : "") : yes("singing") ? "♫   歌声转写" : yes("draft") ? "实时草稿" : hasText && !active ? "上次字幕" : "实时字幕");
+        label("Headline", text("title").Length > 0 ? (yes("tentative") ? "候选   " : "♫   ") + text("title") + (text("artist").Length > 0 ? "  ·  " + text("artist") : "") : yes("singing") ? "♫   歌声转写" : yes("draft") ? "实时草稿" : hasText && !active ? "上次字幕" : "实时字幕");
         string main = hasText ? text("text") : !ready ? "先下载识别和翻译模型" : active ? "正在聆听，等待第一句日语…" : system ? "播放日语直播，点一下开始翻译" : "只听一个 Chrome 标签页";
         if (field<TextBlock>("Translation").Text != main) {
             label("Translation", main);
@@ -102,7 +102,7 @@ internal static partial class DesktopApp {
             if (signature!=lastResults) {
                 lastResults=signature;
                 results.Items.Clear();
-                results.Items.Add("选择歌词版本");
+                results.Items.Add("自动对词中 · 可手动更换版本");
                 foreach (var row in (System.Collections.IEnumerable)d["results"]) {
                     var item=(Dictionary<string,object>)row;
                     results.Items.Add(item["title"] + "   ·   " + item["artist"]);
@@ -121,10 +121,16 @@ internal static partial class DesktopApp {
         if (online && active && text("stage").Length>0 && !yes("synced")) detail = text("stage") + (Convert.ToInt32(d["attempts"])>0 ? "   ·   第 " + d["attempts"] + " 次" : "");
         if (covers && active && !yes("synced") && Convert.ToInt32(d["attempts"])>0)
             detail = text("stage")+"   ·   指纹 "+d["attempts"]+" / 唱词 "+d["wordAttempts"];
+        if (active && yes("synced")) {
+            int seconds=Convert.ToInt32(d["elapsed"]);
+            detail=(yes("soft") ? "轻声跟随" : "同步中")+"  "+(seconds/60).ToString("00")+":"+(seconds%60).ToString("00")+
+                "   ·   第 "+text("lineNumber")+" / "+text("lineCount")+" 句";
+        } else if (active && yes("soft")) detail="轻声或间奏 · 保持歌回";
+        else if (active && yes("locating")) detail="正在定位唱到哪一句";
         field<TextBlock>("Headline").ToolTip = text("title");
         string help = !ready ? "下载语音和本地翻译模型后即可使用，已有文件会保留。" :
             !system ? "标签页模式请在 Chrome 分享页面调整歌回与字幕设置。" :
-            covers ? "先用指纹匹配。未命中时，每次最多用两句日文向网易云找歌，在本机核对歌词进度。" :
+            covers ? "先匹配指纹，未命中时用最多两句日文向网易云找歌。自动选版本并定位，轻唱时保持歌回。" :
             online ? "开唱后自动匹配音频指纹。直播翻唱可切换「网易云 · 翻唱」，也可以按歌名查词。" :
             text("song")=="off" ? "已关闭歌声检测。可以切回本机检测，或开启联网识曲。" :
             "当前只检测歌声和翻译唱词。点「仅本机 · 不识曲」可选网易云翻唱识别。";

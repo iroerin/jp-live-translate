@@ -280,13 +280,18 @@
     const online = ['auto','netease','netease-cover'].includes(mode)
     $('songMode').disabled = !supported || songBusy || starting
     $('songOptions').hidden = !active
-    $('songTrack').textContent = active && state?.title ? [state.title, state.artist].filter(Boolean).join(' · ') : ''
+    $('songTrack').textContent = active && state?.title ? (state.tentative ? '候选 · ' : '')+[state.title, state.artist].filter(Boolean).join(' · ') : ''
     $('songStatus').textContent = !supported
       ? (appState ? '当前主程序仍是旧版，正常重开 DeepSeek 后即可使用歌回辅助。' : '正在连接…')
       : !active ? '说话时用普通同传，唱歌时可跟随歌词'
       : state?.message || (state?.singing ? '检测到歌声，继续按整句翻译' :
         (imported.length ? '已选 ' + imported.length + ' 份歌词，等待匹配唱词' :
           isSharing ? (online ? '正在本机检测歌声' : '导入日文或双语 LRC 后自动匹配唱词') : '开始采集后自动启用'))
+    if (state?.synced) {
+      const seconds=state.elapsed||0
+      $('songStatus').textContent=(state.soft?'轻声跟随':'同步中')+' · '+Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0')+
+        ' · 第 '+state.lineNumber+' / '+state.lineCount+' 句'
+    } else if (state?.soft) $('songStatus').textContent='轻声或间奏 · 保持歌回'
     $('songStatus').className = 'lyrics-status' + (state?.synced ? ' ready' : '')
     $('songPrivacy').textContent = mode === 'netease-cover'
       ? '先用网易云指纹识曲。未命中时仅向网易云发送最多两条本机识别的短句，每条最多 18 字。可能混入其他声音。识曲不发录音，不调用 AI 猜歌。非官方接入。'

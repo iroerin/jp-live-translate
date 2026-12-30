@@ -13,14 +13,14 @@ Windows x64 桌面应用与 DeepSeek Harness 插件。桌面版可以直接听�
 
 ## 四档离线翻译与悬浮字幕
 
-先解压 [Windows x64 主程序](https://github.com/iroerin/jp-live-translate/releases/download/v0.11.0/JP-Live-Translate-v0.11.0-windows-x64.zip)。下面是四个可选下载入口，均不含权重。
+先解压 [Windows x64 主程序](https://github.com/iroerin/jp-live-translate/releases/download/v0.12.0/JP-Live-Translate-v0.12.0-windows-x64.zip)。下面是四个可选下载入口，均不含权重。
 
 | 档位 | 模型与翻译权重大小 | GitHub 下载入口 |
 | --- | --- | --- |
-| CPU 轻量 | OPUS-MT INT8，约 80 MB | [下载 OPUS](https://github.com/iroerin/jp-live-translate/releases/download/v0.11.0/JP-Model-CPU-Lite-OPUS.exe) |
-| CPU 高配 | [混元翻译 1.8B](https://huggingface.co/tencent/HY-MT1.5-1.8B-GGUF)，约 1.1 GB | [下载 HY-MT](https://github.com/iroerin/jp-live-translate/releases/download/v0.11.0/JP-Model-CPU-High-HY-MT.exe) |
-| GPU 轻量 | [Qwen3 4B Instruct](https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF)，约 2.3 GB | [下载 Qwen3](https://github.com/iroerin/jp-live-translate/releases/download/v0.11.0/JP-Model-GPU-Lite-Qwen3.exe) |
-| GPU 高配 | Sakura GalTransl 7B，约 4.3 GB | [下载 Sakura](https://github.com/iroerin/jp-live-translate/releases/download/v0.11.0/JP-Model-GPU-High-Sakura.exe) |
+| CPU 轻量 | OPUS-MT INT8，约 80 MB | [下载 OPUS](https://github.com/iroerin/jp-live-translate/releases/download/v0.12.0/JP-Model-CPU-Lite-OPUS.exe) |
+| CPU 高配 | [混元翻译 1.8B](https://huggingface.co/tencent/HY-MT1.5-1.8B-GGUF)，约 1.1 GB | [下载 HY-MT](https://github.com/iroerin/jp-live-translate/releases/download/v0.12.0/JP-Model-CPU-High-HY-MT.exe) |
+| GPU 轻量 | [Qwen3 4B Instruct](https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF)，约 2.3 GB | [下载 Qwen3](https://github.com/iroerin/jp-live-translate/releases/download/v0.12.0/JP-Model-GPU-Lite-Qwen3.exe) |
+| GPU 高配 | Sakura GalTransl 7B，约 4.3 GB | [下载 Sakura](https://github.com/iroerin/jp-live-translate/releases/download/v0.12.0/JP-Model-GPU-High-Sakura.exe) |
 
 点「中日对照 · 2 组」可选 1 到 6 组悬浮字幕。每组上方是中文译文，下方是对应的日文原文，两行一起滚动。长句单独缩放。取消「每行译文下方显示日文原文」可只看译文。稳定字幕只显示定稿，实时草稿会在句尾修订。
 
@@ -39,12 +39,13 @@ GitHub 发布页也提供四个 JP-Model 开头的入口。先打开同一版本
 主窗口在「歌回辅助」右侧点开菜单，直播翻唱推荐选「网易云 · 翻唱」。新安装默认只在本机检测歌声。正常退出会记住选择。联网模式在检测到连续歌声后自动识曲，也可以点「识曲一次」。未命中会换一段重试，期间照常翻译。
 
 - 网易云 · 翻唱先尝试指纹。未命中时，程序在本机挑选最近的日文唱词，用网易云歌词检索找歌，每次最多两条，每条不超过 18 个字，间隔至少 20 秒。没有可用分句时会复用本机语音模型补听最近 5 秒。系统混音可能夹入其他应用的声音。该模式的识曲只使用网易云，不会调用 AI 猜歌，也不上传录音。翻译服务仍由你单独选择。
-- 主窗口显示指纹和唱词各自的查询次数。「候选待核对」表示已经查到可能的歌曲，正在本机核对唱词和时间顺序。未确认时保持普通同传，可以手动选择版本。「等待有效唱词」表示没有适合检索的新日文短句。
+- 查到候选后自动核对最近几句和先后顺序，匹配后显示歌名、时间和句数。标有「候选」时仍在定位，不需要点击。版本不对可以手动改选，程序立即回查刚才的唱词。重复副歌或相似版本暂时无法区分时，继续同传，等下一句再定位。
+- 歌词没有推进或语音分句被漏掉时，会利用最近 12 秒的本机音频缓冲重新定位，并保留普通字幕。连续轻唱、换气和短间奏会尽量保持歌回状态。辅助增益只用于本机歌声检测，系统音量不变。持续说话、明确的结束语或长时间静音会退出跟词。
 - 网易云 · 指纹接收本机生成的 6 秒音频指纹。命中后优先按歌曲编号查找日文和中文时间轴，再用本机识别的唱词校时。有歌名但进度未对上时，可以等下一句或手动跟词。
 - Shazam 接收音频指纹，LRCLIB 按歌名和歌手查词。
 - 各渠道独立，不自动切换。联网模式可能用主播明确报出的曲名查词，不上传原始音频。识曲为非官方接入，可能受地区、曲库或服务变更影响。
 
-翻唱、变调或清唱不保证识别成功。在「网易云 · 指纹」及 Shazam 模式中，可以另外勾选 API 设置里的「翻唱辅助」，允许指纹未命中时将最多三句唱词文字交给 AI 推测歌名。只有唱词匹配才自动跟随候选歌词。也可输入歌名点「查歌词」选择版本，或导入 UTF-8 的本地 LRC。需要时点「从首句跟词」手动开始，用「提前 2 秒」「推迟 2 秒」校时。双语歌词可直接显示中文，日文歌词用所选引擎翻译。恢复聊天后会退出跟词。
+翻唱、变调或清唱不保证识别成功。在「网易云 · 指纹」及 Shazam 模式中，可以另外勾选 API 设置里的「翻唱辅助」，允许指纹未命中时将最多三句唱词文字交给 AI 推测歌名。只有唱词匹配才自动跟随候选歌词。也可输入歌名点「查歌词」让程序核对版本，或导入 UTF-8 的本地 LRC。需要时点「从首句跟词」手动开始，用「提前 2 秒」「推迟 2 秒」校时。双语歌词可直接显示中文，日文歌词用所选引擎翻译。恢复聊天后会退出跟词。
 
 ## 模型和本地翻译
 
@@ -94,6 +95,7 @@ node tests/song-transitions.mjs
 .\desktop\prepare.ps1
 node tests/netease-test.mjs
 node tests/cover-search.mjs
+node tests/song-position.mjs
 node tests/api-test.mjs
 node tests/pressure-test.mjs
 .\desktop\package.ps1

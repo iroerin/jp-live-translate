@@ -38,8 +38,8 @@ export function searchPhrases(heard, now, since, recent = []) {
 
 function similarity(heard, ref) {
   const smaller = Math.min(heard.length,ref.length)
-  if (smaller < 6) return 0
   if (heard === ref) return 1
+  if (smaller < 6) return 0
   if (smaller >= 7 && (heard.includes(ref) || ref.includes(heard))) return .94
   if (Math.max(heard.length,ref.length) > smaller*1.65) return 0
   const grams = new Map()
@@ -53,52 +53,80 @@ function similarity(heard, ref) {
     const count=grams.get(pair)||0
     if (count) { matches++; grams.set(pair,count-1) }
   }
-  return 2*matches/(heard.length+ref.length-2)
+  const dice=2*matches/(heard.length+ref.length-2)
+  if (dice<.27 || dice>.89 || smaller<7 || heard.length>64 || ref.length>64) return dice
+  // A single wrong kana destroys two bigrams. Compare short near-matches
+  // by edit distance as well, without allocating a full distance matrix.
+  const row=Uint8Array.from({length:ref.length+1},(_,i)=>i)
+  for (let i=1;i<=heard.length;i++) {
+    let diagonal=row[0]
+    row[0]=i
+    for (let j=1;j<=ref.length;j++) {
+      const old=row[j]
+      row[j]=Math.min(row[j]+1,row[j-1]+1,diagonal+Number(heard[i-1]!==ref[j-1]))
+      diagonal=old
+    }
+  }
+  return Math.max(dice,1-row[ref.length]/Math.max(heard.length,ref.length))
 }
 
 // Match the same reference in chronological order. A repetition of a short
 // phrase, or two rival titles with identical evidence, must not start playback.
-export function verifyCover(tracks, heard, now) {
-  const samples = heard.slice(-4)
-    .filter(s => s.at<=now && now-s.at<=26000)
+export function verifyCover(tracks, heard, now, {trusted=false, automatic=false, expected=null}={}) {
+  const samples = heard.slice(-6)
+    .filter(s => s.at<=now && now-s.at<=28000)
     .map(s => ({...s, key:soundText(s.text).slice(0,64)}))
-    .filter(s => s.key.length>=6 && kana.test(s.key) && new Set(s.key).size>=5)
+    .filter(s => s.key.length>=4 && new Set(s.key).size>=4)
   if (!samples.length) return null
   const ranked = []
-  for (const track of tracks.slice(0,4)) {
-    let best = null
+  for (const track of tracks.slice(0,8)) {
     const previous = []
     for (const s of samples) {
       const found = []
       for (let i=0; i<track.lines.length; i++) {
-        const line=track.lines[i]
-        let ref=line.key
-        let score=similarity(s.key,ref)
-        // An uninterrupted vocal phrase may span two timestamped lines.
-        const next=track.lines[i+1]
-        if (next && next.at-line.at<7000 && s.key.length>=ref.length+3) {
+        const line=track.lines[i], next=track.lines[i+1]
+        let ref=line.key, end=i, score=similarity(s.key,ref)
+        if (next && next.at-line.at<8000 && s.key.length>=ref.length+3) {
           const both=ref+next.key
           const joined=similarity(s.key,both)
-          if (joined > score) {score=joined;ref=both}
+          if (joined > score) { score=joined; ref=both; end=i+1 }
         }
-        if (score < .65) continue
+        if (score<.61) continue
         const common=Math.min(s.key.length,ref.length)
-        const start=s.at-line.at-Math.min(6000,s.duration || 2000)
-        const anchor={sample:s,line,start,score}
+        const until=track.lines[end+1]?.at ?? track.lines[end].at+6800
+        const lag=Math.max(350, Math.min(6500,s.duration||2000,until-line.at-250))
+        const start=s.at-line.at-lag
+        const anchor={sample:s,line,start,score,i}
         found.push(anchor)
-        const prior=previous.find(p=>p.sample.key!==s.key && p.line.key!==line.key &&
-          p.line.at<line.at && p.sample.at<s.at && Math.abs(p.start-start)<=5800 && (score+p.score)/2>=.77)
-        if (!prior && (common<11 || score<.9 || new Set(s.key).size<7)) continue
-        const rank=prior ? 1+(score+prior.score)/2 : score
-        if (!best || rank>best.rank || (rank===best.rank && s.at>best.at))
-          best={track,start,rank,at:s.at}
+        // Two distinct, correctly ordered observations can disambiguate a
+        // repeated chorus and support a less exact transcription.
+        let support=0
+        for (const p of previous) {
+          if (p.sample.key===s.key || p.line.key===line.key || p.i>=i || s.at-p.sample.at<850) continue
+          const residual=Math.abs(p.start-start)
+          if (residual>5200 || (score+p.score)/2<.735) continue
+          support=Math.max(support,p.score*.5+.35-residual/18000)
+        }
+        const unique=new Set(s.key).size
+        const strong=common>=11 && score>=.9 && unique>=7
+        const clear=automatic && common>=8 && score>=.925 && unique>=6
+        const picked=trusted && ((common>=5 && score===1) || (common>=7 && score>=.79))
+        if (!support && !strong && !clear && !picked) continue
+        if (now-s.at>=14000 || now-start>track.lines.at(-1).at+7000) continue
+        const near=Number.isFinite(expected) ? Math.max(0,1-Math.abs(expected-start)/8500)*.28 : 0
+        const rank=score+support+near-Math.min(.36,(now-s.at)/30000)+Math.min(.08,common/240)
+        ranked.push({track,start,rank,at:s.at,index:i,score,corroborated:support>0})
       }
-      previous.push(...found.sort((a,b)=>b.score-a.score).slice(0,10))
+      previous.push(...found.sort((a,b)=>b.score-a.score).slice(0,12))
     }
-    if (best && now-best.at<14000 && now-best.start<=track.lines.at(-1).at+7200) ranked.push(best)
   }
-  ranked.sort((a,b)=>b.rank-a.rank)
+  ranked.sort((a,b)=>b.rank-a.rank || b.at-a.at)
   const best=ranked[0]
-  if (!best || ranked.some(r=>soundText(r.track.title)!==soundText(best.track.title) && best.rank-r.rank<.055)) return null
+  if (!best) return null
+  for (const other of ranked.slice(1)) {
+    if (best.rank-other.rank>.055) break
+    if (soundText(other.track.title)!==soundText(best.track.title)) return null
+    if (Math.abs(best.start-other.start)>8500 && other.at===best.at) return null
+  }
   return best
 }

@@ -7,7 +7,7 @@ const require = createRequire(import.meta.url)
 const dir = fileURLToPath(new URL('./models/song-tags/', import.meta.url))
 let tagger
 
-function classify(pcm) {
+function classify(pcm, holding) {
   if (!tagger) {
     const { AudioTagging } = require('sherpa-onnx-node')
     tagger = new AudioTagging({
@@ -17,12 +17,25 @@ function classify(pcm) {
   }
   const clip = pcm.subarray(-4 * 32000)
   const samples = new Float32Array(clip.length / 2)
-  for (let i = 0; i < samples.length; i++) samples[i] = clip.readInt16LE(i * 2) / 32768
+  let energy=0, peak=0
+  for (let i=0; i<samples.length; i++) {
+    const value=clip.readInt16LE(i*2)/32768
+    samples[i]=value
+    energy+=value*value
+    peak=Math.max(peak,Math.abs(value))
+  }
+  const rms=Math.sqrt(energy/samples.length)
+  // Apply limited gain only to the local tagging copy after song entry.
+  // Preserve the original ASR and fingerprint samples. Never boost silence.
+  if (holding && rms>.0009 && rms<.045) {
+    const gain=Math.min(6,.045/rms,.94/peak)
+    if(gain>1) for(let i=0;i<samples.length;i++) samples[i]*=gain
+  }
   const stream = tagger.createStream()
   stream.acceptWaveform({ sampleRate: 16000, samples })
   const tags = tagger.compute(stream, 24)
   const score = (...ids) => Math.max(0, ...tags.filter(t => ids.includes(t.index)).map(t => t.prob))
-  return { singing: score(27, 28, 32, 33, 34, 35, 36, 37, 254, 255), music: score(137), speech: score(0, 1, 2, 3) }
+  return { rms, singing: score(27, 28, 32, 33, 34, 35, 36, 37, 254, 255), music: score(137), speech: score(0, 1, 2, 3) }
 }
 
 function fingerprint(pcm) {
@@ -61,9 +74,9 @@ async function neteaseFingerprint(pcm) {
   return { provider: 'netease', rawdata }
 }
 
-process.on('message', async ({ pcm, signature, force, provider }) => {
+process.on('message', async ({ pcm, signature, force, provider, holding }) => {
   try {
-    const tags = force ? null : classify(pcm)
+    const tags = force ? null : classify(pcm, holding)
     let print = null, encoderFailed = false
     if (signature) {
       try { print = provider === 'netease' ? await neteaseFingerprint(pcm) : fingerprint(pcm) }

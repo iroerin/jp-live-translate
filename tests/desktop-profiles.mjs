@@ -80,8 +80,14 @@ try {
   assert.equal((await action('mode',{mode:'netease-cover'})).mode,'netease-cover')
   await action('import',{files:[{title:'テスト案内',lrc}]})
   const requests=touched
-  await action('startSelected')
-  for(let i=0;i<5;i++)await action('adjust',{delta:2000})
+  const initial=await action('startSelected')
+  assert.ok(initial.synced && initial.lineNumber===1 && initial.lineCount===6)
+  for (let i=1;i<=5;i++) {
+    const updated=await action('adjust',{delta:2000})
+    assert.equal(updated.elapsed,2*i)
+    assert.equal(updated.lineNumber,i+1)
+  }
+  await wait(s=>s.synced && s.elapsed===10 && s.lineNumber===6 && s.lineCount===6)
   await pause(1320)
   const live=JSON.parse(await get('/lyrics/live'))
   const recent=JSON.parse(await get('/state')).entries.slice(-6)
