@@ -157,9 +157,9 @@ export async function findByPhrases(phrases, signal, onFirstPage) {
   signal.throwIfAborted()
   const limited=lookups.find(r=>r.reason?.message==='HTTP 429')
   if (limited) throw limited.reason
-  const songs = new Map()
+  const songs = new Map(), leaders = new Map()
   let valid=false
-  for (const {value} of lookups) {
+  for (const [query,{value}] of lookups.entries()) {
     const result=value?.result
     if (!result || (!Array.isArray(result.songs) && result.songCount!==0)) continue
     valid=true
@@ -168,6 +168,12 @@ export async function findByPhrases(phrases, signal, onFirstPage) {
       const song=neteaseSong(raw)
       if (!song || seen.has(song.id)) continue
       seen.add(song.id)
+      // Retain which independent queries put this ID first. A duplicate
+      // edition, the next page and a failed lyric fetch are not votes.
+      if (i===0) {
+        if (!leaders.has(song.id)) leaders.set(song.id,[])
+        leaders.get(song.id).push(query)
+      }
       const row=songs.get(song.id) || {song,score:0}
       row.score+=10-i
       songs.set(song.id,row)
@@ -183,6 +189,9 @@ export async function findByPhrases(phrases, signal, onFirstPage) {
   }
   const chosen=[...unique,...versions].slice(0,4)
   const results=[]
+  const available=()=>results.filter(r=>r.value).map(({value})=>({
+    ...value, firstFor:leaders.get(value.id) || [],
+  }))
   // Limit simultaneous lookups and give up promptly on cancellation/limits.
   for (let i=0;i<chosen.length;i+=2) {
     signal.throwIfAborted()
@@ -192,10 +201,10 @@ export async function findByPhrases(phrases, signal, onFirstPage) {
     const blocked=page.find(r=>r.reason?.message==='HTTP 429')
     if (blocked) throw blocked.reason
     results.push(...page)
-    if (!i && chosen.length>2) onFirstPage?.(results.map(r=>r.value).filter(Boolean))
+    if (!i && chosen.length>2) onFirstPage?.(available())
   }
   if (results.length && results.every(r=>r.status==='rejected')) throw results[0].reason
-  return results.map(r=>r.value).filter(Boolean)
+  return available()
 }
 
 export async function identify(print, signal) {

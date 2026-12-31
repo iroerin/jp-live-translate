@@ -14,7 +14,7 @@ const interjection=/^(?:はい|うん|ええ|え|あ|ああ|お|いや|そう|�
 // words. Keep silence, tiny background levels and isolated clicks quiet.
 export class VoiceLevel {
   constructor(){this.reset()}
-  reset(){this.level=0;this.run=0;this.gain=1}
+  reset(){this.level=0;this.run=0;this.gain=1;this.falling=0;this.floor=0}
   apply(frame) {
     let power=0,peak=0,crossings=0,prev=0
     for(const x of frame) {
@@ -23,18 +23,32 @@ export class VoiceLevel {
       prev=x
     }
     const rms=Math.sqrt(power/Math.max(1,frame.length))
-    this.level=Math.max(rms,this.level*.94)
-    this.run=rms>=.00032 && peak<rms*13 ? this.run+1 : 0
+    this.falling=rms<this.level*.24 ? this.falling+1 : 0
+    this.level=Math.max(rms,this.level*(this.falling>=5 ? .78 : .94))
+    this.floor=Math.min(rms,this.floor*1.025+.000002)
+    this.run=rms>=.00016 && peak<rms*13 ? this.run+1 : 0
     // Unvoiced hiss or a steady broadband noise floor can masquerade
     // as vowels after a gain jump. Do not raise these frames.
-    if(crossings>frame.length*.37 || this.level>=.029 || peak>.15 || rms<.00022 || this.run<2) {
+    if(crossings>frame.length*.37 || this.level>=.029 || peak>.15 || this.run<2) {
       if(peak>.15 || this.level>=.029)this.gain=1
       return
     }
-    const target=Math.max(1,Math.min(14,.030/this.level,.92/peak))
+    const target=Math.max(1,Math.min(28,.030/this.level,.92/peak,.009/Math.max(this.floor,.00001)))
     this.gain=Math.min(target,this.gain+(target-this.gain)*.68)
     if(this.gain>1.01) for(let i=0;i<frame.length;i++)frame[i]*=this.gain
   }
+}
+
+// Keep the last quiet section when the previous two seconds of loud
+// conversation would dominate the classifier. Do not crop fingerprints.
+export function onsetWindow(samples) {
+  if (samples.length<64000) return samples
+  let before=0,after=0
+  const cut=samples.length-32000
+  for(let i=cut-32000;i<cut;i++)before+=samples[i]*samples[i]
+  for(let i=cut;i<samples.length;i++)after+=samples[i]*samples[i]
+  return after>=32000*.00016**2 && after<32000*.024**2 && before>after*20 ?
+    samples.subarray(cut) : samples
 }
 
 // Probes and classification use complete short clips, so a single
@@ -47,8 +61,24 @@ export function liftSoftClip(samples) {
     if(Math.abs(x)>.00045)active++
   }
   const rms=Math.sqrt(sum/Math.max(1,samples.length))
-  if(rms<.00035 || rms>=.032 || peak<.001 || active<samples.length*.04)return rms
-  const gain=Math.min(12,.032/rms,.93/peak)
+  if(rms<.00016 || rms>=.032 || peak<.00055)return rms
+  let gain=Math.min(12,.032/rms,.93/peak)
+  if(rms<.0012) {
+    // Estimate background from the quieter 40 ms frames. A steady floor
+    // or an isolated impulse does not justify lifting the whole window.
+    const levels=[]
+    for(let start=0;start+640<=samples.length;start+=640) {
+      let energy=0
+      for(let j=start;j<start+640;j++)energy+=samples[j]*samples[j]
+      levels.push(Math.sqrt(energy/640))
+    }
+    if(levels.length<5)return rms
+    levels.sort((a,b)=>a-b)
+    const floor=levels[Math.floor(levels.length*.2)]
+    const voice=levels[Math.floor(levels.length*.9)]
+    if(voice<Math.max(.00021,1.35*floor))return rms
+    gain=Math.min(28,.021/rms,.93/peak,.009/Math.max(.00001,floor))
+  } else if(active<samples.length*.04)return rms
   if(gain>1) for(let i=0;i<samples.length;i++)samples[i]*=gain
   return rms
 }

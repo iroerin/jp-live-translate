@@ -70,6 +70,11 @@ function similarity(heard, ref) {
   return Math.max(dice,1-row[ref.length]/Math.max(heard.length,ref.length))
 }
 
+// A repeated line with a single ASR correction is still one observation.
+export function independentPhrases(a,b) {
+  return !a.includes(b) && !b.includes(a) && similarity(a,b)<.72
+}
+
 // Dense vocals can split one ASR observation across several short cues,
 // or split a single line into several observations. Combine only adjacent
 // material locally. Joined text never enters the network search path.
@@ -136,7 +141,9 @@ export function verifyBursts(tracks,heard,now,expected=null) {
 
 // Match the same reference in chronological order. A repetition of a short
 // phrase, or two rival titles with identical evidence, must not start playback.
-export function verifyCover(tracks, heard, now, {trusted=false, automatic=false, expected=null, pickRepeat=false}={}) {
+export function verifyCover(tracks, heard, now, {
+  trusted=false, automatic=false, expected=null, pickRepeat=false, allowNear=false, titleKey=soundText,
+}={}) {
   const samples = heard.slice(-6)
     .filter(s => s.at<=now && now-s.at<=28000)
     .map(s => ({...s, key:soundText(s.text).slice(0,64)}))
@@ -175,11 +182,15 @@ export function verifyCover(tracks, heard, now, {trusted=false, automatic=false,
         const strong=common>=11 && score>=.9 && unique>=7
         const clear=automatic && common>=8 && score>=.925 && unique>=6
         const picked=trusted && ((common>=5 && score===1) || (common>=7 && score>=.79))
-        if (!support && !strong && !clear && !picked) continue
+        const partial=!support && !strong && !clear && !picked
+        // Return a near match only to a caller that can check a separate
+        // signal. Keep rivals in the ranking even if they missed "clear".
+        if (partial && !(allowNear && unique>=5 && common>=7 &&
+            score>=(common>=11 ? .76 : common>=8 ? .80 : .93))) continue
         if (now-s.at>=14000 || now-start>track.lines.at(-1).at+7000) continue
         const near=!pickRepeat && Number.isFinite(expected) ? Math.max(0,1-Math.abs(expected-start)/8500)*.28 : 0
         const rank=score+support+near-Math.min(.36,(now-s.at)/30000)+Math.min(.08,common/240)
-        ranked.push({track,start,rank,at:s.at,index:i,score,corroborated:support>0})
+        ranked.push({track,start,rank,at:s.at,index:i,score,partial,corroborated:support>0})
       }
       previous.push(...found.sort((a,b)=>b.score-a.score).slice(0,12))
     }
@@ -188,9 +199,15 @@ export function verifyCover(tracks, heard, now, {trusted=false, automatic=false,
   const best=ranked[0]
   if (!best) return null
   let chosen=best
+  const key=titleKey(best.track.title)
   for (const other of ranked.slice(1)) {
-    if (best.rank-other.rank>.055) break
-    if (soundText(other.track.title)!==soundText(best.track.title)) return null
+    const margin=best.rank-other.rank
+    if (margin>(allowNear ? .095 : .055)) break
+    if (titleKey(other.track.title)!==key) {
+      if (margin<=.055 || best.partial || other.partial) return allowNear ? {ambiguous:true} : null
+      continue
+    }
+    if (margin>.055) continue
     if (Math.abs(best.start-other.start)>8500 && other.at===best.at) {
       if (!pickRepeat) return null
       // A repeated passage can make the time ambiguous even with a clear

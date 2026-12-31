@@ -93,6 +93,8 @@ try {
   assert.equal(await page.isVisible('#songIdentify'),true)
   await page.selectOption('#songMode','netease-cover')
   assert.match(await page.textContent('#songPrivacy'),/两条/)
+  assert.equal(await page.locator('#songQuick').count(),0)
+  assert.ok(await page.isVisible('#songQuery'))
   assert.equal(await page.isVisible('#songIdentify'),true)
   await page.selectOption('#songMode','local')
   // Spoken sample, automatic tagging only, without clicking manual identify.

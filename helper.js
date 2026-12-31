@@ -291,13 +291,17 @@
       const format=s=>Math.floor(s/60)+':'+String(s%60).padStart(2,'0')
       $('songStatus').textContent=(state.soft?'轻声跟随':'已锁定')+' · '+format(state.elapsed||0)+' / '+format(state.duration||0)+
         ' · 第 '+state.lineNumber+' / '+state.lineCount+' 句  '+(state.message||'')
+    } else if (state?.deciding) {
+      $('songStatus').textContent='即将跟词 · 本机复核中 '+state.deciding+' 秒  '+state.message
+    } else if (state?.locating && !state.tentative) {
+      $('songStatus').textContent='歌名已确认 · 正在定位起点'
     } else if (online && state?.singing) {
       $('songStatus').textContent=(state.searchSeconds<30?'识曲中 '+state.searchSeconds+' 秒':'继续核对')+
         ' · 混音 '+state.attempts+' / 伴奏 '+(state.backingAttempts||0)+' / 唱词 '+state.wordAttempts+'  '+(state.message||'')
     } else if (state?.soft) $('songStatus').textContent='轻声或间奏 · 保持歌回'
     $('songStatus').className = 'lyrics-status' + (state?.synced ? ' ready' : '')
     $('songPrivacy').textContent = mode === 'netease-cover'
-      ? '核对混音和伴奏指纹，轻唱或快唱时按预设曲目编号查词并在本机核对。未命中时仅向网易云发送最多两条本机识别的短句，每条最多 18 字。可能混入其他声音。识曲不发录音，不调用 AI 猜歌。非官方接入。'
+      ? '核对混音和伴奏指纹。未命中时仅向网易云发送最多两条本机识别的短句，每条最多 18 字。可能混入其他声音。识曲不发录音，不调用 AI 猜歌。非官方接入。'
       : mode === 'netease'
       ? '检测到歌声或手动识曲时，向网易云音乐发送声音指纹，不上传原始音频。查词会用歌曲编号、歌名和歌手，也可能用主播报出的曲名。非官方接入。'
       : online
@@ -309,8 +313,6 @@
     $('songLoad').disabled = songBusy
     $('songTiming').hidden = !state?.synced
     $('songOffset').textContent = state?.adjustment ? (state.adjustment > 0 ? '提前 ' : '推迟 ') + Math.abs(state.adjustment / 1000).toFixed(1) + ' 秒' : '校时 0.0 秒'
-    $('songQuick').hidden = !['netease','netease-cover'].includes(mode)
-    $('songQuick').disabled = !isSharing
     $('songSearch').hidden = !online
     $('songFind').disabled = !isSharing || !!state?.busy || songBusy
     const options = active && state?.results || []
@@ -368,11 +370,6 @@
       }
       timingQueue=timingQueue.then(step,step)
     }
-  }
-  $('songQuick').onchange=event=>{
-    const key=event.target.value
-    event.target.value=''
-    if(key)void songAction('chooseVocal',{key})
   }
   $('songIdentify').onclick = () => songAction('identify')
   $('songStart').onclick = () => songAction('startSelected')

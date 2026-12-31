@@ -86,6 +86,7 @@
 !/tests/soft-voice.mjs
 !/tests/timing-buttons.ps1
 !/tests/song-recovery.mjs
+!/tests/song-decision.mjs
 !/tests/playback-layout.ps1
 !/sound-events.js
 !/personal.js

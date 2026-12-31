@@ -16,7 +16,7 @@ using System.Runtime.InteropServices;
 
 [assembly:System.Reflection.AssemblyTitle("日语同传")]
 [assembly:System.Reflection.AssemblyProduct("JP Live Translate")]
-[assembly:System.Reflection.AssemblyVersion("0.18.0.0")]
+[assembly:System.Reflection.AssemblyVersion("0.19.0.0")]
 
 internal static partial class DesktopApp {
     static readonly string root = AppDomain.CurrentDomain.BaseDirectory;
@@ -92,8 +92,6 @@ internal static partial class DesktopApp {
         button("Mode").IsEnabled = button("Overlay").IsEnabled = !downloading && ready;
         button("SongMode").Content = (covers ? "网易云 · 翻唱" : text("song") == "netease" ? "网易云 · 指纹" : online ? "Shazam 识曲" : text("song") == "off" ? "歌回关闭" : "仅本机 · 不识曲");
         button("Identify").IsEnabled = button("Find").IsEnabled = online && native && !yes("songBusy");
-        button("VocalMenu").Visibility=(covers || text("song")=="netease") && system ? Visibility.Visible : Visibility.Collapsed;
-        button("VocalMenu").IsEnabled=native && !downloading;
         button("SongMode").IsEnabled = button("Import").IsEnabled = system && !downloading;
         button("Identify").Visibility = online && system && !yes("synced") ? Visibility.Visible : Visibility.Collapsed;
         button("StartSong").Visibility = native && yes("canStart") ? Visibility.Visible : Visibility.Collapsed;
@@ -136,12 +134,13 @@ internal static partial class DesktopApp {
             int seconds=Convert.ToInt32(d["elapsed"]);
             detail=(yes("soft") ? "轻声跟随" : "已锁定")+"  "+trackTime(seconds)+" / "+trackTime(Convert.ToInt32(d["duration"]))+
                 "   ·   "+text("lineNumber")+" / "+text("lineCount")+" 句";
-        } else if (active && yes("locating") && !yes("tentative")) detail="正在确认起点";
+        } else if (active && yes("locating") && !yes("tentative")) detail="歌名已确认  ·  正在定位起点";
+        else if (active && yes("tentative") && Convert.ToInt32(d["deciding"])>0) detail="即将跟词  ·  本机复核中  "+text("deciding")+" 秒";
         else if (!online && active && yes("soft")) detail="轻声或间奏 · 保持歌回";
         field<TextBlock>("Headline").ToolTip = text("title");
         string help = !ready ? "下载语音和本地翻译模型后即可使用，已有文件会保留。" :
             !system ? "标签页模式请在 Chrome 分享页面调整歌回与字幕设置。" :
-            covers ? "开唱后核对混音和伴奏，可点「选原曲」直接跟词。未命中时最多用两句日文向网易云找歌。" :
+            covers ? "开唱后自动核对混音和伴奏，认错时可搜索歌名或从候选中换歌。未命中时最多用两句日文向网易云找歌。" :
             online ? "开唱后自动匹配音频指纹。直播翻唱可切换「网易云 · 翻唱」，也可以按歌名查词。" :
             text("song")=="off" ? "已关闭歌声检测。可以切回本机检测，或开启联网识曲。" :
             "当前只检测歌声和翻译唱词。点「仅本机 · 不识曲」可选网易云翻唱识别。";
@@ -229,20 +228,12 @@ internal static partial class DesktopApp {
             var m = picker("SongMode");
             choice(m,"本机检测歌声", "song local",true,"离线转写");
             onlineChoice(m,"网易云 · 翻唱","netease-cover",
-                "开唱后向网易云音乐发送混音和伴奏指纹。遇到轻唱或快速唱念时，也会按「选原曲」中对应的曲目编号查词，在本机核对。未命中时，每次最多发送两条本机识别的日文短句，每条最多 18 个字。查词使用歌曲编号、歌名、歌手或报出的曲名。此模式不调用 AI 猜歌，识曲仅使用网易云。非官方接入。");
+                "开唱后向网易云音乐发送混音和伴奏指纹。未命中时，每次最多发送两条本机识别的日文短句，每条最多 18 个字。查词使用歌曲编号、歌名、歌手或报出的曲名。此模式不调用 AI 猜歌，识曲仅使用网易云。非官方接入。");
             onlineChoice(m,"网易云 · 指纹","netease",
                 "检测到歌声或手动识曲时，将本机生成的混音和伴奏指纹发送到网易云音乐。查词会使用歌曲编号、歌名、歌手或主播报出的曲名。此为非官方接入。");
             onlineChoice(m,"Shazam 识曲","auto",
                 "检测到歌声或手动识曲时，向 Shazam 发送混音和伴奏指纹。用识别出的歌名、歌手或主播明确报出的曲名向 LRCLIB 查词。");
             choice(m,"关闭歌回辅助", "song off",true);
-            stylePicker(m).IsOpen=true;
-        };
-        button("VocalMenu").Click += (s,e) => {
-            var m=picker("VocalMenu");
-            choice(m,"いますぐ輪廻","vocal rinne",true,"なきそ · 初音ミク");
-            choice(m,"イガク","vocal igaku",true,"原口沙輔 · 重音テト");
-            choice(m,"花の唄","vocal hana",true,"Aimer");
-            choice(m,"First Love","vocal first",true,"宇多田ヒカル");
             stylePicker(m).IsOpen=true;
         };
         button("Find").Click += (s,e) => sendData(new {action="search",title=field<TextBox>("Query").Text});
@@ -309,6 +300,13 @@ internal static partial class DesktopApp {
         var png = new PngBitmapEncoder(); png.Frames.Add(BitmapFrame.Create(pixels));
         using (var stream = File.Create(output)) png.Save(stream);
         var songCheck=json.Deserialize<Dictionary<string,object>>(domestic.Result);
+        foreach(string key in new [] {"active","singing","locating","tentative"}) songCheck[key]=true;
+        songCheck["deciding"]=2;
+        render(json.Serialize(songCheck));
+        if(!field<TextBlock>("Detail").Text.Contains("本机复核中"))
+            throw new Exception("Candidate review display failed");
+        songCheck["locating"]=songCheck["tentative"]=false;
+        songCheck["deciding"]=0;
         foreach (string key in new [] {"native","active","synced","singing","ready"}) songCheck[key]=true;
         songCheck["inputReady"]=true; songCheck["text"]="请注意脚下。"; songCheck["sub"]="足元にご注意ください。";
         songCheck["title"]="案内放送"; songCheck["elapsed"]=67; songCheck["duration"]=189;

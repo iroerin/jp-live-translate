@@ -11,7 +11,6 @@ import { CompactTranslator, hasCompact } from './compact.js'
 import { SoundEvents } from './sound-events.js'
 import { SpeechContext } from './speech-context.js'
 import { Recognition } from './recognition.js'
-import { vocalEdition } from './song-catalog.js'
 import { SongSession, songModes } from './song-session.js'
 import { ENGINES, LLAMA_ENGINES, ENGINE_LABELS, ENGINE_SHORT, SakuraService, DshTranslator, translateBing, untilCancelled } from './translator.js'
 import { normalizeCaptionText, normalizeJapaneseSource, splitCaptionBeats } from './captioning.js'
@@ -320,7 +319,6 @@ export function mount(ctx, desktop = false) {
   let songSuppressing = false
   let readingBilingual = false
   const song = new SongSession({
-    lookupEdition:vocalEdition,
     readSong:(pcm,signal)=>asr.readSong(pcm,signal),
     onLaugh() {
       if (sounds.process('',{event:'Laughter'}).kind==='laugh') laughOnce()
@@ -861,7 +859,7 @@ export function mount(ctx, desktop = false) {
     const method = req.method || 'GET'
 
     if (method === 'GET' && route === '/state') { sendJson(res, 200, publicState(new URL(req.url, origin).searchParams.has('compact'))); return }
-    if (method === 'GET' && route === '/health') { sendJson(res, 200, { ok: true, version: '0.18.0', api: API, origin, asr: asr.phase, capture: capture.active, lyrics: lyrics.phase }); return }
+    if (method === 'GET' && route === '/health') { sendJson(res, 200, { ok: true, version: '0.19.0', api: API, origin, asr: asr.phase, capture: capture.active, lyrics: lyrics.phase }); return }
     if (method === 'GET' && route === '/icon.svg') { sendFile(res, join(HERE, 'icon.svg'), 'image/svg+xml'); return }
     if (method === 'GET' && route === '/helper') { sendFile(res, join(HERE, 'helper.html'), 'text/html; charset=utf-8'); return }
     if (method === 'GET' && route === '/audio-worklet.js') { sendFile(res, join(HERE, 'audio-worklet.js'), 'application/javascript; charset=utf-8'); return }
@@ -943,7 +941,6 @@ export function mount(ctx, desktop = false) {
           case 'mode': song.setMode(body.mode); break
           case 'import': song.load(body.files); break
           case 'identify': song.requestMatch(); break
-          case 'chooseVocal': await song.chooseVocal(body.key); break
           case 'startSelected': song.startSelected(); break
           case 'finish': song.finish(); break
           case 'search': await song.search(cleanText(body.title, 120)); break

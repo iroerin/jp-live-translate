@@ -73,8 +73,8 @@ try{
 function setup(config={}) {
   const shown=[],looked=[],probe=[]
   const s=new SongSession({display:(track,line)=>shown.push(line.at),changed(){},
-    lookup:async title=>[notice(vocalRecord(title))],
-    lookupEdition:async rec=>{looked.push(rec.key);return [notice(rec)]},
+    lookup:async title=>{looked.push(title);return [notice(vocalRecord(title))]},
+    findWords:async()=>{throw Error('Unexpected text lookup')},
     recognize:async()=>null,
     onUnaligned:t=>probe.push(t),
     ...config})
@@ -87,30 +87,38 @@ chatter.step({...speech,music:.80,pulse:.4},7)
 await flush()
 assert.equal(chatter.looked.length,0)
 assert.ok(!chatter.s.singing)
-const auto=setup()
+const auto=setup({recognize:async()=>vocalCatalog[1]})
 auto.step(pulse,4)
 await flush()
 assert.ok(auto.s.singing && !auto.s.current)
-assert.deepEqual(auto.looked.sort(),['igaku','rinne'])
+assert.deepEqual(auto.looked,[])
+await auto.s.compareBacking({print:'mock',kind:'intro'},auto.s.clock)
+assert.deepEqual(auto.looked,['イガク'])
+assert.equal(auto.s.current,null)
 for(const part of rapid){auto.s.clock+=920;auto.s.transcript(part,.92)}
 assert.equal(auto.s.current.title,'イガク')
 auto.step({...pulse,speech:.93,singing:.005},6)
 assert.ok(auto.s.current)
 auto.step({...speech,music:.05,rms:.09},5)
 assert.ok(!auto.s.singing)
-const mellow=setup()
+const mellow=setup({findWords:async words=>{
+  assert.deepEqual(words,[long])
+  return [notice(vocalCatalog[2])]
+}})
 mellow.step(soft,4)
 await flush()
 assert.ok(mellow.s.singing && !mellow.s.current)
-assert.deepEqual(mellow.looked.sort(),['first','hana'])
+assert.deepEqual(mellow.looked,[])
 mellow.s.transcript(long,2)
+await mellow.s.query({},mellow.s.clock)
+assert.equal(mellow.s.info().wordAttempts,1)
 assert.equal(mellow.s.current.title,'花の唄')
 const offline=setup()
 offline.s.setMode('local')
 offline.step(soft,4)
 await flush()
 assert.equal(offline.looked.length,0)
-await assert.rejects(offline.s.chooseVocal('hana'))
+await assert.rejects(offline.s.search('花の唄'))
 console.log('No announced title, missed fingerprints, quick phrases, soft entry and offline isolation PASS')
 
 const chat=setup({readSong:async()=>long})
@@ -129,7 +137,7 @@ prelude.s.clock=6000
 prelude.s.transcript('次の曲は花の唄です。',2)
 prelude.step({...soft,music:.46,singing:.002},2)
 await flush()
-await prelude.s.chooseVocal('hana')
+prelude.s.select(0)
 assert.ok(prelude.s.current && prelude.s.index===-1)
 prelude.s.updateTags(speech)
 prelude.s.transcript(other,2)
@@ -139,7 +147,8 @@ assert.ok(prelude.shown.length)
 assert.equal(prelude.s.current.title,'花の唄')
 for(const item of vocalCatalog){
   const direct=setup()
-  await direct.s.chooseVocal(item.key)
+  await direct.s.search(item.title)
+  direct.s.select(0)
   assert.equal(direct.s.current.title,item.title)
   if(item.soft)assert.equal(direct.s.position,0)
   assert.ok(direct.s.singing && !direct.s.seeking)
@@ -150,9 +159,10 @@ for(const item of vocalCatalog){
   direct.s.adjust(0)
   assert.equal(direct.s.adjustment,0)
   const prev=direct.s.playbackId
-  await direct.s.chooseVocal(item.key==='hana'?'first':'hana')
+  await direct.s.search(item.key==='hana'?'First Love':'花の唄')
+  direct.s.select(0)
   assert.notEqual(direct.s.current.title,item.title)
   direct.s.adjust(500,prev)
   assert.equal(direct.s.adjustment,0)
 }
-console.log('Quiet local recovery, intro speech pass-through, direct selection, 67 nudges and replacement PASS')
+console.log('Quiet local recovery, intro speech pass-through, search and selection, 67 nudges and replacement PASS')

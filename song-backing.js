@@ -5,6 +5,43 @@ const window=Float32Array.from({length:SIZE},(_,i)=>Math.sin(Math.PI*(i+.5)/SIZE
 const cos=Float64Array.from({length:HOP},(_,i)=>Math.cos(2*Math.PI*i/SIZE))
 const sin=Float64Array.from({length:HOP},(_,i)=>Math.sin(2*Math.PI*i/SIZE))
 
+// Fraction of the window with a sustained, gently moving pitch. Use a
+// normalized difference at 4 kHz so a quiet onset need not have a beat.
+// This is a local hint, never a track fingerprint or a voice decision.
+export function sustainedVoicing(samples) {
+  const data=new Float32Array(Math.floor(samples.length/4))
+  for(let i=0,j=0;i<data.length;i++,j+=4)
+    data[i]=(samples[j]+samples[j+1]+samples[j+2]+samples[j+3])*.25
+  let frames=0,run=0,stable=0,last=0,low=Infinity,high=0
+  const cost=new Float32Array(47)
+  for(let start=0;start+166<=data.length;start+=80) {
+    frames++
+    let power=0,total=0
+    for(let j=start;j<start+120;j++) power+=data[j]**2
+    let lag=0
+    if(power>120*.00016**2) {
+      for(let k=1;k<cost.length;k++) {
+        let diff=0
+        for(let j=start;j<start+120;j++) diff+=(data[j]-data[j+k])**2
+        total+=diff
+        cost[k]=total>1e-12 ? diff*k/total : 1
+        if(k>=7 && cost[k-1]<.24 && cost[k-1]<cost[k] && cost[k-1]<=cost[k-2]) {
+          lag=k-1
+          break
+        }
+      }
+    }
+    run=!lag ? 0 : Math.abs(last-lag)<=Math.max(1,last*.13) ? run+1 : 1
+    if (run>=7) {
+      stable+=run===7 ? run : 1
+      low=Math.min(low,lag);high=Math.max(high,lag)
+    }
+    last=lag
+  }
+  // Reject a stationary tone (fan, hum) and brief pitched transients.
+  return frames>=70 && high-low>=2 ? stable/frames : 0
+}
+
 // Periodicity of energy *changes* in a four-second window. Look for
 // overlapping regular onsets in the mix, not waveform pitch. This is a
 // local cue for speech-like singing, never a fingerprint or a genre label.

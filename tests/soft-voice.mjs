@@ -25,7 +25,8 @@ for(let i=0;i<hiss.length;i+=2){
 }
 const tap=Buffer.alloc(4*32000)
 tap.writeInt16LE(700,32000)
-const cases=[['normal',pcm],['quiet',quiet(.0025)],['very quiet',quiet(.0012)],['noise',hiss],['tap',tap],['silence',Buffer.alloc(128000)]]
+const cases=[['normal',pcm],['quiet',quiet(.0025)],['very quiet',quiet(.0012)],
+  ['faint',quiet(.00038)],['whisper',quiet(.00024)],['noise',hiss],['tap',tap],['silence',Buffer.alloc(128000)]]
 const child=spawn(process.execPath,['--max-old-space-size=144','asr-worker.js'],{
   windowsHide:true,stdio:['pipe','pipe','inherit'],env:{...process.env,JP_ASR_PRELOAD:'0'}})
 const send=obj=>child.stdin.write(JSON.stringify(obj)+'\n')
@@ -56,10 +57,10 @@ try {
 assert.equal(outcomes.length,cases.length)
 const normal=outcomes[0]
 assert.ok(normal.length>=6)
-for(const t of outcomes.slice(1,3)){
+for(const t of outcomes.slice(1,5)){
   let count=0
   for(let j=0;j<normal.length-1;j++)if(t.includes(normal.slice(j,j+2)))count++
   assert.ok(count>=(normal.length-1)*.55,'Quiet speech lost too many words')
 }
-assert.ok(outcomes.slice(3).every(t=>!t))
+assert.ok(outcomes.slice(5).every(t=>!t))
 console.log('Native quiet speech, steady noise, click and digital silence PASS')

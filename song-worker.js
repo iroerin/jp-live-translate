@@ -2,8 +2,8 @@
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
-import { liftSoftClip } from './sound-events.js'
-import { backingClip, pulseEvidence } from './song-backing.js'
+import { liftSoftClip, onsetWindow } from './sound-events.js'
+import { backingClip, pulseEvidence, sustainedVoicing } from './song-backing.js'
 
 const require = createRequire(import.meta.url)
 const dir = fileURLToPath(new URL('./models/song-tags/', import.meta.url))
@@ -18,8 +18,9 @@ function classify(pcm) {
     })
   }
   const clip = pcm.subarray(-4 * 32000)
-  const samples = new Float32Array(clip.length / 2)
-  for(let i=0;i<samples.length;i++)samples[i]=clip.readInt16LE(i*2)/32768
+  const raw = new Float32Array(clip.length / 2)
+  for(let i=0;i<raw.length;i++)raw[i]=clip.readInt16LE(i*2)/32768
+  const samples=onsetWindow(raw)
   // Normalize the analysis copy even before the first note. Keep the
   // original level for speech/quiet hysteresis and never modify playback.
   const rms=liftSoftClip(samples)
@@ -29,8 +30,11 @@ function classify(pcm) {
   const score = (...ids) => Math.max(0, ...tags.filter(t => ids.includes(t.index)).map(t => t.prob))
   // Keep rhythm and speech-like vocal evidence separate from speech. The
   // extra classes are part of the same inference, not a second model.
-  return { rms, pulse:score(137)>.36 && rms>.001 ? pulseEvidence(samples) : 0, rhythmic:score(30,35,36), beat:score(158,162,163,164,165,168,239,240,241,243,244,245,274),
-    laughter:score(16,17,18,19,20,21), singing: score(27, 28, 32, 33, 34, 35, 36, 37, 254, 255), music: score(137), speech: score(0, 1, 2, 3) }
+  const singing=score(27,28,32,33,34,35,36,37,254,255),speech=score(0,1,2,3),music=score(137)
+  const sustain=rms>=.00016 && rms<.024 && singing>=.006 && speech<.32 ? sustainedVoicing(samples) : 0
+  return { rms, singing, speech, music, sustain, span:samples.length/16,
+    pulse:music>.36 && rms>.001 ? pulseEvidence(samples) : 0, rhythmic:score(30,35,36),
+    beat:score(158,162,163,164,165,168,239,240,241,243,244,245,274),laughter:score(16,17,18,19,20,21) }
 }
 
 function fingerprint(pcm) {

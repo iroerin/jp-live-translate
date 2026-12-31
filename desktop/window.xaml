@@ -176,7 +176,7 @@
         </Border>
         <StackPanel Margin="13,0,0,0" VerticalAlignment="Center">
           <TextBlock Text="日语同传" FontSize="20" FontWeight="DemiBold"/>
-          <TextBlock Text="JP LIVE TRANSLATE    ·    0.18.0" FontFamily="Segoe UI Semibold" FontSize="10" Foreground="#879DCB" Margin="1,2,0,0"/>
+          <TextBlock Text="JP LIVE TRANSLATE    ·    0.19.0" FontFamily="Segoe UI Semibold" FontSize="10" Foreground="#879DCB" Margin="1,2,0,0"/>
         </StackPanel>
       </StackPanel>
       <StackPanel HorizontalAlignment="Right" Orientation="Horizontal" VerticalAlignment="Center">
@@ -270,7 +270,6 @@
           <ComboBox x:Name="Results" DockPanel.Dock="Right" Visibility="Collapsed" Margin="8,6,0,0"
                     Height="31" Width="270" Padding="8,5" ToolTip="选择后立即改用该歌曲或版本"/>
           <DockPanel x:Name="FindRow" Margin="0,6,0,0" Visibility="Collapsed">
-            <Button x:Name="VocalMenu" Content="选原曲" DockPanel.Dock="Right" Margin="7,0,0,0" Style="{StaticResource PickerButton}" Visibility="Collapsed" ToolTip="直接选定原曲，漏检或认错时也可以使用"/>
             <Button x:Name="Find" Content="查歌词" DockPanel.Dock="Right" Padding="12,6"/>
             <Grid Margin="0,0,8,0">
               <TextBox x:Name="Query" ToolTip="输入歌名，搜索带时间轴的歌词" Background="#101B31" Foreground="#E6EEFF" CaretBrush="White" MaxLength="120" Padding="8,5" BorderBrush="#425879"/>
