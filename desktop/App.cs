@@ -16,7 +16,7 @@ using System.Runtime.InteropServices;
 
 [assembly:System.Reflection.AssemblyTitle("日语同传")]
 [assembly:System.Reflection.AssemblyProduct("JP Live Translate")]
-[assembly:System.Reflection.AssemblyVersion("0.22.0.0")]
+[assembly:System.Reflection.AssemblyVersion("0.23.0.0")]
 
 internal static partial class DesktopApp {
     static readonly string root = AppDomain.CurrentDomain.BaseDirectory;
@@ -25,6 +25,12 @@ internal static partial class DesktopApp {
     static Grid view;
     static Process service;
     static bool closing, rendering, hasSakura, light, active, online;
+    static bool windowsReady,localSpeech;
+    static string speechMode="auto";
+    static int contextLines=3;
+    static ContextMenu openPicker;
+    static string pickerClosedTarget="";
+    static long pickerClosedAt;
     static string lastResults = "";
     static Application app;
     static string lastError = "";
@@ -59,7 +65,28 @@ internal static partial class DesktopApp {
             text("translation") == "cloud" ? "在线 API · " + trimModel(text("apiModel")) :
             modelLabel(text("translation")) + (text("local") == "ready" ? " · " + text("device").ToUpperInvariant() :
             text("local") == "paused" ? " · 资源紧张，已暂停" : text("local") == "starting" ? " · 正在加载" : "");
-        label("Engine", "日语  →  简体中文     /     " + engine);
+        windowsReady=yes("windowsReady");
+        localSpeech=yes("localSpeech");
+        speechMode=text("speechMode");
+        int requestedContext=3;
+        if(d.ContainsKey("contextLines"))int.TryParse(text("contextLines"),out requestedContext);
+        contextLines=Math.Min(6,Math.Max(2,requestedContext));
+        bool usingWindows=text("speechBackend")=="windows" || (text("speechBackend")=="" && windowsReady && speechMode!="local");
+        bool standby=speechMode!="local" && !usingWindows;
+        var speech=button("Speech");
+        speech.Content=usingWindows?(speechMode=="windows" || !localSpeech?"识别 · Windows 直出":"识别 · Windows 优先"):
+            !localSpeech?"配置日语识别":standby?"识别 · 本机备用":"识别 · SenseVoice";
+        speech.IsEnabled=canWrite && !active && !downloading && !yes("tabWindow");
+        string method=usingWindows?"Windows 日语听写直接接收所选音源，无需打开系统字幕。":
+            standby?"Windows 日语听写不可用。可在系统语言选项中安装日语语音识别，然后重开应用。":"使用本地 SenseVoice 识别日语。";
+        if(usingWindows && speechMode=="auto" && localSpeech)method+="低把握时用 SenseVoice 复核后再定稿。";
+        if(usingWindows && active && text("speechSource").Length>0)
+            method+=text("speechSource")=="windows"?"上一句由 Windows 定稿。":"上一句由本机模型定稿。";
+        speech.ToolTip=method+(active?"\n停止翻译后可切换识别方式。":"\n点击切换识别方式。");
+        var contextButton=button("Context");
+        contextButton.Content="上下文 · "+contextLines+" 句";
+        contextButton.ToolTip="翻译时参考最近 "+contextLines+" 句完整对话，帮助理解指代、省略、专名和语气。\n点击可改为参考 2–6 句。歌词不参考上下文；OPUS 轻量与 Bing 不支持上下文分析。";
+        label("Engine", (text("translation")=="source"?"仅显示日文":"日语  →  简体中文     /     " + engine));
         label("Status", downloading ? "正在下载" : !ready ? "需要模型" : active ?
           (native ? (yes("inputReady") ? "正在听系统播放声" : "正在连接音频设备") : "正在听标签页") : "待机");
         field<System.Windows.Shapes.Ellipse>("Dot").Fill = paint(!ready ? "#F7C67C" : active ? "#56EBC5" : "#95B5FF");
@@ -72,7 +99,8 @@ internal static partial class DesktopApp {
             label("Translation", main);
             field<ScrollViewer>("Scroll").ScrollToTop();
         }
-        label("Source", hasText ? text("sub") : !ready ? "下载到当前目录，已有的文件会保留。" : active ?
+        label("Source", hasText ? text("sub") : !ready ? "下载到当前目录，已有的文件会保留。" :
+              !active && usingWindows && !localSpeech ? "已可用 Windows 听写日文。下载所需模型后可使用离线翻译、语音复核和歌回辅助。" : active ?
               "可将主窗口最小化，字幕会在语音停顿后出现。" : system ?
               "播放直播后点「开始翻译」。系统声音会混入其他应用的音频。" : "需要 Chrome 确认分享，适合同一时间播放多个直播。");
         field<Border>("Level").Width = Math.Min(92, Convert.ToDouble(d["level"]) * .92);
@@ -147,11 +175,11 @@ internal static partial class DesktopApp {
             text("song")=="off" ? "已关闭歌声检测。可以切回本机检测，或开启联网识曲。" :
             "当前只检测歌声和翻译唱词。点「仅本机 · 不识曲」可选网易云翻唱识别。";
         if (active && text("song") != "off" && text("message").Length > 0) help = text("message");
-        button("SongMode").Visibility=button("Import").Visibility=quietScene||gameScene?Visibility.Collapsed:Visibility.Visible;
-        button("NextCall").Visibility=gameScene && !active && !downloading && ready && message.Length==0?Visibility.Visible:Visibility.Collapsed;
-        if(gameScene && ready){
-            detail="游戏直播  ·  "+(scene==null || String.IsNullOrEmpty(scene.speaker)?"鈴鳴つづり":scene.speaker);
-            help=active?"报点和短口令优先使用本地词表。游戏期间暂停识曲，切回直播场景可恢复。":exampleHint();
+        button("SongMode").Visibility=button("Import").Visibility=quietScene||!yes("songReady")?Visibility.Collapsed:Visibility.Visible;
+        if(!yes("songReady") && ready){
+            detail=usingWindows?"Windows 日语识别":"日语识别";
+            help="直接听取已选音源。需要歌回辅助时，请先下载所需模型。";
+            button("Identify").Visibility=field<DockPanel>("FindRow").Visibility=Visibility.Collapsed;
         }
         if(quietScene){
             detail=meetingScene?"日企会议  ·  仅本机":"学习提示";
@@ -189,6 +217,47 @@ internal static partial class DesktopApp {
         return new ContextMenu{Style=(Style)view.FindResource("Picker"),PlacementTarget=button(target),
             Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom,VerticalOffset=4,HasDropShadow=false};
     }
+    // A popup closes on mouse-down before the trigger button receives its
+    // click on mouse-up. Remember that close so the same click does not
+    // immediately reopen the menu, and close an already-open menu in place.
+    static void togglePicker(string target, Func<ContextMenu> build) {
+        var live=openPicker;
+        if(live!=null) {
+            openPicker=null;
+            live.IsOpen=false;
+            return;
+        }
+        if(pickerClosedTarget==target && DateTime.UtcNow.Ticks-pickerClosedAt<TimeSpan.FromMilliseconds(350).Ticks) {
+            pickerClosedTarget="";
+            return;
+        }
+        var menu=build();
+        menu.AddHandler(MenuItem.ClickEvent,new RoutedEventHandler((s,e)=>{pickerClosedTarget="";}));
+        menu.Closed+=(s,e)=>{
+            if(ReferenceEquals(openPicker,menu))openPicker=null;
+            pickerClosedTarget=target;
+            pickerClosedAt=DateTime.UtcNow.Ticks;
+        };
+        openPicker=menu;
+        menu.IsOpen=true;
+    }
+    static ContextMenu contextMenu(){
+        var menu=picker("Context");
+        string[] notes={"贴近当前语气","推荐 · 兼顾前情与速度","适合较长对话","更多前情与指代线索","最多前情 · 最完整"};
+        for(int n=2;n<=6;n++){
+            int value=n;
+            var item=new MenuItem{Header="参考最近 "+n+" 句对话",Tag=notes[n-2],IsChecked=n==contextLines,
+                Padding=new Thickness(10,6,12,6)};
+            item.Click+=(s,e)=>{
+                if(value==contextLines)return;
+                contextLines=value;
+                send("context "+value);
+                if(!savePreferences(false))label("Hint","未能保存上下文设置，请检查磁盘空间。");
+            };
+            menu.Items.Add(item);
+        }
+        return stylePicker(menu);
+    }
     static ContextMenu stylePicker(ContextMenu m) {
         var style=(Style)view.FindResource("PickerRow");
         foreach(object child in m.Items){
@@ -213,10 +282,34 @@ internal static partial class DesktopApp {
         };
         m.Items.Add(item);
     }
+    static ContextMenu speechMenu(){
+        var menu=picker("Speech");
+        Action<string,string,string,bool> add=(mode,name,note,enabled)=>{
+            var item=new MenuItem{Header=name,Tag=note,IsChecked=mode==speechMode,IsEnabled=enabled,
+                Padding=new Thickness(10,6,12,6)};
+            item.Click+=(s,e)=>{
+                if(active || !canWrite || mode==speechMode)return;
+                options.speech=mode;
+                send("speech "+mode);
+                if(!savePreferences(false))label("Hint","未能保存日语识别偏好，请检查磁盘空间。");
+            };
+            menu.Items.Add(item);
+        };
+        add("auto","Windows 优先",localSpeech?"低把握时本机复核":"自动选择可用引擎",true);
+        add("windows","Windows 直出",windowsReady?"直接采用听写结果":"缺少日语语音组件",windowsReady);
+        add("local","SenseVoice",localSpeech?"原版离线识别":"需下载识别模型",localSpeech);
+        if(!windowsReady){
+            var link=new MenuItem{Header="打开 Windows 语言设置",Tag="安装日语语音",Padding=new Thickness(10,6,12,6)};
+            link.Click+=(s,e)=>open("ms-settings:regionlanguage");
+            menu.Items.Add(link);
+        }
+        return stylePicker(menu);
+    }
     static void wire() {
+        button("Speech").Click+=(s,e)=>togglePicker("Speech",speechMenu);
+        button("Context").Click+=(s,e)=>togglePicker("Context",contextMenu);
         button("Scenes").Click+=(s,e)=>showScenes();
         button("Presenter").Click+=(s,e)=>chooseSpeaker();
-        button("NextCall").Click+=(s,e)=>{if(gameScene&&!active){gameExample++;label("Hint",exampleHint());}};
         button("Personal").Click += (s,e)=>showPersonal();
         button("Models").Click += (s,e)=> showModels(false);
         button("CaptionPanel").Click += (s,e)=>showStudio(true,false);
@@ -233,7 +326,7 @@ internal static partial class DesktopApp {
         button("DelayOne").Click += (s,e) => send("adjust -1000");
         button("ResetTiming").Click += (s,e) => send("adjust 0");
         button("Translate").Click += (s,e) => modelMenu();
-        button("SongMode").Click += (s,e) => {
+        button("SongMode").Click += (s,e) => togglePicker("SongMode",() => {
             var m = picker("SongMode");
             choice(m,"本机检测歌声", "song local",true,"离线转写");
             onlineChoice(m,"网易云 · 翻唱","netease-cover",
@@ -243,8 +336,8 @@ internal static partial class DesktopApp {
             onlineChoice(m,"Shazam 识曲","auto",
                 "检测到歌声或手动识曲时，向 Shazam 发送混音和伴奏指纹。用识别出的歌名、歌手或主播明确报出的曲名向 LRCLIB 查词。");
             choice(m,"关闭歌回辅助", "song off",true);
-            stylePicker(m).IsOpen=true;
-        };
+            return stylePicker(m);
+        });
         button("Find").Click += (s,e) => sendData(new {action="search",title=field<TextBox>("Query").Text});
         field<ComboBox>("Results").SelectionChanged += (s,e) => {
             int i = field<ComboBox>("Results").SelectedIndex;
@@ -337,6 +430,13 @@ internal static partial class DesktopApp {
         var songPng=new PngBitmapEncoder(); songPng.Frames.Add(BitmapFrame.Create(songPreview));
         using (var stream=File.Create(output+".song.png")) songPng.Save(stream);
         render(domestic.Result);
+        var speechList=speechMenu();
+        if(speechList.Items.Count<3 || speechMode!="auto" || !((MenuItem)speechList.Items[0]).IsChecked)throw new Exception("Speech selector default");
+        speechList.Measure(new Size(380,460));speechList.Arrange(new Rect(0,0,380,speechList.DesiredSize.Height));speechList.UpdateLayout();
+        var speechImage=new RenderTargetBitmap((int)Math.Ceiling(speechList.ActualWidth),(int)Math.Ceiling(speechList.ActualHeight),96,96,PixelFormats.Pbgra32);
+        speechImage.Render(speechList);
+        var speechPng=new PngBitmapEncoder();speechPng.Frames.Add(BitmapFrame.Create(speechImage));
+        using(var stream=File.Create(output+".speech.png"))speechPng.Save(stream);
         var modelList=makeModelMenu();
         modelList.Measure(new Size(380,460));modelList.Arrange(new Rect(0,0,modelList.DesiredSize.Width,modelList.DesiredSize.Height));modelList.UpdateLayout();
         if(modelList.ActualHeight<160 || modelList.ActualWidth<300)throw new Exception("Model menu layout failed");
@@ -344,6 +444,26 @@ internal static partial class DesktopApp {
         listImage.Render(modelList);
         var listPng=new PngBitmapEncoder();listPng.Frames.Add(BitmapFrame.Create(listImage));
         using(var stream=File.Create(output+".picker.png"))listPng.Save(stream);
+        var contextList=contextMenu();
+        if(contextLines!=3 || contextList.Items.Count!=5 || !((MenuItem)contextList.Items[1]).IsChecked
+            || !button("Context").Content.ToString().Contains("3 句")
+            || button("Context").FocusVisualStyle!=null || button("Speech").FocusVisualStyle!=null)
+            throw new Exception("Context selector default or button focus style failed");
+        contextList.Measure(new Size(380,260));contextList.Arrange(new Rect(0,0,380,contextList.DesiredSize.Height));contextList.UpdateLayout();
+        var contextImage=new RenderTargetBitmap((int)Math.Ceiling(contextList.ActualWidth),(int)Math.Ceiling(contextList.ActualHeight),96,96,PixelFormats.Pbgra32);
+        contextImage.Render(contextList);
+        var contextPng=new PngBitmapEncoder();contextPng.Frames.Add(BitmapFrame.Create(contextImage));
+        using(var stream=File.Create(output+".context.png"))contextPng.Save(stream);
+        send("context 5");
+        var contextRead=service.StandardOutput.ReadLineAsync();
+        if(!contextRead.Wait(5000) || contextRead.Result==null)throw new Exception("Context control timed out");
+        render(contextRead.Result);
+        if(contextLines!=5 || !button("Context").Content.ToString().Contains("5 句")
+            || !((MenuItem)contextMenu().Items[3]).IsChecked)throw new Exception("Context selector update failed");
+        send("context 3");
+        var contextReset=service.StandardOutput.ReadLineAsync();
+        if(!contextReset.Wait(5000) || contextReset.Result==null)throw new Exception("Context reset timed out");
+        render(contextReset.Result);
         checkStudio(output);
         checkSettings(output);
         checkPersonal(output);
@@ -391,7 +511,12 @@ internal static partial class DesktopApp {
                 MinWidth=665, WindowStartupLocation=WindowStartupLocation.CenterScreen, Background=paint("#0B111B") };
             app.MainWindow = window;
             bool announced=false;
-            window.ContentRendered+=(s,e)=>{if(!announced){announced=true;packEvents(args);}};
+            window.ContentRendered+=(s,e)=>{
+                if(!announced){
+                    announced=true;packEvents(args);
+                    if(!(args.Length==2 && args[0]=="--pack"))startupUpdateCheck();
+                }
+            };
             window.SourceInitialized += (s,e) => {
                 int on=1;
                 try { DwmSetWindowAttribute(new WindowInteropHelper(window).Handle,20,ref on,4); } catch { }

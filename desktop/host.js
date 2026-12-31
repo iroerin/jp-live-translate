@@ -8,11 +8,16 @@ import { PersonalStyle } from '../personal.js'
 import { SceneBook } from './scenes.js'
 import { songModes } from '../song-session.js'
 import { mount } from '../index.js'
-import { DEFAULT_SAKURA_MODEL, DEFAULT_SAKURA_ENGINE, CPU_SAKURA_ENGINE } from '../translator.js'
+import { DEFAULT_SAKURA_MODEL, DEFAULT_SAKURA_ENGINE, CPU_SAKURA_ENGINE, CONTEXT_MIN, CONTEXT_MAX, CONTEXT_DEFAULT } from '../translator.js'
 import { missing, install } from './models.js'
 import { available, installPack, packs } from './offline.js'
 import { Cloud, cloudSettings } from './cloud.js'
 import { randomUUID } from 'node:crypto'
+import {probeWindowsSpeech,speechModes,speechMode} from '../windows-speech.js'
+const windowsReady=await probeWindowsSpeech()
+let needed=missing()
+const songReady=()=>!needed.some(([p])=>p.startsWith('song-tags/') || p.startsWith('sensevoice-onnx/'))
+let selectSpeech
 const privateToken=randomUUID()
 const cloud=new Cloud()
 const personal=new PersonalStyle()
@@ -69,11 +74,11 @@ const localInstalled = existsSync(process.env.JP_TRANSLATE_SAKURA_MODEL || DEFAU
   (existsSync(process.env.JP_TRANSLATE_SAKURA_ENGINE || DEFAULT_SAKURA_ENGINE) ||
    existsSync(process.env.JP_TRANSLATE_SAKURA_CPU_ENGINE || CPU_SAKURA_ENGINE))
 mount({
-  cloud, personal, scenes, packs:()=>offline, defaultSong:()=>scenes.songDisabled?'off':songMode, localInstalled, trusted:req=>req.headers['x-jp-control']===privateToken, connect: (get, accept, change) => { snapshot = get; acceptPcm = accept; applySpeaker=change },
+  cloud, personal, scenes, packs:()=>offline, songReady, defaultSong:()=>scenes.songDisabled||!songReady()?'off':songMode, localInstalled, trusted:req=>req.headers['x-jp-control']===privateToken,
+  connect: (get, accept, change, select) => { snapshot=get;acceptPcm=accept;applySpeaker=change;selectSpeech=select },
   webServer: { getOrigin: () => origin, register(spec) { route = spec; return () => { route = null } } },
   effect(fn) { dispose = fn() },
 }, true)
-let needed = missing()
 const sound = new SystemAudio({post,snapshot,accept:acceptPcm,show: msg => { notice = msg; status() }})
 let timingQueue=Promise.resolve()
 const songAction = (action, extra={}) => post('/song',{action, sessionId:snapshot().capture.sessionId, ...extra})
@@ -83,11 +88,14 @@ function status() {
   if(notice!==lastNotice){lastNotice=notice;noticeTime=Date.now()}
   if(s.capture.active && notice && Date.now()-noticeTime>6500)notice=lastNotice=''
   const e = s.entries[0], local = s.translation.local
-  const asrOK = !needed.some(([p]) => !p.startsWith('song-tags/') && !p.startsWith('opus-ja-zh/'))
+  const localSpeech=!needed.some(([p])=>p.startsWith('sensevoice-onnx/'))
+  const asrOK = localSpeech || (s.asr.mode!=='local' && windowsReady)
   const detail = {
+    windowsReady,localSpeech,songReady:songReady(),speechMode:s.asr.mode,speechBackend:s.asr.backend,speechSource:s.asr.lastSource,
+    contextLines:s.settings.contextLines??CONTEXT_DEFAULT,
     personalRevision:personal.revision, personalEdit, personalNote,
     sceneId:scenes.id,sceneTitle:scenes.title,sceneMessage:scenes.message,sceneError,sceneBusy:scenes.busy,
-    sceneRevision:scenes.revision,sceneSave,liveSong:songMode,gameScene:scenes.gaming,chooserSeq,receivedPreferences,
+    sceneRevision:scenes.revision,sceneSave,liveSong:songMode,chooserSeq,receivedPreferences,
     sceneHint:scenes.quiet?scenes.hint(e?.source):'',
     shell, base: origin, active: s.capture.active, asr: s.asr.phase, ready: asrOK, missing: needed.filter(([name])=>!offline.length || !name.startsWith('opus-ja-zh/')).length,
     installed: localInstalled || offline.includes('sakura'), compact:compactInstalled, packs:offline,
@@ -167,12 +175,22 @@ async function command(cmd) {
       cmd = 'helper'
     } finally { toggling = false; status() }
   }
+  if (cmd.startsWith('speech ')) {
+    const value=cmd.slice(7)
+    if(!speechModes.includes(value) || s.capture.active || toggling || windows.size)return
+    selectSpeech(value)
+  }
   if (cmd.startsWith('engine ')) {
     const engine = cmd.slice(7)
     if (scenes.meeting && ['bing','cloud'].includes(engine)){notice='日企会议只使用本地模型。';status();return}
     if (engine === 'source') await post('/settings', {translate:false})
     else if (engine==='bing'||(engine==='cloud'&&cloud.enabled)||offline.includes(engine)||engine==='sakura'&&localInstalled) await post('/settings', {engine,translate:true})
     else notice='该引擎尚未就绪，请先配置或下载。'
+  }
+  if (cmd.startsWith('context ')) {
+    const value=Number(cmd.slice(8))
+    if(Number.isInteger(value) && value>=CONTEXT_MIN && value<=CONTEXT_MAX && value!==s.settings.contextLines)
+      await post('/settings',{contextLines:value})
   }
   if (cmd === 'input' && !s.capture.active) deviceMode = deviceMode === 'system' ? 'chrome' : 'system'
   if (cmd.startsWith('lines ')) await post('/lyrics/settings',{lines:Number(cmd.slice(6))})
@@ -192,12 +210,15 @@ async function command(cmd) {
     const args = JSON.parse(Buffer.from(cmd.slice(5),'base64').toString('utf8'))
     if (args.action==='preferences' && !receivedPreferences && !s.capture.active) {
       receivedPreferences=true
+      selectSpeech(speechMode(args.speech))
       personal.restore(args.personal)
       scenes.restore(args.scenes,process.env.JP_INITIAL_SCENE)
       if(songModes.includes(args.song))songMode=args.song
       await sceneMode()
       if(args.api)cloud.set(cloudSettings(args.api))
       await applyCaptions(args)
+      if(Number.isInteger(args.contextLines)&&args.contextLines>=CONTEXT_MIN&&args.contextLines<=CONTEXT_MAX)
+        await command('context '+args.contextLines)
       if(args.engine && (offline.includes(args.engine)||args.engine==='cloud'&&cloud.enabled&&!scenes.meeting||args.engine==='source'))
         await command('engine '+args.engine)
       else if(!compactInstalled && !localInstalled && offline.length) await command('engine '+offline[0])
@@ -217,7 +238,7 @@ async function command(cmd) {
           const pending=scenes.sync(abort.signal)
           status();await pending
         }else{
-          const choosing=args.op==='choose'||args.op==='configure'
+          const choosing=['choose','configure','addScene','deleteScene'].includes(args.op)
           if(choosing){
             if(s.capture.active||toggling||s.translation.pending)throw Error('请先停止翻译，等当前句翻译结束后再切换。')
           }

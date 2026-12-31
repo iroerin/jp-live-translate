@@ -28,7 +28,11 @@ internal static partial class DesktopApp {
         public CaptionStyle captionStyle {get;set;}
         public string song {get;set;}
         public string engine {get;set;}
-        public Options(){profiles=new Dictionary<string,ApiProfile>();lines=2;showSource=true;song="local";engine="compact";}
+        public string speech {get;set;}
+        public int contextLines {get;set;}
+        public bool updateCheck {get;set;}
+        public bool autoUpdate {get;set;}
+        public Options(){profiles=new Dictionary<string,ApiProfile>();lines=2;showSource=true;song="local";engine="compact";speech="auto";contextLines=3;updateCheck=true;autoUpdate=false;}
     }
     static readonly string configFile=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
           "JP-Live-Translate","settings-v1.dat");
@@ -59,7 +63,7 @@ internal static partial class DesktopApp {
     };
     static readonly string[][] tiers = {
       new[]{"compact","CPU 轻量","OPUS-MT  ·  INT8","约 80 MB    低内存，适合持续看直播"},
-      new[]{"hy","CPU 高配","混元翻译 1.8B  ·  Q4","约 1.1 GB    日中专用翻译任务，适合闲聊"},
+      new[]{"hy","CPU 高配","混元 Hy-MT3 1.8B  ·  Q4","约 1.3 GB    新一代日中翻译，适合闲聊与上下文理解"},
       new[]{"qwen","GPU 轻量","Qwen3 4B  ·  IQ4","约 2.3 GB    建议空闲显存 4 GB 以上"},
       new[]{"sakura","GPU 高配","Sakura 7B  ·  IQ4","约 4.3 GB    建议空闲显存 6 GB 以上，可回退 CPU"}
     };
@@ -105,11 +109,14 @@ internal static partial class DesktopApp {
         try {
             if(File.Exists(configFile)) options=unpackSettings(File.ReadAllBytes(configFile));
             if(options==null || options.profiles==null) throw new InvalidDataException();
+            if(options.contextLines<2 || options.contextLines>6) options.contextLines=3;
+            if(options.autoUpdate) options.updateCheck=true;
             ApiProfile selected;
             options.profiles.TryGetValue(options.provider??"",out selected);
             canWrite=true;
-            sendObject(new{action="preferences",lines=Math.Min(6,Math.Max(1,options.lines)),
-                 showSource=options.showSource,captionStyle=options.captionStyle,song=options.song,engine=options.engine,api=selected,personal=options.personal,scenes=options.scenes});
+            sendObject(new{action="preferences",lines=Math.Min(6,Math.Max(1,options.lines)),contextLines=options.contextLines,
+                  showSource=options.showSource,captionStyle=options.captionStyle,song=options.song,engine=options.engine,
+                  speech=options.speech,api=selected,personal=options.personal,scenes=options.scenes});
         } catch {
             canWrite=false;
             options=new Options();
@@ -125,6 +132,7 @@ internal static partial class DesktopApp {
         try {
             options.lines=rows;options.showSource=showOriginal;options.captionStyle=captionStyle;options.song=songOption;
             options.engine=chosen=="bing"?"compact":chosen;
+            options.contextLines=Math.Min(6,Math.Max(2,contextLines));
             Directory.CreateDirectory(Path.GetDirectoryName(configFile));
             File.WriteAllBytes(temp,protectSettings(options));
             if(File.Exists(configFile)) File.Replace(temp,configFile,null);
@@ -157,7 +165,7 @@ internal static partial class DesktopApp {
         if(MessageBox.Show(window,pack[2]+"\n"+pack[3]+"\n\n"+prompt,"选择离线模型",MessageBoxButton.OKCancel,MessageBoxImage.Information)==MessageBoxResult.OK)
             send((installed.Contains(pack[0])?"engine ":"pack ")+pack[0]);
     }
-    static void modelMenu(){makeModelMenu().IsOpen=true;}
+    static void modelMenu(){togglePicker("Translate",makeModelMenu);}
     static ContextMenu makeModelMenu(){
         var menu=picker("Translate");
         foreach(var t in tiers) {

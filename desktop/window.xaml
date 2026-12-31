@@ -2,6 +2,7 @@
       Background="#0B111B" TextElement.FontFamily="Microsoft YaHei UI" TextElement.Foreground="#EDF1FF" TextOptions.TextFormattingMode="Display">
   <Grid.Resources>
     <Style TargetType="Button">
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
       <Setter Property="Foreground" Value="#DFE7FF"/>
       <Setter Property="Background" Value="#1B283A"/>
       <Setter Property="FontSize" Value="13"/>
@@ -48,6 +49,7 @@
       </Setter>
     </Style>
     <Style x:Key="PickerRow" TargetType="MenuItem">
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
       <Setter Property="Foreground" Value="#DDEDF7"/>
       <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="Template">
@@ -97,6 +99,7 @@
       </Setter>
     </Style>
     <Style TargetType="ComboBox">
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
       <Setter Property="Background" Value="#20334A"/>
       <Setter Property="Foreground" Value="#CCE9F6"/>
       <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/>
@@ -176,7 +179,7 @@
         </Border>
         <StackPanel Margin="13,0,0,0" VerticalAlignment="Center">
           <TextBlock Text="日语同传" FontSize="20" FontWeight="DemiBold"/>
-          <TextBlock Text="JP LIVE TRANSLATE    ·    0.22.0" FontFamily="Segoe UI Semibold" FontSize="10" Foreground="#879DCB" Margin="1,2,0,0"/>
+          <TextBlock Text="JP LIVE TRANSLATE    ·    0.23.0" FontFamily="Segoe UI Semibold" FontSize="10" Foreground="#879DCB" Margin="1,2,0,0"/>
         </StackPanel>
       </StackPanel>
       <StackPanel HorizontalAlignment="Right" Orientation="Horizontal" VerticalAlignment="Center">
@@ -227,8 +230,11 @@
           </StackPanel>
         </ScrollViewer>
         <Grid Grid.Row="2">
-          <TextBlock x:Name="Engine" FontSize="12" Foreground="#9FB2D9" VerticalAlignment="Center"/>
-          <Grid HorizontalAlignment="Right" Width="92" Height="4">
+          <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="92"/></Grid.ColumnDefinitions>
+          <Button x:Name="Speech" Style="{StaticResource PickerButton}" Content="日语识别" FontSize="12" Margin="0,0,14,0"
+                  AutomationProperties.Name="日语识别方式" ToolTipService.ShowOnDisabled="True"/>
+          <TextBlock Grid.Column="1" x:Name="Engine" FontSize="12" Foreground="#9FB2D9" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+          <Grid Grid.Column="2" HorizontalAlignment="Right" Width="92" Height="4">
             <Border Background="#3C4F77" CornerRadius="2"/>
             <Border x:Name="Level" Background="#61DEBC" Width="0" HorizontalAlignment="Left" CornerRadius="2"/>
           </Grid>
@@ -258,7 +264,6 @@
       <StackPanel>
         <DockPanel LastChildFill="True">
           <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-            <Button x:Name="NextCall" Style="{StaticResource Quiet}" Content="换个例句" Foreground="#80E4CF" Visibility="Collapsed" ToolTip="预览本机场景词表，不启动采集或联网翻译"/>
             <Button x:Name="Presenter" Style="{StaticResource PickerButton}" Content="自动判断" Visibility="Collapsed" ToolTip="切换本场主播"/>
             <Button x:Name="SongMode" Style="{StaticResource PickerButton}" Content="本机检测"/>
             <Button x:Name="StartSong" Style="{StaticResource Quiet}" Content="从首句跟词" Visibility="Collapsed"/>
@@ -312,6 +317,7 @@
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
         <Button x:Name="Scenes" Content="场景 · 通用直播" Style="{StaticResource Quiet}" Foreground="#80E4CF" ToolTip="选择场景包、更新主播名单或导入自定义词表"/>
         <Button x:Name="Personal" Content="个人学习 · 关" Foreground="#B3C5FF" Style="{StaticResource Quiet}" ToolTip="跨场学习和修正常用译法"/>
+        <Button x:Name="Context" Content="上下文 · 3 句" Foreground="#80E4CF" Style="{StaticResource Quiet}" ToolTip="翻译时参考最近几句对话"/>
         <Button x:Name="Models" Content="模型与 API" Foreground="#B3C5FF" Style="{StaticResource Quiet}"/>
         <Button x:Name="Install" Content="下载所需模型" Margin="10,0,0,0" Padding="14,6" Visibility="Collapsed"/>
       </StackPanel>

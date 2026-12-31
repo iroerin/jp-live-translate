@@ -1,6 +1,6 @@
 // Credentials are supplied by the Windows parent on its private pipe.
 // No settings, request body, authorization header or response body in errors.
-import { cleanTranslation, GAME_STYLE } from '../translator.js'
+import { cleanTranslation, CONTEXT_GUIDE, CONTEXT_MAX, historyLines } from '../translator.js'
 
 export function cloudSettings(input) {
   const apiKey=String(input.key || '').trim()
@@ -83,13 +83,15 @@ export class Cloud {
     const answer=await request(cloudSettings(input),instruction,'今日はいい天気ですね。')
     if(!answer) throw Error('测试没有返回文字。')
   }
-  async translate(text,signal,scene) {
+  async translate(text,signal,scene,{history=[]}={}) {
     if(!this.config) throw Error('请在桌面版配置 API。')
     const stop=signal?AbortSignal.any([signal,this.controller.signal]):this.controller.signal
-    const style=scene==='tsuzuri'?GAME_STYLE+'只输出本句译文。':
-      scene==='study'?'将日语译为简体中文供语言学习，保留时态、礼貌程度、否定和疑问。只输出本句译文。':instruction
+    const previous=historyLines(history,CONTEXT_MAX,1500)
+    const base=scene==='study'?'将日语译为简体中文供语言学习，保留时态、礼貌程度、否定和疑问。只输出本句译文。':instruction
     const keep=/VT0[1-8]/u.test(text)?' 将 VT01 等专名编号逐个原样保留。':''
-    const output=cleanTranslation(await request(this.config,style+keep,text.slice(0,480),stop))
+    const style=base+(previous?' '+CONTEXT_GUIDE:'')
+    const user=(previous?`最近对话（仅供理解当前句，不要翻译或重复）：\n${previous}\n\n`:'')+text.slice(0,480)
+    const output=cleanTranslation(await request(this.config,style+keep,user,stop))
     if(!output) throw Error('接口返回空译文。')
     return output.slice(0,520)
   }

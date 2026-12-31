@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
+import { speechMode } from './windows-speech.js'
 
 const WORKER = fileURLToPath(new URL('./asr-worker.js', import.meta.url))
 const BYTES_PER_MS = 32 // mono, 16 kHz, signed 16-bit
@@ -9,8 +10,11 @@ const MAX_BACKLOG = 3000 * BYTES_PER_MS
 // A single acknowledged write bounds the native decoder's stdin backlog.
 // Only the newest few seconds are useful if a game stalls the CPU or disk.
 export class Recognition {
-  constructor({ onResult, onGap, onChange, live, worker = WORKER }) {
+  constructor({ onResult, onGap, onChange, live, worker = WORKER, mode = process.env.JP_ASR_MODE }) {
     Object.assign(this, { onResult, onGap, onChange, live, worker })
+    this.mode=speechMode(mode)
+    this.backend=''
+    this.lastSource=''
     this.phase = 'idle'
     this.message = ''
     this.child = null
@@ -33,6 +37,15 @@ export class Recognition {
     this.gap = false
   }
 
+  select(mode) {
+    const next=speechMode(mode)
+    if(this.mode===next)return
+    this.stop()
+    this.mode=next
+    this.lastWorkerError=''
+    this.onChange()
+  }
+
   start() {
     if (this.child || this.retry) return
     this.phase = 'starting'
@@ -45,7 +58,7 @@ export class Recognition {
     let child
     try {
       child = spawn(process.execPath, ['--max-old-space-size=160', this.worker], {
-        env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', JP_ASR_PRELOAD: this.live() ? '1' : '0' },
+        env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', JP_ASR_MODE:this.mode, JP_ASR_PRELOAD: this.live() ? '1' : '0' },
         stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true,
       })
     } catch (error) { this.failed('无法启动识别进程。' + error.message); return }
@@ -69,12 +82,14 @@ export class Recognition {
       let msg
       try { msg = JSON.parse(line) } catch { return }
       if (!msg || !msg.type) return
-      if (msg.type === 'ready') {
+      if (msg.type === 'ready' || msg.type === 'backend') {
+        this.backend=msg.backend
+        this.model=msg.model
+        this.draftModel=msg.draftModel
+        if(msg.type==='backend'){this.onChange();return}
         this.phase = 'ready'
         this.started = Date.now()
         this.message = ''
-        this.model = msg.model
-        this.draftModel = msg.draftModel
         this.draftEveryMs = msg.draftEveryMs
         this.endSilenceMs = msg.endSilenceMs
         this.send({ type: 'reset', epoch: this.epoch })
@@ -99,6 +114,7 @@ export class Recognition {
         } else if (msg.type === 'warning') {
           this.lastWorkerError = String(msg.message || '').slice(0, 240)
         } else if (['segment', 'draft', 'discard'].includes(msg.type)) {
+          if(msg.type==='segment')this.lastSource=msg.model
           this.onResult(msg)
         }
       }
@@ -193,6 +209,7 @@ export class Recognition {
 
   reset() {
     this.clearAudio()
+    this.lastSource=''
     this.dropped = 0
     this.send({ type: 'reset', epoch: ++this.epoch })
   }
@@ -242,6 +259,7 @@ export class Recognition {
     this.clearAudio()
     this.failures = 0
     this.phase = 'idle'
+    this.backend=this.lastSource=this.model=this.draftModel=''
     this.message = ''
     this.rss = 0
   }

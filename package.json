@@ -1,9 +1,9 @@
 {
   "name": "@local/jp-live-translate",
-  "version": "0.22.0",
+  "version": "0.23.0",
   "private": true,
   "type": "module",
-  "description": "Japanese live captions and Chinese translation for Windows and DeepSeek Harness.",
+  "description": "Japanese live captions and Chinese translation for Windows.",
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
@@ -13,6 +13,7 @@
   "files": [
     "index.js",
     "asr-worker.js",
+    "windows-speech.js",
     "recognition.js",
     "local-resources.js",
     "audio-worklet.js",
@@ -41,21 +42,11 @@
     "helper.css",
     "demo.html",
     "icon.svg",
-    "locale",
-    "cordis.patch.yml"
+    "locale"
   ],
   "dependencies": {
     "shazamio-core": "1.3.1",
     "sherpa-onnx-node": "1.13.8",
     "sherpa-onnx-win-x64": "1.13.8"
-  },
-  "dsh": {
-    "bundle": {
-      "patch": "./cordis.patch.yml"
-    },
-    "client": {
-      "platform": "web",
-      "immediately": true
-    }
   }
 }

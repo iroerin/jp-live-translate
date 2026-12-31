@@ -2,6 +2,7 @@
   TextElement.FontFamily="Microsoft YaHei UI" TextElement.Foreground="#E9F0FF" Background="#0C1120" TextOptions.TextFormattingMode="Display">
   <Grid.Resources>
     <Style TargetType="Button">
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
       <Setter Property="Background" Value="#202D48"/>
       <Setter Property="Foreground" Value="#D6E4FF"/>
       <Setter Property="FontSize" Value="13"/>
@@ -56,8 +57,15 @@
         <DockPanel>
           <TextBlock Text="当前场景" DockPanel.Dock="Left" FontSize="15" FontWeight="DemiBold" VerticalAlignment="Center"/>
           <Button x:Name="Setup" DockPanel.Dock="Right" Content="观看偏好" Padding="12,8" Background="#335887" Margin="6,0,0,0" ToolTip="选择多个社团、常看主播、联动对象和专有语境"/>
-          <Button x:Name="Sync" DockPanel.Dock="Right" Content="联网更新名单" Background="#284459" Foreground="#8BF0D5" ToolTip="仅访问社团官网及彩虹社 Wiki 的公开名单，不发送字幕或录音"/>
+          <Button x:Name="Sync" DockPanel.Dock="Right" Content="联网更新名单与关系" Background="#284459" Foreground="#8BF0D5" ToolTip="仅访问社团官网、官方组合页及彩虹社 Wiki 的公开名单与联动记录，不发送字幕或录音"/>
           <ComboBox x:Name="Choices" Margin="15,0,20,0" VerticalContentAlignment="Center" Padding="10,6" MinWidth="150" FontSize="14" Foreground="#142345"/>
+        </DockPanel>
+        <DockPanel Margin="0,10,0,0">
+          <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
+            <Button x:Name="AddScene" Content="添加自定义场景" Padding="11,6" Background="#2C4D72" Foreground="#D9EEFF" ToolTip="导入 jp-live-pack/1 JSON 作为新的自定义场景；场景标题、说明和词条都来自文件。"/>
+            <Button x:Name="DeleteScene" Content="删除当前场景" Padding="11,6" Margin="6,0,0,0" Background="Transparent" Foreground="#FFB3BC" ToolTip="基础场景随软件提供，不可删除。"/>
+          </StackPanel>
+          <TextBlock Text="基础场景受保护 · 自定义场景可添加和删除" VerticalAlignment="Center" Foreground="#8FA6CC" FontSize="11.5" TextTrimming="CharacterEllipsis"/>
         </DockPanel>
         <TextBlock x:Name="Desc" Margin="0,11,0,0" TextWrapping="Wrap" Foreground="#C4D2EF" FontSize="13" LineHeight="20"/>
         <TextBlock x:Name="Counts" Margin="0,7,0,0" TextWrapping="Wrap" Foreground="#7CE2CE" FontSize="12"/>
@@ -99,8 +107,8 @@
       </DockPanel>
       <TextBlock x:Name="State" TextWrapping="Wrap" Foreground="#98DCCD" Margin="0,9,0,8" MinHeight="20"/>
       <DockPanel LastChildFill="False">
-        <Button x:Name="Delete" DockPanel.Dock="Left" Content="移除自定义" Foreground="#FFB3BC" Padding="6,8" Background="Transparent"/>
-        <Button x:Name="Erase" DockPanel.Dock="Left" Content="重置本包" Foreground="#BBCDF0" Padding="8,8" Background="Transparent" Margin="8,0,0,0"/>
+        <Button x:Name="Delete" DockPanel.Dock="Left" Content="移除所选词条" Foreground="#FFB3BC" Padding="6,8" Background="Transparent" ToolTip="只移除当前选中的自定义词条，不会删除场景。"/>
+        <Button x:Name="Erase" DockPanel.Dock="Left" Content="清空本场景自定义词" Foreground="#BBCDF0" Padding="8,8" Background="Transparent" Margin="8,0,0,0"/>
         <Button x:Name="Export" DockPanel.Dock="Right" Content="导出自定义"/>
         <Button x:Name="Load" DockPanel.Dock="Right" Margin="0,0,8,0" Content="导入词表"/>
       </DockPanel>

@@ -1,8 +1,10 @@
 # 日语同传 · JP Live Translate
 
-Windows x64 桌面应用与 DeepSeek Harness 插件。桌面版可以直接听电脑的播放声，识别日语并显示中日双语悬浮字幕。默认在本机处理音频和文字。
+Windows x64 独立桌面应用。程序可以直接听电脑的播放声，识别日语并显示中日双语悬浮字幕，不依赖 DeepSeek Harness 或浏览器插件。默认在本机处理音频和文字。
 
 [下载桌面版](https://github.com/iroerin/jp-live-translate/releases/latest) · [使用说明](desktop/使用说明.txt)
+
+**0.23.0 更新**：默认使用 Windows 自带日语听写，低把握时由本机 SenseVoice 复核，定稿只显示一次；新增可调 **2–6 句** 的上下文分析；CPU 高配混元模型升级为 **Hy-MT3 1.8B**；观看偏好可从公开名单同步联动关系并自动预选可能联动的主播；场景支持导入、自定义和删除，基础场景不可删；启动时可检查并可选自动安装更新。
 
 ## 桌面版快速开始
 
@@ -11,22 +13,43 @@ Windows x64 桌面应用与 DeepSeek Harness 插件。桌面版可以直接听�
 3. 播放直播，点 **开始翻译**。默认打开置顶悬浮字幕，主窗口可以最小化。可拖动字幕、调节背景、开关鼠标穿透。点 **停止翻译** 可停止采集并收起自动打开的字幕。
 4. 默认的 **系统播放声** 通过 Windows WASAPI 读取默认播放设备，不使用麦克风。它也会听到其他应用和通知，请留意私人通话等声音。需要单独听某个网页时，停止采集，点音源切到 **Chrome 标签页**，选择要分享的标签页并勾选分享音频。该模式有 Chrome 的授权和共享提示。
 
+## 日语识别与上下文分析
+
+### 日语识别
+
+主窗口的 **识别** 按钮可在三种模式间切换，选择会随设置保存。翻译进行中不能切换，需要先停止翻译。
+
+- **Windows 优先**（默认）：优先使用 Windows 自带的日语桌面听写，在 CPU 上本机运行。把握较低、结果过短或明显可疑时，用本机 SenseVoice 复核后再定稿；两者只显示一条定稿，不会重复出字幕。缺少其中一套组件时自动使用可用的引擎。
+- **Windows 直出**：直接采用 Windows 听写结果，不再用 SenseVoice 复核，适合希望更低延迟且已确认系统听写准确的电脑。
+- **SenseVoice**：使用原版离线识别模型，不依赖 Windows 听写组件。
+
+Windows 语音识别直接接收程序已有的声卡回环音频，不需要麦克风，不需要打开 Windows 的实时字幕或语音访问窗口，也不要求 Windows 11。若系统没有安装日语桌面语音识别组件，菜单会提供 **打开 Windows 语言设置** 的入口；安装日语语音识别后重新打开应用即可。Windows 听写的置信度不是校准概率，唱歌、混响、多人同时说话仍可能出错。
+
+### 上下文分析
+
+主窗口底部点 **上下文 · N 句**，可选择参考最近 **2–6 句**，默认 **3 句**。翻译每一句非歌曲对白时，程序会把本次会话中最近 N 条已完成的中日对白交给支持上下文的翻译引擎，先判断指代、省略的主语或宾语、称呼与译名、语气接续和术语，再只输出当前句的译文，不显示额外的分析文字。
+
+- 支持上下文分析：CPU 高配 **混元 Hy-MT3**、GPU 高配 **Sakura**、GPU 轻量 **Qwen3**，以及在线 API。
+- 不使用上下文：CPU 轻量 **OPUS-MT**、内置固定短语直译，以及歌回歌词。歌曲期间不会把聊天或歌词混入上下文。
+- 修改句数会立即生效并保存；正在翻译的当前句会按新的参考句数重新请求。切换翻译引擎、清空字幕或开始新的翻译会话会清空已记录的上下文。
+- 选择在线 API 时，最近 N 条对白的日文原文和中文译文会随当前句一起发送给该服务商，用于保持上下文一致；这些内容不发送给名单更新网站或识曲服务。
+
 ## 桌面版场景包
 
-首次启动时可以选择通用直播、VTuber 直播、日语学习或日企会议。更新会沿用原设置。停止翻译后点 **场景 → 观看偏好** 可重新设置。桌面版自带八个场景，也可以[单独下载全部 JSON 词表](https://github.com/iroerin/jp-live-translate/releases/download/v0.22.0/JP-Scene-Packs-v0.22.0.zip)。
+首次启动时可以选择通用直播、VTuber 直播、日语学习或日企会议。更新会沿用原设置。停止翻译后点 **场景 → 观看偏好** 可重新设置。桌面版自带七个不可删除的基础场景，也可以[单独下载基础 JSON 词表](https://github.com/iroerin/jp-live-translate/releases/download/v0.23.0/JP-Scene-Packs-v0.23.0.zip)。需要其他主播或专门领域时，可以自行添加自定义场景。
 
 ### 设置「我的主播」
 
-1. 选择 **VTuber 直播**，多选常看社团和主播。只选社团会加载该社团的本机名单，指定成员后只保留该社团中选中的人。按原名、读音或译名搜索，也可手动添加原名。需要更多成员时，点 **联网补全** 读取所选社团的公开名单。
-2. 在 **联动与语境** 勾选相关主播。推荐来自内置的部分组合与联动关系，也可以跨社团搜索。联动对象只补充称呼，不触发自动切换。
-3. **加载专有语境** 默认关闭，保留姓名和组合。开启后会结合当前主播处理简称、自称和直播用语。铃鸣缀另有游戏报点词表。偏好保存在本机，个人学习仍由单独的开关控制。
+1. 选择 **VTuber 直播**，多选常看社团和主播。只选社团会加载该社团的本机名单，指定成员后只保留该社团中选中的人。按原名、读音或译名搜索，也可手动添加原名。需要更多成员时，点 **更新名单与关系** 读取所选社团的公开名单和联动关系。
+2. 进入 **联动与语境** 时，程序会根据常看主播自动预选最多 8 位可能联动的对象。候选来自公开联动记录、官方同组合分组和内置组合，按共现或同组关系排序。预选仅供参考，可以逐位取消，也可以跨社团搜索、手动添加。联动对象只补充称呼，不触发自动切换。
+3. **加载专有语境** 默认关闭，保留姓名和组合。开启后会结合当前主播处理简称、自称和直播用语。偏好保存在本机，个人学习仍由单独的开关控制。
 4. 只有一位常看主播时默认用该主播。多选时，翻译期间根据定稿的日语自我介绍切换，只匹配常看名单，不读取浏览器或识别声纹。中途进直播、漏听开场或遇到联动时，点主窗口 **自动 · 等待自我介绍** 或当前主播名手动指定。点 **自动判断** 或停止翻译可解除指定。
 
-### 测试游戏直播
+### 添加和删除自定义场景
 
-在 **场景** 中直接选 **铃鸣缀 · 游戏**。待机时点 **换个例句** 预览八条中日对照。这个场景和「我的主播」中启用了专有语境的铃鸣缀都会暂停识曲，优先处理方位、人数、技能和队友称呼。只有整句都能匹配的短报点才直接出字幕，其余照常翻译。切回其他直播语境时恢复原来的识曲设置。
+打开 **场景**，点 **添加自定义场景**，选择 UTF-8 JSON 场景文件。程序会校验格式，把它作为独立场景加密保存在本机并自动切换过去，不需要修改安装目录。自定义场景最多 24 个，名称不能与基础场景或已有自定义场景重复。
 
-名字和组合参考 [鈴鳴つづり的官方资料](https://hololive.hololivepro.com/talents/suzuna-tsuzuri/)与[组合介绍](https://hololive.hololivepro.com/special/22482/)。铃鸣缀采用[社区译名](https://holo-clips.com/archives/713078)，可在词表中改写。
+选中自定义场景后，**删除当前场景** 可用。确认后会删除该场景及其中保存的自定义词条；如果删除的是当前场景，会自动切回通用直播。七个基础场景的删除按钮始终不可用，只能增删其中的自定义词条。**移除所选词条** 只移除选中的一条词，**清空本场景自定义词** 只清空词条，都不会删除场景本身。
 
 ### 场景一览
 
@@ -34,7 +57,6 @@ Windows x64 桌面应用与 DeepSeek Harness 插件。桌面版可以直接听�
 | --- | --- |
 | [通用直播](packs/live.json) | 公开版默认。直播术语、游戏杂谈、个人势和其他社团。 |
 | [我的主播](packs/vtuber.json) | 跨社团常看名单、联动对象和可选专有语境。 |
-| [铃鸣缀 · 游戏](packs/tsuzuri.json) | 固定主播，覆盖无畏契约、怪物猎人、马力欧卡丁车等游戏用语。 |
 | [彩虹社](packs/niji.json) | 优先使用常用中文名，没有可靠译名时保留官方名。结合读音、称呼和联动语境辨别主播与组合。 |
 | [hololive](packs/holo.json) | 主播、组合、读音和常用昵称。 |
 | [VSPO!](packs/vspo.json) | 成员姓名、日语读音和社团名称。 |
@@ -49,10 +71,10 @@ Windows x64 桌面应用与 DeepSeek Harness 插件。桌面版可以直接听�
 
 ### 更新主播名单
 
-社团包中点 **联网更新名单**。程序只请求对应社团的公开页面，在本机匹配姓名，不把字幕、音频、用户词条或 API 密钥发给名单网站。更新失败时继续使用之前的名单或内置词表。名单仅缓存在当前 Windows 用户的本机目录，不随公开包分发。此操作独立于在线翻译和联网识曲。
+社团包或观看偏好中点 **联网更新名单与关系**。程序只请求对应社团的公开页面，在本机匹配姓名和联动记录，不把字幕、音频、用户词条或 API 密钥发给名单网站。更新失败时继续使用之前的缓存或内置词表。名单与关系网仅缓存在当前 Windows 用户的本机目录，不随公开包分发。此操作独立于在线翻译和联网识曲。
 
-- [彩虹社官网](https://www.nijisanji.jp/talents)提供原名和英文名。中文名用[彩虹社 Wiki 中文表记](https://wikiwiki.jp/nijisanji/メンバーデータ一覧/中国語表記)与官网姓名匹配，[组合索引](https://wikiwiki.jp/nijisanji/ユニットページの最終更新日時一覧)只作为候选，出现组合或联动线索时才使用。社区整理的译名和组合可能有误。
-- [hololive 官网](https://hololive.hololivepro.com/talents/)和 [VSPO! 官网](https://vspo.jp/member/)用于补充各自的名单。部分日语读音由罗马字推算，昵称和同音词仍可能漏认或误判。
+- [彩虹社官网](https://www.nijisanji.jp/talents)提供原名和英文名。中文名用[彩虹社 Wiki 中文表记](https://wikiwiki.jp/nijisanji/メンバーデータ一覧/中国語表記)与官网姓名匹配，[组合索引](https://wikiwiki.jp/nijisanji/ユニットページの最終更新日時一覧)只作为候选，出现组合或联动线索时才使用。关系网来自[彩虹社 Wiki 联动一览](https://wikiwiki.jp/nijisanji/コラボ一覧表)：把公开的多人联动按成员共现统计为关系，过滤人数过多或过少的组合，再按共现次数排序。社区整理的译名、组合和联动记录可能有误。
+- [hololive 官网](https://hololive.hololivepro.com/talents/)提供名单，官方各期生、组合和企划页面用于生成同组关系；[VSPO! 官网](https://vspo.jp/member/)提供名单，目前没有公开的分组关系页，因此只沿用内置组合。部分日语读音由罗马字推算，昵称和同音词仍可能漏认或误判。
 - 开启个人学习后，仅在日常对话中统计匹配到的常见名字，最多 64 个。重复 3 次后可结合其他称呼线索辅助判断简称。清空档案会清除这些计数。个人词表和翻译档案保存在当前账户的加密设置中，独立于公开名单。
 
 ### 制作或分享词表
@@ -60,6 +82,8 @@ Windows x64 桌面应用与 DeepSeek Harness 插件。桌面版可以直接听�
 先选对应场景，填写 **日文或识别写法** 和 **指定中文或保留原名**，点 **保存词条**。也可搜索一个名字直接修改。自定义词优先于公开名单。**重置本包** 只会移除当前场景的自定义词。
 
 **导入词表** 接受 UTF-8 JSON，最多 128 KB，每个场景最多 128 条自定义词。导入只合并词条，同名以新值为准，不改变场景功能，不运行第三方代码。**导出自定义** 保存当前场景的自定义词条明文，分享前请检查机密信息。
+
+同一个 JSON 格式也可用于 **添加自定义场景**。此时 `format` 和 `title` 必填，`description` 可选（最多 160 字），`terms` 至少一条。添加的是新场景，不会合并到当前场景。把主播的名字、称呼和专属术语写进自己的场景文件，即可完全由用户自行配置；公开包不内置原先的专用游戏场景。
 
 ~~~json
 {
@@ -77,13 +101,13 @@ Windows x64 桌面应用与 DeepSeek Harness 插件。桌面版可以直接听�
 
 ## 日语断句
 
-翻译时，单独切出来的「で」「で。」「で？」不立即送给模型。若主播紧接着说下去，程序会根据上一句的结尾和下一句判断是否承接。离线模式可把附近的常见地点、工具等短词接回原句，例如「学校」＋「で」＋「待ち合わせしよう」。在线模式不会为此额外上传上一句。只有前文像完整陈述、识别出的「で？」后又持续安静时，才会单独显示「然后呢？」。
+翻译时，单独切出来的「で」「で。」「で？」不立即送给模型。若主播紧接着说下去，程序会根据上一句的结尾和下一句判断是否承接。离线模式可把附近的常见地点、工具等短词接回原句，例如「学校」＋「で」＋「待ち合わせしよう」。在线模式不会为判断「で」额外追加前句；若已开启上下文分析并选择在线 API，最近 N 句会按上一节的规则随请求发送。只有前文像完整陈述、识别出的「で？」后又持续安静时，才会单独显示「然后呢？」。
 
 单独断开的「て」「と」也会跳过。只有一个音的旧自动学习条目会标为「已忽略」，保留原记录和手动指定的译法。已确认字幕保持原样，普通句子不增加等待时间。该处理默认开启，独立于个人学习。仅识别日文、歌声转写和已匹配的歌词保持原有处理方式。
 
 ## 笑声、杂音与个人学习
 
-桌面版和插件默认处理非语音片段。连续的明确笑声只出一次 **（笑）**，尽量过滤咳嗽、静音和短促敲击，不送去翻译。边笑边说时保留对白。歌回跟词时优先显示歌词。直播混音、很轻的人声和连续拟声词可能误判。
+桌面版默认处理非语音片段。连续的明确笑声只出一次 **（笑）**，尽量过滤咳嗽、静音和短促敲击，不送去翻译。边笑边说时保留对白。歌回跟词时优先显示歌词。直播混音、很轻的人声和连续拟声词可能误判。
 
 桌面版底部点 **个人学习 · 关**，勾选 **跨场学习口癖和语气，应用个人译法** 后生效。默认关闭。每个 Windows 账户一份本机档案，所有直播共用。系统播放声也可能混入别的应用，请按需暂停。
 
@@ -93,14 +117,14 @@ Windows x64 桌面应用与 DeepSeek Harness 插件。桌面版可以直接听�
 
 ## 四档离线翻译与悬浮字幕
 
-先解压 [Windows x64 主程序](https://github.com/iroerin/jp-live-translate/releases/download/v0.22.0/JP-Live-Translate-v0.22.0-windows-x64.zip)。下面是四个可选下载入口，均不含权重。
+先解压 [Windows x64 主程序](https://github.com/iroerin/jp-live-translate/releases/download/v0.23.0/JP-Live-Translate-v0.23.0-windows-x64.zip)。下面是四个可选下载入口，均不含权重。
 
 | 档位 | 模型与翻译权重大小 | GitHub 下载入口 |
 | --- | --- | --- |
-| CPU 轻量 | OPUS-MT INT8，约 80 MB | [下载 OPUS](https://github.com/iroerin/jp-live-translate/releases/download/v0.22.0/JP-Model-CPU-Lite-OPUS.exe) |
-| CPU 高配 | [混元翻译 1.8B](https://huggingface.co/tencent/HY-MT1.5-1.8B-GGUF)，约 1.1 GB | [下载 HY-MT](https://github.com/iroerin/jp-live-translate/releases/download/v0.22.0/JP-Model-CPU-High-HY-MT.exe) |
-| GPU 轻量 | [Qwen3 4B Instruct](https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF)，约 2.3 GB | [下载 Qwen3](https://github.com/iroerin/jp-live-translate/releases/download/v0.22.0/JP-Model-GPU-Lite-Qwen3.exe) |
-| GPU 高配 | Sakura GalTransl 7B，约 4.3 GB | [下载 Sakura](https://github.com/iroerin/jp-live-translate/releases/download/v0.22.0/JP-Model-GPU-High-Sakura.exe) |
+| CPU 轻量 | OPUS-MT INT8，约 80 MB | [下载 OPUS](https://github.com/iroerin/jp-live-translate/releases/download/v0.23.0/JP-Model-CPU-Lite-OPUS.exe) |
+| CPU 高配 | [混元 Hy-MT3 1.8B](https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF) Q4_K_M，约 1.3 GB | [下载 HY-MT](https://github.com/iroerin/jp-live-translate/releases/download/v0.23.0/JP-Model-CPU-High-HY-MT.exe) |
+| GPU 轻量 | [Qwen3 4B Instruct](https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF)，约 2.3 GB | [下载 Qwen3](https://github.com/iroerin/jp-live-translate/releases/download/v0.23.0/JP-Model-GPU-Lite-Qwen3.exe) |
+| GPU 高配 | Sakura GalTransl 7B，约 4.3 GB | [下载 Sakura](https://github.com/iroerin/jp-live-translate/releases/download/v0.23.0/JP-Model-GPU-High-Sakura.exe) |
 
 点主窗口的「悬浮字幕设置」即可预览和调整样式。每组上方是译文，下方是对应的日文原文，最多显示 6 组。可分别设置两种文字的字号与颜色、背景色和不透明度，也可隐藏原文、设置自动显示或恢复默认。长句和屏幕放不下的多行会适当缩小。正常退出桌面版会保留设置。
 
@@ -108,11 +132,14 @@ Windows x64 桌面应用与 DeepSeek Harness 插件。桌面版可以直接听�
 
 主窗口的模型菜单显示当前选择和安装状态，点未安装的模型可进入下载页。
 
-右上角「使用指南」提供快速开始、歌回识曲、场景与隐私和版本更新入口。「检查更新」会按需访问 GitHub 最新正式版，检测到新版可在浏览器下载。更新前请退出应用，解压后保留原来的 models 文件夹。
+右上角「使用指南」提供快速开始、歌回识曲、场景与隐私和版本更新入口。**每次打开应用时**会自动访问 GitHub 最新正式版一次，没有新版或网络不可用时静默跳过。发现新版会询问是否更新；也可在「使用指南 → 版本更新」手动检查。
+
+- **下载并安装**：程序下载新版 ZIP 和对应的 `.sha256`，核对文件大小与 SHA-256 后解压到本机更新缓存，再替换程序文件。安装过程保留 `models` 和你的本机设置，完成后自动重启到新版。也可以在设置中勾选 **发现新版本后自动下载并安装**，下次启动检查到新版时直接更新；**启动时检查一次更新** 默认开启，可关闭。
+- 更新只接受当前版本更高的 GitHub 正式版，以及同时提供 ZIP、校验文件和有效大小的发布。下载、校验或替换失败时会保留或回滚旧程序并说明原因。也可以仍从发布页手动下载完整包。
 
 稳定字幕只显示定稿，实时草稿会在句尾修订。
 
-在「模型与 API」里切换或下载离线模型。默认 CPU 轻量使用 OPUS-MT，CPU 高配使用混元翻译，GPU 轻量使用 Qwen3 4B，GPU 高配使用 Sakura 7B。GPU 模式需要 NVIDIA 显卡和支持 CUDA 12.4 的驱动。显存不足时 Qwen3 暂停，Sakura 可在已安装 CPU 推理组件时回退。打开应用不会预加载大模型。
+在「模型与 API」里切换或下载离线模型。默认 CPU 轻量使用 OPUS-MT，CPU 高配使用混元 Hy-MT3 1.8B，GPU 轻量使用 Qwen3 4B，GPU 高配使用 Sakura 7B。Hy-MT3 面向日中翻译并支持最近 2–6 句上下文；它不需要默认 system 提示，程序会按模型卡推荐的采样参数和对话模板调用。GPU 模式需要 NVIDIA 显卡和支持 CUDA 12.4 的驱动。显存不足时 Qwen3 暂停，Sakura 可在已安装 CPU 推理组件时回退。打开应用不会预加载大模型。
 
 GitHub 发布页也提供四个 JP-Model 开头的入口。先打开同一版本的日语同传，再运行所需入口，确认后即可下载。程序从模型原站和 GitHub 获取文件，核对 SHA-256，支持 GGUF 与推理组件的断点续传。首次还需下载共享的语音模型和运行库。
 
@@ -151,31 +178,25 @@ GitHub 发布页也提供四个 JP-Model 开头的入口。先打开同一版本
 
 | 相对路径 | 用途和来源 |
 | --- | --- |
-| models/sensevoice-onnx | [SenseVoice](https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17) 句尾定稿 |
+| models/sensevoice-onnx | [SenseVoice](https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17) 本机日语识别、低把握复核和句尾定稿 |
 | models/silero | [Silero VAD](https://github.com/k2-fsa/sherpa-onnx/releases/tag/asr-models) 语音活动检测 |
 | models/reazon-ja | [ReazonSpeech](https://huggingface.co/reazon-research/reazonspeech-k2-v2) 日语草稿 |
 | models/song-tags | [Zipformer Audio Tagging](https://huggingface.co/k2-fsa/sherpa-onnx-zipformer-small-audio-tagging-2024-04-15) 本机检测歌声 |
 | models/opus-ja-zh | [OPUS-MT 日中直译 INT8](https://huggingface.co/guxiangzhuier/opus-mt-ja-zh-ct2-int8) 默认本地翻译 |
-| models/llm | 可选的 [Sakura-GalTransl-7B-v3.7](https://huggingface.co/SakuraLLM/Sakura-GalTransl-7B-v3.7) 日中翻译权重 |
+| models/llm | 可选的 [混元 Hy-MT3 1.8B](https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF)、[Qwen3 4B](https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF) 和 [Sakura-GalTransl-7B-v3.7](https://huggingface.co/SakuraLLM/Sakura-GalTransl-7B-v3.7) 日中翻译权重 |
 | runtime/llama/cpu、runtime/llama/cuda | 可选的 [llama.cpp Windows x64 运行环境](https://github.com/ggml-org/llama.cpp/releases) |
 
-文件版本及摘要见 [语音和轻量模型](desktop/models.js) 及 [离线模型和运行库](desktop/offline.js)。混元翻译与 Qwen3 的 GGUF 文件也放在 models/llm。推理组件来自 [llama.cpp b11541](https://github.com/ggml-org/llama.cpp/releases/tag/b11541)，GPU 两档共用的运行库需额外下载约 657 MB。Sakura 的使用须遵守其上游非商业许可。
+文件版本及摘要见 [语音和轻量模型](desktop/models.js) 及 [离线模型和运行库](desktop/offline.js)。混元 Hy-MT3 与 Qwen3 的 GGUF 文件也放在 models/llm。推理组件来自 [llama.cpp b11541](https://github.com/ggml-org/llama.cpp/releases/tag/b11541)，GPU 两档共用的运行库需额外下载约 657 MB。混元 Hy-MT3 的上游许可见其模型仓库，Sakura 的使用须遵守其上游非商业许可。
 
-## DeepSeek Harness 插件
-
-插件入口为 [index.js](index.js) 和 [client.js](client.js)。使用本地目录安装 @local/jp-live-translate，注册文件为 [cordis.patch.yml](cordis.patch.yml)。把模型和运行文件放在同一项目目录。更新后若主程序仍在运行旧代码，请正常退出 DeepSeek Harness 后重开，并重新打开采集助手。
-
-插件版使用 Chrome 标签页采集。已配置轻量运行环境和模型时，默认本地轻量翻译。可使用已安装的四档离线模型、DSH 当前模型、Bing 或自动选择。桌面 API 密钥与 DSH 隔离。自动选择优先 Sakura，启动失败时可能尝试 DSH 或 Bing。需要离线时请明确选择本地引擎，关闭联网识曲。
-
-程序限制音频缓冲和翻译队列。后台识别进程异常时会尝试重启。跳过过旧音频可能漏字。使用 Sakura 时会检查内存、提交余量和显存，资源紧张时尝试 CPU 或暂时显示日文。
+Windows 自带日语听写由系统的 System.Speech 桌面识别器在本机执行，不需要额外下载模型；未安装时可在识别菜单打开 Windows 语言设置。程序限制音频缓冲和翻译队列，后台识别进程异常时会尝试重启。跳过过旧音频可能漏字。使用 Sakura 时会检查内存、提交余量和显存，资源紧张时尝试 CPU 或暂时显示日文。
 
 ## 数据处理
 
-- 桌面版在点击开始后才采集系统播放声。Chrome 标签页模式还需要用户确认分享。应用只监听本机随机端口，桌面系统音频的启动命令通过本地进程管道发送。
-- 识别在本机完成，不保存音频。每次最多保留 40 条字幕。点 **清空字幕** 可清除。桌面版不读取 DeepSeek 账号或会话。
-- 选择在线 API、DSH 或 Bing 时，识别文字和需要翻译的歌词会交给相应服务。自动选择也可能用到这些服务。
+- 桌面版在点击开始后才采集系统播放声。应用只监听本机随机端口，桌面系统音频的启动命令通过本地进程管道发送。
+- 识别在本机完成（Windows 桌面听写或 SenseVoice），不保存音频。每次最多保留 40 条字幕，点 **清空字幕** 可清除。
+- 选择在线 API 时，识别文字、需要翻译的歌词，以及开启上下文分析后的最近 N 条中日对白会交给所选的同一服务商。自动选择也可能用到在线服务。CPU 轻量、固定短语、歌曲歌词不会附带上下文。
 - 歌回辅助在内存中保留最近最多 12 秒声音。选择联网识曲后，向所选识曲服务发送音频指纹，查词使用歌曲编号、歌名或歌手。仅在选择网易云翻唱模式时，网易云歌词检索还会收到短句。联网服务可以看到请求来源 IP。
-- 个人数据、密钥、直播音频、歌词库、模型权重、llama.cpp 和 DeepSeek 程序均未打包发布。第三方服务和模型各自适用其使用条件。使用者应自行取得必要的许可。
+- 个人数据、密钥、直播音频、歌词库、模型权重和 llama.cpp 均未打包发布。第三方服务和模型各自适用其使用条件。使用者应自行取得必要的许可。
 
 ## 方案参考
 
@@ -193,7 +214,8 @@ node tests/captioning-test.mjs
 node tests/sound-filter.mjs
 node tests/speech-context.mjs
 node tests/scenes-test.mjs
-node tests/tsuzuri-test.mjs
+node tests/roster-network-test.mjs
+node tests/context-test.mjs
 node tests/personal-test.mjs
 node tests/song-test.mjs
 node tests/song-transitions.mjs
@@ -214,13 +236,15 @@ powershell.exe -NoProfile -STA -File tests/timing-buttons.ps1
 powershell.exe -NoProfile -File tests/playback-layout.ps1
 node tests/api-test.mjs
 node tests/pressure-test.mjs
+node tests/windows-speech.mjs
+powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File tests/update-test.ps1
 .\desktop\package.ps1
 ~~~
 
-打包脚本从上游准备 Node.js、嵌入版 Python、固定版本的推理依赖和 NAudio。网易云指纹编码器来自 [ncm-audio-recognize 1.4.0](https://github.com/akinazuki/NeteaseCloudMusic-Audio-Recognize)。准备脚本会校验压缩包和两个运行文件。插件单独安装时也请运行 `desktop/prepare.ps1`。`node tests/netease-test.mjs` 使用随机噪声和模拟接口，增加 `--probe` 可将一次随机噪声指纹发给网易云测试连通性。用系统 C# 编译器构建窗口、系统音频采集与资源监控程序，按白名单生成 ZIP 和 SHA-256 文件。第三方运行组件说明见 [desktop/notices](desktop/notices)。
-
-浏览器测试需要 Playwright、Chrome 和本地测试用日语语音。可用 JP_TEST_PLAYWRIGHT 指定 Playwright 路径，JP_TEST_WAV 指向自备的 16 kHz 单声道 PCM16 WAV。安装上述五组模型后，用 `node tests/standalone-check.mjs .` 测试 Chrome 备用路径，附加 `--source` 可以测试只显示日文。测试用虚拟流，不会请求真实桌面或用户标签页。
+打包脚本从上游准备 Node.js、嵌入版 Python、固定版本的推理依赖和 NAudio。网易云指纹编码器来自 [ncm-audio-recognize 1.4.0](https://github.com/akinazuki/NeteaseCloudMusic-Audio-Recognize)。准备脚本会校验压缩包和两个运行文件。`node tests/netease-test.mjs` 使用随机噪声和模拟接口，增加 `--probe` 可将一次随机噪声指纹发给网易云测试连通性。用系统 C# 编译器构建窗口、系统音频采集、Windows 听写组件、自动更新组件与资源监控程序，按白名单生成 ZIP 和 SHA-256 文件。第三方运行组件说明见 [desktop/notices](desktop/notices)。
 
 安装模型并提供本地语音后，运行 `node tests/desktop-profiles.mjs` 测试桌面控制、个人译法、API 和隐私边界。可将 JP_TEST_EVENTS 指向只含一阵笑声与短促敲击的 16 kHz 单声道 PCM16 WAV，再运行 `node tests/sound-filter.mjs` 测试完整的音频与字幕流程。用 `powershell.exe -STA -File tests/overlay-test.ps1` 测试悬浮窗行数。
+
+`node tests/windows-speech.mjs` 在装有日语桌面识别组件的 Windows 上测试 Windows 听写、auto/windows/local 三种模式和定稿唯一性，可用 `JP_TEST_WAV` 指定 16 kHz 单声道 WAV。`tests/context-test.mjs` 检查 2–6 句设置、提示中的上下文边界、缓存隔离与在线 API 请求，不会调用真实付费接口。`tests/update-test.ps1` 用本机模拟服务器测试自动更新的下载、SHA-256 校验、解包、保留模型、失败回滚与重启步骤。桌面界面回归可运行 `& .\日语同传.exe --check "$env:TEMP\jp-check.png"`，会离屏生成主界面、设置、场景、观看偏好和版本更新的截图。
 
 硬件测试 `node tests/native-session.mjs --play-sample` 会在默认设备实际播放自备的日语语音并测试回环、定稿、自动悬浮与内存释放，请只在没有其他声音且方便播放时运行。

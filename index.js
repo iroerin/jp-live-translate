@@ -1,7 +1,7 @@
 /**
  * Host half of @local/jp-live-translate.
  * Serves the external Chrome capture assistant, receives 16 kHz PCM over loopback,
- * runs resident SenseVoice ASR in a child process, and translates completed utterances.
+ * runs a local Japanese speech worker, and translates completed utterances.
  */
 import { spawn } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
@@ -12,7 +12,7 @@ import { SoundEvents } from './sound-events.js'
 import { SpeechContext } from './speech-context.js'
 import { Recognition } from './recognition.js'
 import { SongSession, songModes } from './song-session.js'
-import { ENGINES, LLAMA_ENGINES, ENGINE_LABELS, ENGINE_SHORT, SakuraService, DshTranslator, translateBing, untilCancelled } from './translator.js'
+import { ENGINES, LLAMA_ENGINES, ENGINE_LABELS, ENGINE_SHORT, CONTEXT_MIN, CONTEXT_MAX, CONTEXT_DEFAULT, SakuraService, DshTranslator, translateBing, untilCancelled } from './translator.js'
 import { normalizeCaptionText, normalizeJapaneseSource, splitCaptionBeats } from './captioning.js'
 
 export const inject = ['webServer']
@@ -22,6 +22,7 @@ const API = '/api/jp-live-translate'
 const MAX_ITEMS = 40
 const MAX_BODY = 256 * 1024
 const CAPTION_MODES = ['live', 'final']
+const VERSION = '0.23.0'
 // These limits fit the widest subtitle surfaces without soft-wrapping a beat:
 // the desktop lyrics use 30px type, the helper 28px, the DSH panel 14px/320px.
 const CAPTION_MAX = 22
@@ -133,6 +134,7 @@ export function mount(ctx, desktop = false) {
     engine: !desktop && requestedEngine!=='cloud' && ENGINES.includes(requestedEngine) ? requestedEngine :
       hasCompact() ? 'compact' : desktop ? 'sakura' : 'auto',
     captionMode: CAPTION_MODES.includes(requestedCaptionMode) ? requestedCaptionMode : 'final',
+    contextLines: CONTEXT_DEFAULT,
   }
   let managedOverlay = false
   const lyricsSettings = { backgroundOpacity:55, backgroundColor:'#0D1322', fontSize:28, sourceSize:17,
@@ -193,10 +195,7 @@ export function mount(ctx, desktop = false) {
     const ready = []
     for (const entry of entries) {
       if (entry.draft || entry.status === 'translating') continue
-      // A confirmed game callout is time-sensitive. It is already final
-      // and needs neither a chat hold nor another translation pass.
-      const urgent=scenes?.gaming && entry.engine==='scene' && entry.source.length<=40
-      const due = entry.showAt ??= urgent ? entry.updatedAt : Math.max(entry.updatedAt, Math.min(entry.updatedAt + 1150, next))
+      const due = entry.showAt ??= Math.max(entry.updatedAt, Math.min(entry.updatedAt + 1150, next))
       next = due + (entry.songTitle ? 800 : 1200)
       if (now >= due) ready.push(entry)
     }
@@ -369,17 +368,9 @@ export function mount(ctx, desktop = false) {
       onFinal({ id: -1, songTitle: track.title, chinese: line.chinese, timed:{run,index} }, line.text)
     },
   })
-  let preferredSong='off',speakerMuted=false
+  let preferredSong='off'
   function applySpeaker() {
     if (!scenes?.personalized || !capture.active) return
-    if (scenes.gaming && !speakerMuted) {
-      preferredSong=song.mode
-      speakerMuted=true
-      if (song.mode!=='off') song.setMode('off')
-    } else if (!scenes.gaming && speakerMuted) {
-      speakerMuted=false
-      if (preferredSong!=='off') song.setMode(preferredSong)
-    }
     bump()
   }
   const asr = new Recognition({
@@ -405,7 +396,7 @@ export function mount(ctx, desktop = false) {
         line=conversation.accept(text,{...msg,local:['compact','sakura','qwen','hy'].includes(settings.engine)})
         if(!line){discardDraft(utteranceId(msg));return}
       } else conversation.reset()
-      msg.learnable=decision.learnable && !line.contextual
+      msg.learnable=decision.learnable && !line.contextual && !msg.uncertain
       if (draft) onDraft(msg,line.source)
       else onFinal(song.singing ? { ...msg, songTitle:'歌声转写' } : msg,line.source)
     },
@@ -424,10 +415,11 @@ export function mount(ctx, desktop = false) {
       desktop, localInstalled: !desktop || ctx.localInstalled || Boolean(ctx.packs?.().includes('sakura')),
       defaultSong:desktop ? ctx.defaultSong?.() : null,
       offlinePacks: ctx.packs ? ctx.packs() : [
-        ...(existsSync(join(HERE,'models','llm','HY-MT1.5-1.8B-Q4_K_M.gguf')) && existsSync(join(HERE,'runtime','llama','cpu','llama-server.exe')) ? ['hy'] : []),
+        ...(existsSync(join(HERE,'models','llm','Hy-MT3-1.8B-Q4_K_M.gguf')) && existsSync(join(HERE,'runtime','llama','cpu','llama-server.exe')) ? ['hy'] : []),
         ...(existsSync(join(HERE,'models','llm','Qwen3-4B-Instruct-2507-IQ4_XS.gguf')) && existsSync(join(HERE,'runtime','llama','cuda','llama-server.exe')) ? ['qwen'] : []),
       ],
       asr: {
+        mode:asr.mode,backend:asr.backend,lastSource:asr.lastSource,
         phase: asr.phase, message: asr.message, lastError: asr.lastWorkerError || '',
         model: asr.model || '', draftModel: asr.draftModel || '',
         draftEveryMs: asr.draftEveryMs || 0, endSilenceMs: asr.endSilenceMs || 0,
@@ -442,7 +434,7 @@ export function mount(ctx, desktop = false) {
         requested: settings.engine, requestedLabel: ENGINE_LABELS[settings.engine],
         active: translationStatus.active, activeLabel: translationStatus.activeLabel,
         lastError: translationStatus.lastError, local: sakura.info(), compact: compact.info(), dsh: dsh.info(),
-        history: translationHistory.length, skipped, pending: translationQueue.length + (activeAbort ? 1 : 0),
+        history: translationHistory.length, contextLines: settings.contextLines, skipped, pending: translationQueue.length + (activeAbort ? 1 : 0),
       },
       entries: brief ? shown.slice(-1) : shown,
     }
@@ -499,14 +491,21 @@ export function mount(ctx, desktop = false) {
 
   const wantsLocal = () => settings.translate && ['compact',...LLAMA_ENGINES].includes(settings.engine)
     && ((capture.active && !readingBilingual) || queueRunning || translationQueue.length > 0)
-  const cacheKey = (text, engine = settings.engine, draft = false, title = '') =>
-    JSON.stringify([engine, engine==='cloud'?cloud?.version:0, personal?.generation, scenes?.revision, draft, title, text])
+  const cacheKey = (text, engine = settings.engine, draft = false, title = '') => {
+    // A translation depends on the exact recent pairs that were visible to the
+    // model, not just on the current sentence. Song lyrics never use dialogue.
+    const recent = title ? [] : translationHistory.slice(-settings.contextLines).map((item) => [item.source, item.translation])
+    return JSON.stringify([engine, engine==='cloud'?cloud?.version:0, personal?.generation, scenes?.revision,
+      settings.contextLines, recent, draft, title, text])
+  }
   const remember = (source, translation, engine, addHistory = true, title = '') => {
+    // Build the key before adding this pair: the request saw the older window.
+    const key = cacheKey(source, settings.engine, !addHistory, title)
     if (addHistory && !title) {
       translationHistory.push({ source, translation })
-      if (translationHistory.length > 8) translationHistory = translationHistory.slice(-8)
+      if (translationHistory.length > CONTEXT_MAX) translationHistory = translationHistory.slice(-CONTEXT_MAX)
     }
-    translationCache.set(cacheKey(source, settings.engine, !addHistory, title), { translation, engine })
+    translationCache.set(key, { translation, engine })
     if (translationCache.size > 160) translationCache.delete(translationCache.keys().next().value)
   }
   function bumpEntry(entry) {
@@ -609,7 +608,7 @@ export function mount(ctx, desktop = false) {
   }
 
   async function translateEntry(text, history, signal, desired = settings.engine, lyric = false, tone = '') {
-    const scene=lyric?'':scenes?.gaming?'tsuzuri':scenes?.id
+    const scene=lyric?'':scenes?.id
     if(scenes?.meeting && !['compact','hy','sakura','qwen'].includes(desired))throw Error('日企会议只使用离线模型。')
     const local = async () => {
       if (!(await untilCancelled(sakura.start(), signal))) throw new Error(sakura.message || '本地翻译模型暂不可用')
@@ -621,7 +620,7 @@ export function mount(ctx, desktop = false) {
       return { translation: await dsh.translate(text, { history, signal, lyric }), engine: 'dsh' }
     }
     if (desired === 'compact') return { translation: await compact.translate(text, {signal, lyric:lyric || scenes?.quiet}), engine: 'compact' }
-    if (desired==='cloud' && cloud) return {translation:await cloud.translate(text,signal,scene),engine:'cloud'}
+    if (desired==='cloud' && cloud) return {translation:await cloud.translate(text,signal,scene,{history}),engine:'cloud'}
     if (['hy','qwen','sakura'].includes(desired)) return local()
     if (desired === 'dsh') return remoteDsh()
     if (desired === 'bing') return { translation: await translateBing(text, signal), engine: 'bing' }
@@ -651,6 +650,8 @@ export function mount(ctx, desktop = false) {
         if (!entries.includes(entry)) continue
         const source = entry.source
         const desired = settings.engine
+        const contextLines = settings.contextLines
+        const context = entry.songTitle ? [] : translationHistory.slice(-contextLines)
         const version = entryVersions.get(entry) || 0
         const isDraft = entry.draft === true
         const eligible=personal && !isDraft && !entry.songTitle && !scenes?.quiet && learningEpoch.get(entry)===personal.generation
@@ -682,10 +683,10 @@ export function mount(ctx, desktop = false) {
         activeAbort = controller; activeEntryId = entry.id
         entry.error = ''
         try {
-          const result = await translateEntry(terms?.input||source, entry.songTitle ? [] : translationHistory.slice(-4), controller.signal, desired, !!entry.songTitle, plan?.tone)
+          const result = await translateEntry(terms?.input||source, context, controller.signal, desired, !!entry.songTitle, plan?.tone)
           if (disposed) continue
           const stale = !entries.includes(entry) || entry.source !== source
-            || settings.engine !== desired || (entryVersions.get(entry) || 0) !== version
+            || settings.engine !== desired || settings.contextLines !== contextLines || (entryVersions.get(entry) || 0) !== version
           // Speech keeps arriving while Sakura is translating an earlier prefix.
           // Never throw that completed work away just because the draft grew:
           // show it as the current provisional caption, then refine it with the
@@ -694,7 +695,7 @@ export function mount(ctx, desktop = false) {
           // stay blank until the final sentence.
           const usableProgress = isDraft && entry.draft === true && settings.captionMode === 'live'
             && entry.source.startsWith(source)
-            && settings.translate && settings.engine === desired
+            && settings.translate && settings.engine === desired && settings.contextLines === contextLines
             && entries.includes(entry) && !controller.signal.aborted
           if (controller.signal.aborted || (stale && !usableProgress)) {
             if (stale && settings.translate && entries.includes(entry) && entry.status === 'translating') queueEntry(entry)
@@ -715,7 +716,7 @@ export function mount(ctx, desktop = false) {
         } catch (error) {
           if (disposed) continue
           const stale = !entries.includes(entry) || entry.source !== source
-            || settings.engine !== desired || (entryVersions.get(entry) || 0) !== version
+            || settings.engine !== desired || settings.contextLines !== contextLines || (entryVersions.get(entry) || 0) !== version
           if (stale) {
             if (settings.translate && entries.includes(entry) && entry.status === 'translating') queueEntry(entry)
             continue
@@ -882,7 +883,7 @@ export function mount(ctx, desktop = false) {
     const method = req.method || 'GET'
 
     if (method === 'GET' && route === '/state') { sendJson(res, 200, publicState(new URL(req.url, origin).searchParams.has('compact'))); return }
-    if (method === 'GET' && route === '/health') { sendJson(res, 200, { ok: true, version: '0.22.0', api: API, origin, asr: asr.phase, capture: capture.active, lyrics: lyrics.phase }); return }
+    if (method === 'GET' && route === '/health') { sendJson(res, 200, { ok: true, version: VERSION, api: API, origin, asr: asr.phase, capture: capture.active, lyrics: lyrics.phase }); return }
     if (method === 'GET' && route === '/icon.svg') { sendFile(res, join(HERE, 'icon.svg'), 'image/svg+xml'); return }
     if (method === 'GET' && route === '/helper') { sendFile(res, join(HERE, 'helper.html'), 'text/html; charset=utf-8'); return }
     if (method === 'GET' && route === '/audio-worklet.js') { sendFile(res, join(HERE, 'audio-worklet.js'), 'application/javascript; charset=utf-8'); return }
@@ -954,6 +955,7 @@ export function mount(ctx, desktop = false) {
     }
 
     if (method === 'POST' && route === '/song') {
+      if(desktop && ctx.songReady?.()===false){sendJson(res,400,{error:'请先下载歌回所需模型。'});return}
       if(scenes?.songDisabled){sendJson(res,400,{error:'该场景已关闭歌回辅助。'});return}
       const body = await readJson(req, 1024 * 1024)
       if (!capture.active || cleanSession(body.sessionId) !== capture.sessionId || disposed) {
@@ -989,6 +991,9 @@ export function mount(ctx, desktop = false) {
       if (body.captionMode !== undefined && !CAPTION_MODES.includes(body.captionMode)) {
         sendJson(res, 400, { error: 'invalid_caption_mode', allowed: CAPTION_MODES }); return
       }
+      if (body.contextLines !== undefined && (!Number.isInteger(body.contextLines) || body.contextLines < CONTEXT_MIN || body.contextLines > CONTEXT_MAX)) {
+        sendJson(res, 400, { error: 'invalid_context_lines', allowed: [CONTEXT_MIN, CONTEXT_MAX] }); return
+      }
       let changed = false
       if (typeof body.translate === 'boolean' && body.translate !== settings.translate) {
         conversation.reset()
@@ -1013,6 +1018,16 @@ export function mount(ctx, desktop = false) {
         translationStatus.lastError = ''
         if (wantsLocal()) ensureLocalIfWanted(); else scheduleLocalStop()
       } else if (settings.translate && wantsLocal()) ensureLocalIfWanted()
+      if (Number.isInteger(body.contextLines) && body.contextLines !== settings.contextLines) {
+        settings.contextLines = body.contextLines; changed = true
+        translationStatus.lastError = ''
+        // Retranslate the active line with the newly chosen window. Changing
+        // its version makes the old response stale; the queue then picks it up.
+        if (activeAbort && settings.translate) {
+          const active = entries.find((item) => item.id === activeEntryId)
+          if (active) { bumpEntry(active); activeAbort.abort(new Error('context_changed')) }
+        }
+      }
       if (typeof body.captionMode === 'string' && body.captionMode !== settings.captionMode) {
         settings.captionMode = body.captionMode; changed = true
         if (settings.captionMode === 'final') clearDrafts()
@@ -1080,8 +1095,7 @@ export function mount(ctx, desktop = false) {
       }
       conversation.reset()
       if(!scenes?.quiet)personal?.begin(sessionId)
-      preferredSong=songModes.includes(body.songMode)?body.songMode:'off'
-      speakerMuted=!!(scenes?.personalized && scenes.gaming)
+      preferredSong=(!desktop || ctx.songReady?.()!==false) && songModes.includes(body.songMode)?body.songMode:'off'
       song.setMode(scenes?.songDisabled?'off':preferredSong)
       if (desktop && body.autoOverlay === true && !lyrics.child) managedOverlay = lyrics.start()
       lastSpeech = Date.now()
@@ -1147,7 +1161,10 @@ export function mount(ctx, desktop = false) {
 
   ctx.effect(() => {
     disposed = false
-    if (desktop) ctx.connect(() => publicState(true), acceptPcm, applySpeaker)
+    if (desktop) ctx.connect(() => publicState(true), acceptPcm, applySpeaker, mode=>{
+      if(capture.active)throw Error('停止翻译后再切换日语识别。')
+      asr.select(mode)
+    })
     const disposeRoute = webServer.register({ kind: 'prefix', path: API, handler: guarded, auth: 'anonymous' })
     const reaper = setInterval(() => {
       const now = Date.now()

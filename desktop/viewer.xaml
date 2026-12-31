@@ -2,6 +2,7 @@
       Background="#0B111B" TextElement.FontFamily="Microsoft YaHei UI" TextElement.Foreground="#E9F0FF" TextOptions.TextFormattingMode="Display">
   <Grid.Resources>
     <Style TargetType="Button">
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
       <Setter Property="Background" Value="#20314C"/><Setter Property="Foreground" Value="#DEE8FF"/>
       <Setter Property="FontSize" Value="13"/><Setter Property="Padding" Value="16,10"/><Setter Property="Cursor" Value="Hand"/>
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
@@ -15,6 +16,7 @@
       </ControlTemplate></Setter.Value></Setter>
     </Style>
     <Style TargetType="ToggleButton" x:Key="Pick">
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
       <Setter Property="FontSize" Value="13"/><Setter Property="Foreground" Value="#E9F0FF"/>
       <Setter Property="Padding" Value="12,9"/><Setter Property="Cursor" Value="Hand"/>
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ToggleButton">
@@ -50,7 +52,7 @@
         <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/>
       </Grid.RowDefinitions>
       <DockPanel x:Name="Agencies" Margin="0,4,0,10">
-        <Button DockPanel.Dock="Right" x:Name="Sync" Content="联网补全" ToolTip="只读取所选社团的公开名单，不发送搜索词、字幕或录音"/>
+        <Button DockPanel.Dock="Right" x:Name="Sync" Content="更新名单与关系" ToolTip="只读取所选社团的公开名单、公开联动记录和官方同组合分组；不发送搜索词、字幕或录音"/>
         <UniformGrid x:Name="Groups" Columns="3" Rows="1"/>
       </DockPanel>
       <DockPanel Grid.Row="1">
@@ -70,7 +72,7 @@
       <ToggleButton x:Name="Context" Grid.Row="4" Margin="0,8,0,2" Style="{StaticResource Pick}">
         <StackPanel>
           <TextBlock Text="加载专有语境" FontSize="14" FontWeight="DemiBold"/>
-          <TextBlock Text="启用简称、自称和直播用语。铃鸣缀会启用游戏报点并暂停识曲。关闭时只保留名单与组合。" TextWrapping="Wrap" Foreground="#B5C6DD" FontSize="12" Margin="0,4,0,0"/>
+          <TextBlock Text="启用简称、自称和直播用语。关闭时只保留名单与组合。" TextWrapping="Wrap" Foreground="#B5C6DD" FontSize="12" Margin="0,4,0,0"/>
         </StackPanel>
       </ToggleButton>
     </Grid>

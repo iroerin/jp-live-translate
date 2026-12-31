@@ -4,7 +4,7 @@ import {spawn} from 'node:child_process'
 import {createInterface} from 'node:readline'
 import {setTimeout as delay} from 'node:timers/promises'
 import assert from 'node:assert/strict'
-import {SceneBook,sceneIds,parsePack} from '../desktop/scenes.js'
+import {SceneBook,sceneIds,parsePack,parseScenePack} from '../desktop/scenes.js'
 import {PersonalStyle} from '../personal.js'
 import {parseDirectory,readRoster,updateRoster} from '../desktop/rosters.js'
 
@@ -99,7 +99,42 @@ assert.match(b.hint('行かなくてもいいです。'),/不必/u)
 assert.throws(()=>parseDirectory('niji','<html></html>'))
 assert.equal(readRoster('invalid',null),null)
 await assert.rejects(updateRoster('meeting',new AbortController().signal))
-console.log('Eight packs, kana and unit names, ambiguity, opt-in familiarity, isolation, correction, imports and fallback PASS')
+assert.ok(!sceneIds.includes('tsuzuri'))
+const custom={format:'jp-live-pack/1',title:'自定义测试场景',description:'用户自行导入的场景。',terms:[['見積書','报价单'],['テスト太郎','测试太郎','てすとたろう','','name']]}
+const customText=JSON.stringify(custom)
+assert.equal(parseScenePack(customText).terms.length,2)
+for(const bad of ['{}',JSON.stringify({...custom,title:''}),JSON.stringify({...custom,terms:[]})]){
+  assert.throws(()=>parseScenePack(bad))
+}
+const customBook=new SceneBook(null)
+assert.throws(()=>customBook.edit({op:'deleteScene',id:'live'}),/基础场景不可删除/)
+assert.throws(()=>customBook.edit({op:'choose',id:'tsuzuri'}))
+assert.throws(()=>customBook.edit({op:'addScene',text:JSON.stringify({...custom,title:'通用直播'})}),/已有同名场景/)
+assert.equal(customBook.custom.length,0)
+customBook.edit({op:'addScene',text:customText})
+const customId=customBook.id
+assert.match(customId,/^custom-[a-z0-9]{12}$/)
+assert.equal(customBook.custom.length,1)
+assert.equal(customBook.rows.length,2)
+assert.equal(customBook.title,'自定义测试场景')
+assert.match(customBook.prepare('見積書を確認します。').fill('VT01'),/报价单/)
+customBook.edit({op:'set',source:'追加語',target:'追加词'})
+customBook.edit({op:'remove',source:'追加語'})
+assert.equal(customBook.items.some(r=>r.pack===customId),false)
+assert.equal(customBook.custom.length,1)
+const restoredCustom=new SceneBook(null)
+restoredCustom.restore(JSON.parse(JSON.stringify(customBook.data())))
+assert.equal(restoredCustom.id,customId)
+assert.equal(restoredCustom.rows.length,2)
+assert.throws(()=>restoredCustom.edit({op:'addScene',text:customText}),/已有同名场景/u)
+customBook.edit({op:'set',source:'追加語',target:'追加词'})
+assert.equal(customBook.items.filter(r=>r.pack===customId).length,1)
+customBook.edit({op:'deleteScene',id:customId})
+assert.equal(customBook.id,'live')
+assert.equal(customBook.custom.length,0)
+assert.equal(customBook.items.some(r=>r.pack===customId),false)
+assert.throws(()=>customBook.edit({op:'deleteScene',id:customId}))
+console.log('Seven built-in packs, protected base scenes, JSON custom scene add/use/persist/delete PASS')
 
 const child=spawn(process.execPath,['--max-old-space-size=144','desktop/host.js'],{
   windowsHide:true,env:{...process.env,JP_TRANSLATE_TEST_OFFSCREEN:'1',JP_INITIAL_SCENE:''},stdio:['pipe','pipe','inherit']})
@@ -132,17 +167,29 @@ try{
  const api=current.base+'/api/jp-live-translate'
  const state=await (await fetch(api+'/state')).text()
  assert.ok(!state.includes('私有指定译法测试')&&!state.includes('sceneInfo'))
- await edit('choose',{id:'tsuzuri'})
+ await edit('choose',{id:'study'})
  assert.equal(current.song,'off')
  assert.equal(current.liveSong,'netease-cover')
- assert.equal(info.speaker,'鈴鳴つづり')
- assert.ok(info.online && info.examples.length>=8)
  assert.ok(!info.rows.some(r=>r.target==='私有指定译法测试'))
- assert.ok(!(await (await fetch(api+'/state')).text()).includes('つづり'))
- await edit('focus',{source:'常闇トワ'})
- assert.equal(info.speaker,'常闇トワ')
+ await edit('addScene',{text:customText})
+ const addedId=info.prefs.active
+ assert.match(addedId,/^custom-[a-z0-9]{12}$/)
+ assert.equal(info.deletable,true)
+ assert.equal(info.title,'自定义测试场景')
+ assert.equal(info.rows.length,2)
+ assert.ok(info.sceneIds.includes('live')&&!info.sceneIds.includes('tsuzuri'))
+ assert.ok(!JSON.stringify(info).includes('鈴鳴つづり'))
+ assert.ok(!(await (await fetch(api+'/state')).text()).includes(addedId))
+ await edit('focus',{source:'テスト太郎'})
+ assert.equal(info.speaker,'テスト太郎')
  await edit('focus',{source:''})
- assert.equal(info.speaker,'鈴鳴つづり')
+ assert.equal(info.speaker,'')
+ await edit('deleteScene',{id:addedId})
+ assert.equal(info.prefs.active,'live')
+ assert.equal(info.deletable,false)
+ assert.equal(info.prefs.custom.length,0)
+ assert.ok(!info.prefs.items.some(r=>r.pack===addedId))
+ assert.equal(current.song,'netease-cover')
  await edit('choose',{id:'live'})
  assert.equal(current.song,'netease-cover')
  assert.equal(info.speaker,'')

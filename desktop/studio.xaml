@@ -2,6 +2,7 @@
       Background="#0B111B" TextElement.FontFamily="Microsoft YaHei UI" TextElement.FontSize="13" TextElement.Foreground="#E4EDF9" TextOptions.TextFormattingMode="Display">
   <Grid.Resources>
     <Style TargetType="Button">
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
       <Setter Property="Cursor" Value="Hand"/><Setter Property="Foreground" Value="#DFEAFF"/>
       <Setter Property="Background" Value="#22334A"/><Setter Property="Padding" Value="14,9"/>
       <Setter Property="Template">
@@ -219,12 +220,15 @@
                 <TextBlock x:Name="UpdateNote" Foreground="#B7CAE1" TextWrapping="Wrap" LineHeight="22"/>
                 <WrapPanel Margin="0,19,0,0">
                   <Button x:Name="CheckNow" Background="#71E2CC" Foreground="#112E35" Content="检查更新"/>
-                  <Button x:Name="GetUpdate" Content="下载新版" Visibility="Collapsed" Margin="10,0,0,0"/>
+                  <Button x:Name="GetUpdate" Content="下载并安装" Visibility="Collapsed" Margin="10,0,0,0"/>
                   <Button x:Name="Releases" Content="查看发布记录" Margin="10,0,0,0"/>
                 </WrapPanel>
+                <Border Height="1" Background="#26374C" Margin="0,19,0,13"/>
+                <CheckBox x:Name="UpdateCheck" Content="启动时检查一次更新" Margin="0,0,0,10"/>
+                <CheckBox x:Name="UpdateAuto" Content="发现新版本后自动下载并安装"/>
               </StackPanel>
             </Border>
-            <TextBlock Margin="6,18,6,0" Foreground="#A4B9D2" LineHeight="23" TextWrapping="Wrap" Text="仅在点击时向 GitHub 查询最新正式版。更新前请正常退出，解压新版后保留原有 models 文件夹。检查不会上传字幕、音频或 API 设置。"/>
+            <TextBlock Margin="6,18,6,0" Foreground="#A4B9D2" LineHeight="23" TextWrapping="Wrap" Text="每次打开软件最多检查一次 GitHub 最新正式版。下载后会自动校验 SHA-256，安装时保留 models 与个人设置，并在完成后重新打开。检查不会上传字幕、音频或 API 设置。"/>
           </StackPanel>
         </StackPanel>
       </Grid>

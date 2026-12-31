@@ -28,7 +28,8 @@ internal static partial class DesktopApp {
     public sealed class ViewerCatalog {
         public DirectoryPerson[] people {get;set;}
         public string[][] connections {get;set;}
-        public ViewerCatalog(){people=new DirectoryPerson[0];connections=new string[0][];}
+        public Dictionary<string,string[]> suggestions {get;set;}
+        public ViewerCatalog(){people=new DirectoryPerson[0];connections=new string[0][];suggestions=new Dictionary<string,string[]>();}
     }
     static ViewerSetup setup;
     static bool welcome,personalized;
@@ -58,18 +59,22 @@ internal static partial class DesktopApp {
         }
         var edit=new MenuItem{Header="设置观看偏好",Tag=active?"请先停止翻译":"社团与联动",IsEnabled=!active,Padding=new Thickness(10,6,12,6)};
         edit.Click+=(s,e)=>showSetup(false);menu.Items.Add(edit);
-        stylePicker(menu).IsOpen=true;
+        togglePicker("Presenter",()=>stylePicker(menu));
     }
     sealed class ViewerSetup {
         public Grid grid;
         public Window dialog;
         public ViewerCatalog catalog=new ViewerCatalog();
         readonly HashSet<string> groups,hosts,related;
+        readonly HashSet<string> autoPicked=new HashSet<string>();
+        const int AutoLimit=8;
         readonly string[] uses={"live","vtuber","study","meeting"};
         readonly string[] labels={"通用直播","VTuber 直播","日语学习","日企会议"};
         readonly string[] hints={"随时切换看杂谈、游戏或歌回","选择常看社团、主播和联动对象，可选专有语境","保留礼貌程度和语气，在主窗口查看句型提示","使用本机模型和商务词表，暂停识曲和个人学习"};
         public int page;
         string use;
+        string autoKey="";
+        int autoSuggested;
         bool pickedOnly,waiting;
         int saved,limit;
         HashSet<string> selected {get{return page==1?hosts:related;}}
@@ -77,7 +82,10 @@ internal static partial class DesktopApp {
         Button btn(string id){return get<Button>(id);}
         TextBlock txt(string id){return get<TextBlock>(id);}
         void note(string value){txt("Note").Text=value;}
-        static string title(string id){int n=Array.IndexOf(sceneIds,id);return n<0?"自定义":sceneLabels[n];}
+        static string title(string id){
+            int n=Array.IndexOf(sceneChoices(),id);
+            return n<0?"自定义":sceneTitles()[n];
+        }
         ToggleButton tile(string label,string sub,bool on){
             var content=new StackPanel();
             content.Children.Add(new TextBlock{Text=label,FontSize=page==0?16:14,FontWeight=FontWeights.DemiBold,
@@ -87,12 +95,46 @@ internal static partial class DesktopApp {
             return new ToggleButton{Content=content,Style=(Style)grid.FindResource("Pick"),IsChecked=on,
                 ToolTip=label+"  "+sub,Margin=new Thickness(0,0,7,page==0?10:6)};
         }
+        string HostKey(){
+            var list=hosts.ToList();list.Sort(StringComparer.Ordinal);
+            return String.Join("\u0001",list.ToArray());
+        }
+        string AutoText(){
+            return autoPicked.Count>0?"已按公开联动记录和同组合分组预选 "+autoPicked.Count+" 位，可取消或继续添加。预选仅供参考。":
+                "默认预选已全部取消。可搜索或勾选其他可能联动的主播。";
+        }
+        int AutoSuggest(){
+            string key=HostKey();
+            if(key==autoKey)return autoPicked.Count;
+            foreach(string old in autoPicked)related.Remove(old);
+            autoPicked.Clear();autoKey=key;
+            if(hosts.Count==0||catalog==null||catalog.suggestions==null){autoSuggested=0;return 0;}
+            var lists=new List<string[]>();
+            foreach(string host in hosts.OrderBy(x=>x,StringComparer.Ordinal)){
+                string[] row;
+                if(catalog.suggestions.TryGetValue(host,out row)&&row!=null&&row.Length>0)lists.Add(row);
+            }
+            var known=new HashSet<string>(catalog.people.Where(p=>p!=null).Select(p=>p.source));
+            for(int rank=0;autoPicked.Count<AutoLimit&&rank<16;rank++){
+                bool more=false;
+                foreach(var row in lists){
+                    if(rank>=row.Length)continue;
+                    more=true;string name=row[rank];
+                    if(String.IsNullOrEmpty(name)||hosts.Contains(name)||related.Contains(name)||!known.Contains(name))continue;
+                    related.Add(name);autoPicked.Add(name);
+                    if(autoPicked.Count>=AutoLimit)break;
+                }
+                if(!more)break;
+            }
+            autoSuggested=autoPicked.Count;
+            return autoPicked.Count;
+        }
         public ViewerSetup(ScenePrefs old,bool first){
             using(var stream=typeof(DesktopApp).Assembly.GetManifestResourceStream("Viewer.xaml"))grid=(Grid)XamlReader.Load(stream);
             var prefs=old.viewer??new ViewerPrefs();
             groups=new HashSet<string>(prefs.groups);hosts=new HashSet<string>(prefs.hosts);related=new HashSet<string>(prefs.related);
+            if(hosts.Count>0&&related.Count>0)autoKey=HostKey();
             use=uses.Contains(old.active)?old.active:"vtuber";
-            if(old.active=="tsuzuri"&&hosts.Count==0){groups.Add("holo");hosts.Add("鈴鳴つづり");}
             if(new[]{"niji","vspo","holo"}.Contains(old.active))groups.Add(old.active);
             get<ToggleButton>("Context").IsChecked=prefs.context;
             if(!first)btn("Skip").Content="取消";
@@ -100,7 +142,7 @@ internal static partial class DesktopApp {
             btn("Back").Click+=(s,e)=>go(page-1);
             btn("Next").Click+=(s,e)=>advance();
             btn("Sync").Click+=(s,e)=>{
-                note("正在读取所选社团的公开名单…");
+                note("正在读取公开名单与联动关系，可能需要几秒钟…");
                 sendObject(new{action="scenes",op="refreshCatalog",groups=groups.ToArray()});
             };
             btn("ShowPicked").Click+=(s,e)=>{pickedOnly=!pickedOnly;list();};
@@ -120,7 +162,7 @@ internal static partial class DesktopApp {
             txt("Heading").Text=step==0?"你主要用同传做什么？":step==1?"常看哪些社团和主播？":"还会和谁一起直播？";
             txt("Lead").Text=step==0?"选择一个起始场景。以后可在主窗口的「场景」里更改。":
                 step==1?"可多选。只选社团会载入该社团名单，勾选主播后会缩小到所选成员。自我介绍可切换主播。":
-                "推荐同组合成员和联动对象，也可跨社团搜索。勾选后会识别对方的名字，不会切换为对方的语境。";
+                "可能联动的主播已默认勾选，也可跨社团继续增删。勾选后只识别对方的名字，不会切换为对方的语境。";
             get<UniformGrid>("Modes").Visibility=step==0?Visibility.Visible:Visibility.Collapsed;
             get<Grid>("Names").Visibility=step==0?Visibility.Collapsed:Visibility.Visible;
             get<DockPanel>("Agencies").Visibility=step==1?Visibility.Visible:Visibility.Collapsed;
@@ -128,7 +170,7 @@ internal static partial class DesktopApp {
             btn("Back").Visibility=step==0?Visibility.Collapsed:Visibility.Visible;
             get<TextBox>("Query").Clear();
             note(step==0?"偏好保存在本机。跳过后仍可在「场景」里设置。":step==1?
-                "联网补全只读取公开名单。搜索和个人选择留在本机。":"专有语境和个人学习相互独立。手动指定主播后，本场优先使用你的选择。");
+                "联网补全只读取公开名单。搜索和个人选择留在本机。":"预选来自公开联动记录和官方同组合分组，仅供参考。专有语境和个人学习相互独立。");
             if(step==0){
                 var modes=get<UniformGrid>("Modes");modes.Children.Clear();
                 for(int i=0;i<uses.Length;i++){
@@ -156,7 +198,15 @@ internal static partial class DesktopApp {
             buttons();
         }
         void advance(){
-            if(use=="vtuber"&&page<2){go(page+1);return;}
+            if(use=="vtuber"&&page<2){
+                if(page==1){
+                    AutoSuggest();go(page+1);
+                    if(autoSuggested>0&&autoPicked.Count>0)note(AutoText());
+                    else if(hosts.Count==0)note("尚未指定常看主播，暂不自动预选。可搜索联动对象，或返回上一步勾选主播。");
+                    return;
+                }
+                go(page+1);return;
+            }
             saved=lastSceneSave;waiting=true;buttons();
             var prefs=new ViewerPrefs{groups=groups.ToArray(),hosts=hosts.ToArray(),related=related.Except(hosts).ToArray(),
                 context=get<ToggleButton>("Context").IsChecked==true};
@@ -171,7 +221,7 @@ internal static partial class DesktopApp {
             }
             if(page==2 && hosts.Contains(key)){note("这位已经在常看主播里了。");return;}
             if(selected.Count>=128){note("此列表最多选择 128 位。");return;}
-            selected.Add(key);if(page==1)related.Remove(key);
+            selected.Add(key);if(page==1)related.Remove(key);else autoPicked.Remove(key);
             get<TextBox>("Query").Clear();pickedOnly=true;list();note("已添加 "+key+"。");
         }
         public void list(bool more=false){
@@ -196,7 +246,9 @@ internal static partial class DesktopApp {
                     if(b.IsChecked==true){
                         if(selected.Count>=128){b.IsChecked=false;note("此列表最多选择 128 位。");return;}
                         selected.Add(person.source);if(page==1)related.Remove(person.source);
-                    }else selected.Remove(person.source);
+                        if(page==2)autoPicked.Remove(person.source);
+                    }else{selected.Remove(person.source);if(page==2)autoPicked.Remove(person.source);}
+                    if(page==2&&autoSuggested>0)note(AutoText());
                     summary(matches.Count);if(pickedOnly)list();
                 };
                 names.Children.Add(b);
@@ -245,17 +297,23 @@ internal static partial class DesktopApp {
                 select((ToggleButton)items.Children[0]);
                 ui.get<TextBox>("Query").Clear();
             };
-            choose("铃鸣缀");choose("町田千麻");capture();ui.advance();
-            choose("常暗永远");choose("戌亥床");
+            choose("月ノ美兎");choose("町田千麻");capture();ui.advance();
+            if(ui.autoPicked.Count<2||!ui.related.Contains("樋口楓")||!ui.related.Contains("戌亥とこ"))
+                throw new Exception("Automatic relationship defaults failed");
+            choose("猫又おかゆ");
+            if(!ui.related.Contains("猫又おかゆ")||ui.autoPicked.Contains("猫又おかゆ"))
+                throw new Exception("Manual relationship selection failed");
             ui.get<ToggleButton>("Context").IsChecked=true;capture();
             int previous=lastSceneSave;
             setup=null;ui.advance();waitFor(()=>lastSceneSave!=previous);
             var prefs=unpackSettings(protectSettings(new Options{scenes=scene.prefs})).scenes;
             if(!personalized || !prefs.viewer.context || prefs.viewer.groups.Length!=2 || prefs.viewer.hosts.Length!=2 ||
-                prefs.viewer.related.Length!=2 || button("Presenter").Visibility!=Visibility.Visible)throw new Exception("Viewer persistence failed");
-            sendObject(new{action="scenes",op="focus",source="鈴鳴つづり"});
-            waitFor(()=>gameScene && scene.pinned);
-            if(!button("Presenter").Content.ToString().Contains("铃鸣缀") || button("NextCall").Visibility!=Visibility.Visible)
+                prefs.viewer.related.Length<3 || !prefs.viewer.related.Contains("樋口楓") ||
+                !prefs.viewer.related.Contains("戌亥とこ") || !prefs.viewer.related.Contains("猫又おかゆ") ||
+                button("Presenter").Visibility!=Visibility.Visible)throw new Exception("Viewer persistence failed");
+            sendObject(new{action="scenes",op="focus",source="月ノ美兎"});
+            waitFor(()=>scene.pinned);
+            if(!button("Presenter").Content.ToString().Contains("月之美兔"))
                 throw new Exception("Presenter switch failed");
         }
     }

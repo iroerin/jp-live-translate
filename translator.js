@@ -21,13 +21,23 @@ export const ENGINES = ['auto', 'compact', 'hy', 'qwen', 'sakura', 'cloud', 'dsh
 export const LLAMA_ENGINES = ['auto','hy','qwen','sakura']
 export const ENGINE_LABELS = {
   scene:'场景词表',context:'上下文',personal:'个人译法',
-  auto:'自动', compact:'CPU 轻量 · OPUS', hy:'CPU 高配 · 混元', qwen:'GPU 轻量 · Qwen3', cloud:'在线 API',
+  auto:'自动', compact:'CPU 轻量 · OPUS', hy:'CPU 高配 · 混元 Hy-MT3', qwen:'GPU 轻量 · Qwen3', cloud:'在线 API',
   sakura: '本地 Sakura',
   dsh: 'DSH 当前模型',
   bing: 'Bing 基础翻译',
 }
 export const ENGINE_SHORT = { scene:'场景词表',context:'上下文',personal:'个人译法', hy:'混元 · CPU',qwen:'Qwen3 · GPU',cloud:'在线 API',compact: '轻量本地', lyrics: '双语歌词', sakura: 'Sakura', dsh: 'DSH 模型', bing: 'Bing', auto: '自动' }
-export const GAME_STYLE='把日语游戏直播译成简体中文。报点用短句，保留方位、人数、伤害值、敌我、否定和疑问。射击对局里スパイク指包、設置指下包、解除指拆包、ロー指残血。闲聊和剧情按原意自然翻译，不猜测游戏、人物或行动。'
+
+// User-selectable amount of preceding dialogue used by generative translators.
+// The actual history is trimmed again to each model's prompt budget below.
+export const CONTEXT_MIN = 2
+export const CONTEXT_MAX = 6
+export const CONTEXT_DEFAULT = 3
+export const CONTEXT_GUIDE = '最近对话只用于理解当前句。先在心里结合上下文分析说话场景、指代与省略、称呼和译名、语气以及与前句的接续，再翻译当前句；不要把分析过程、解释或历史译文写进结果。'
+export function normalizeContextLines(value, fallback = CONTEXT_DEFAULT) {
+  const number = typeof value === 'string' && value.trim() !== '' ? Number(value) : value
+  return Number.isInteger(number) && number >= CONTEXT_MIN && number <= CONTEXT_MAX ? number : fallback
+}
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 export const DEFAULT_SAKURA_MODEL = join(HERE, 'models', 'llm', 'Sakura-Galtransl-7B-v3.7-IQ4_XS.gguf')
@@ -96,11 +106,33 @@ function glossaryFor(text) {
 function glossaryLines(text) {
   return glossaryFor(text).slice(0, 12).map(([source, target]) => `${source}->${target}`).join('\n')
 }
-function historyLines(history, limit = 3) {
+export function historyLines(history, limit = CONTEXT_MAX, budget = 0) {
   if (!Array.isArray(history)) return ''
-  return history.filter((item) => item && item.source && item.translation).slice(-limit)
-    .map((item) => `日：${normalizeJapaneseSource(item.source).slice(0, 220)}\n中：${normalizeCaptionText(item.translation).replace(/\n+/g, ' ').slice(0, 180)}`).join('\n')
+  const pairs = history.filter((item) => item && item.source && item.translation)
+    .slice(-normalizeContextLines(limit, CONTEXT_MAX))
+  if (!pairs.length) return ''
+  // Reserve room for the current line, glossary, instructions and the reply.
+  // Short lines keep their full text; only unusually long lines are clipped.
+  let sourceLimit = 220, targetLimit = 180
+  if (budget > 0) {
+    const available = Math.floor(budget / pairs.length) - 6
+    if (available < 24) return ''
+    sourceLimit = Math.min(220, Math.max(14, Math.round(available * 0.58)))
+    targetLimit = Math.min(180, Math.max(8, available - sourceLimit))
+  }
+  const clip = (value, size) => {
+    const chars = Array.from(value)
+    return chars.length <= size ? value : chars.slice(0, Math.max(0, size - 1)).join('') + '…'
+  }
+  return pairs.map((item) => `日：${clip(normalizeJapaneseSource(item.source), sourceLimit)}\n中：${clip(normalizeCaptionText(item.translation).replace(/\n+/g, ' '), targetLimit)}`).join('\n')
 }
+
+// 2–6 complete short subtitle pairs fit comfortably inside the 2048-token
+// local window together with the glossary and a 384-token reply.
+const SAKURA_CONTEXT_CHARS = 720
+const HY_CONTEXT_CHARS = 720
+const QWEN_CONTEXT_CHARS = 720
+const DSH_CONTEXT_CHARS = 1400
 
 /**
  * The voice/tone brief shared by every model-backed engine.  It targets the
@@ -132,10 +164,11 @@ export function buildSakuraMessages(text, history = [], toneHint = '') {
     '延续上下文的人名和称呼，保留数字、否定、疑问和语气，分清使役和被动。省略的主语不要乱补。',
     'VTuber 杂谈用中文直播口语，敬语自然简化。例：初見さんいらっしゃい→欢迎新来的朋友，スパチャありがとう→谢谢你的SC，歌枠→歌回。',
     '直播里「マイク入ってる？」指麦开了吗，切り抜き指直播切片。不要添油加醋，保留原文的数字和单位，円译为日元。',
+    '若附有最近对话，只把它当作理解背景：先在心里分析当前句的指代、省略成分、称呼译名、语气和对话接续，再翻译；不要输出分析过程或历史内容。',
     '按语义加中文标点，没说完的话不要续写。只输出当前一句译文。',
   ].join('\n')
   const source = normalizeJapaneseSource(text)
-  const previous = historyLines(history, 2).slice(-360)
+  const previous = historyLines(history, CONTEXT_MAX, SAKURA_CONTEXT_CHARS)
   const terms = glossaryLines(source)
   const user = (previous ? `历史对话（仅供理解上下文，不要翻译或重复这些内容）：\n${previous}\n\n` : '')
     + '参考以下术语表（可为空，格式为src->dst #备注）：\n' + terms + '\n\n'
@@ -147,18 +180,27 @@ export function buildSakuraMessages(text, history = [], toneHint = '') {
 export const DSH_SYSTEM = [
   '你是一名专业的日语→简体中文虚拟主播直播同传。',
   VTUBER_STYLE,
-  '可以借助最近几轮对话理解代词、省略的主语和语气，但只输出“本次日语”的译文。',
+  '若附有最近对话，先在心里分析代词、省略的主语、称呼译名、语气和对话接续，再翻译当前句；它只用于理解，只输出“本次日语”的译文。',
   '不要重复或解释历史内容，不要补写没说完的话，不要添加原文没有的信息或特殊符号。',
   '准确保留人名、数字、时间、否定、疑问和语气；中文要像自然说话，不要机械直译或重复词组。',
 ].join('\n')
 
 export function buildDshPrompt(text, history = []) {
   const source = normalizeJapaneseSource(text)
-  const previous = historyLines(history)
+  const previous = historyLines(history, CONTEXT_MAX, DSH_CONTEXT_CHARS)
   const terms = glossaryLines(source)
-  return (previous ? `最近对话（仅用于理解上下文，不要翻译或重复）：\n${previous}\n\n` : '')
+  return (previous ? `最近对话（仅供理解当前句，不要翻译或重复；先据此分析指代、省略和接续，不要输出分析）：\n${previous}\n\n` : '')
     + (terms ? `本条命中的直播术语（优先采用）：\n${terms}\n\n` : '')
     + `请把下面这句日语翻译成自然的简体中文字幕，只输出译文：\n${source}`
+}
+
+/** hy uses its official user-only template; all guidance travels in that turn. */
+export function buildHyPrompt(text, history = [], instruction = '') {
+  const source = normalizeJapaneseSource(text)
+  const previous = historyLines(history, CONTEXT_MAX, HY_CONTEXT_CHARS)
+  return (previous ? `最近对话（仅供理解当前句，不是待译内容，不要翻译或重复）：\n${previous}\n\n${CONTEXT_GUIDE}\n\n` : '')
+    + instruction
+    + '将以下文本翻译为简体中文，注意只需要输出翻译后的结果，不要额外解释：\n\n' + source
 }
 
 export function cleanTranslation(value) {
@@ -291,9 +333,9 @@ export class SakuraService {
     this.profile=id
     this.forceCpu = id==='hy' || id==='sakura' && this.defaultCpu
     this.cpuOnly = this.forceCpu
-    this.modelLabel = id==='hy'?'混元翻译 1.8B':id==='qwen'?'Qwen3 4B Instruct':'Sakura GalTransl 7B v3.7 (IQ4_XS)'
+    this.modelLabel = id==='hy'?'混元 Hy-MT3 1.8B':id==='qwen'?'Qwen3 4B Instruct':'Sakura GalTransl 7B v3.7 (IQ4_XS)'
     this.modelPath = id==='sakura' ? this.baseModel : join(HERE,'models','llm',
-      id==='hy'?'HY-MT1.5-1.8B-Q4_K_M.gguf':'Qwen3-4B-Instruct-2507-IQ4_XS.gguf')
+      id==='hy'?'Hy-MT3-1.8B-Q4_K_M.gguf':'Qwen3-4B-Instruct-2507-IQ4_XS.gguf')
   }
 
   info() {
@@ -487,30 +529,39 @@ export class SakuraService {
     const child = this.child
     // Only fixed sentence particles from the local profile can enter a prompt.
     const toneHint=!lyric && tone ? ' 本句出现了常用句尾，语境合适时用“'+tone+'”保留口语语气。' : ''
-    const domain=scene==='tsuzuri'?GAME_STYLE+toneHint:
-      scene==='meeting'?'这是日企会议，请译为正式、精确的简体中文。保留日期、数量、金额、责任主体和未确定的语气。':
+    const domain=scene==='meeting'?'这是日企会议，请译为正式、精确的简体中文。保留日期、数量、金额、责任主体和未确定的语气。':
       scene==='study'?'请按原文译成简体中文以供日语学习。忠实保留时态、礼貌程度、否定、省略和疑问，不加网络用语。':''
     const keep=/VT0[1-8]/u.test(text)?' 原文中的 VT01 等编号代表专名，逐个原样保留，不得拆开或省略。':''
+    const previous = lyric ? '' : historyLines(history, CONTEXT_MAX, this.profile==='hy'?HY_CONTEXT_CHARS:QWEN_CONTEXT_CHARS)
+    const contextSystem = previous ? ' ' + CONTEXT_GUIDE : ''
+    const contextUser = previous ? `最近对话（仅供理解当前句，不要翻译或重复）：\n${previous}\n\n` : ''
+    const messages = lyric ? [
+      { role: 'system', content: LYRIC_STYLE },
+      { role: 'user', content: '将以下歌词从日文翻译成简体中文：\n' + text },
+    ] : this.profile==='hy' ? [
+      { role: 'user', content: buildHyPrompt(text, history, (domain ? domain+toneHint : toneHint)+keep) },
+    ] : this.profile==='qwen' ? [
+      { role: 'system', content: '将日语直播原文翻译成简体中文。只输出本句译文，不要解释或补充。人名保持原样。'
+        + contextSystem + (domain ? ' ' + domain : '') + toneHint + keep },
+      { role: 'user', content: contextUser + text },
+    ] : domain ? [
+      { role: 'system', content: domain + toneHint + contextSystem + keep + '只输出本句译文。' },
+      { role: 'user', content: contextUser + text },
+    ] : buildSakuraMessages(text, history, toneHint+keep)
+    const hy = this.profile==='hy'
     const timeout = timeoutSignal(signal, this.device === 'cpu' ? 25000 : 12000)
     try {
       const response = await fetch(`http://127.0.0.1:${this.port}/v1/chat/completions`, {
         method: 'POST', signal: timeout.signal,
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${this.apiKey}` },
         body: JSON.stringify({
-          model:this.profile, messages:domain ? [
-            {role:'system',content:domain+keep+'只输出本句译文。'},
-            {role:'user',content:text},
-          ] : this.profile==='hy' ? [
-            {role:'user',content:toneHint+keep+'将以下文本翻译为简体中文，注意只需要输出翻译后的结果，不要额外解释：\n\n'+text},
-          ] : this.profile==='qwen' ? [
-            {role:'system',content:'将日语直播原文翻译成简体中文。只输出本句译文，不要解释或补充。人名保持原样。'+toneHint+keep},
-            {role:'user',content:text},
-          ] : lyric ? [
-            { role: 'system', content: LYRIC_STYLE },
-            { role: 'user', content: '将以下歌词从日文翻译成简体中文：\n' + text },
-          ] : buildSakuraMessages(text, history, toneHint+keep),
-          temperature: this.profile==='sakura' ? 0.3 : 0.1, top_p: 0.8, repeat_penalty: 1.1, repeat_last_n: 128, seed: -1,
-          max_tokens: this.profile==='sakura'?384:Math.min(240,Math.max(56,text.length*3)), stream: false, chat_template_kwargs: { enable_thinking: false },
+          model:this.profile, messages,
+          temperature: hy ? 0.7 : this.profile==='sakura' ? 0.3 : 0.1,
+          top_p: hy ? 0.6 : 0.8,
+          ...(hy ? { top_k: 20 } : {}),
+          repeat_penalty: hy ? 1.05 : 1.1, repeat_last_n: 128, seed: -1,
+          max_tokens: hy || this.profile==='sakura' ? 384 : Math.min(240,Math.max(56,text.length*3)),
+          stream: false, chat_template_kwargs: { enable_thinking: false },
         }),
       })
       if (!response.ok) { await response.body?.cancel(); throw new Error(`Sakura HTTP ${response.status}`) }

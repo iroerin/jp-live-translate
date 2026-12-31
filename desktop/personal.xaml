@@ -2,6 +2,7 @@
   TextElement.FontFamily="Microsoft YaHei UI" TextElement.Foreground="#E9F0FF" Background="#0C1120" TextOptions.TextFormattingMode="Display">
   <Grid.Resources>
     <Style TargetType="Button">
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
       <Setter Property="Background" Value="#202D48"/>
       <Setter Property="Foreground" Value="#D6E4FF"/>
       <Setter Property="FontSize" Value="13"/>

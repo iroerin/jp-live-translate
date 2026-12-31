@@ -1,8 +1,16 @@
 import {readFileSync} from 'node:fs'
+import {randomUUID} from 'node:crypto'
 import {directories,readRoster,updateRoster} from './rosters.js'
 
-export const sceneIds=['live','niji','holo','tsuzuri','vspo','study','meeting','vtuber']
+// These are the immutable packs shipped with the application. Everything
+// else in the scene chooser belongs to the user and can be removed again.
+export const sceneIds=['live','niji','holo','vspo','study','meeting','vtuber']
 const packs=Object.fromEntries(sceneIds.map(id=>[id,JSON.parse(readFileSync(new URL('../packs/'+id+'.json',import.meta.url),'utf8'))]))
+export const customSceneLimit=24
+const customTitleLength=40
+const customDescriptionLength=160
+const customIdPattern=/^custom-[a-z0-9]{6,24}$/
+const cleanLine=(value,max)=>typeof value==='string'?value.replace(/[\r\n\t]+/g,' ').replace(/\s+/g,' ').trim().slice(0,max):''
 const fold=x=>x.normalize('NFKC').toLowerCase().replace(/[ァ-ヶ]/gu,c=>String.fromCharCode(c.charCodeAt(0)-96))
 const bare=x=>fold(x).replace(/[ 。、，,.！!？?…]+$/gu,'')
 const kinds=['name','group','term','exact','hint','unit']
@@ -14,16 +22,48 @@ const normalizeRule=([source,target,alias='',guard='',kind='term'])=>{
     throw Error('请检查原文、译名和别名。每项最多 46 字，不支持网址、代码或控制符。')
   return {source:source.trim(),target:target.trim(),alias,guard,kind}
 }
-export function parsePack(text) {
+function parseDocument(text) {
   if(typeof text!=='string'||text.length>131072)throw Error('词表大小不能超过 128 KB。')
   let data
   try {data=JSON.parse(text.replace(/^\uFEFF/u,''))}catch{throw Error('需要 UTF-8 编码的 JSON 词表。')}
   if(data?.format!=='jp-live-pack/1'||!Array.isArray(data.terms)||data.terms.length>128||!data.terms.length)
     throw Error('需要 jp-live-pack/1 格式的词表，每个场景最多 128 条自定义词。')
+  return data
+}
+export function parsePack(text) {
+  const data=parseDocument(text)
   return data.terms.map(row=>{
     if(!Array.isArray(row)||row.length<2||row.length>5)throw Error('词条格式不正确，未导入。')
     return normalizeRule(row)
   })
+}
+// A user-created scene uses the same portable jp-live-pack/1 document as a
+// downloadable pack, with its own title and optional description. Nothing is
+// written into the bundled packs directory; the scene lives in the user's
+// saved preferences alongside their custom terms.
+export function parseScenePack(text) {
+  const data=parseDocument(text)
+  const title=cleanLine(data.title,131072)
+  if(!title||title.length>customTitleLength)throw Error('自定义场景需要 1–40 字的标题。')
+  const description=cleanLine(data.description,131072)
+  if(description.length>customDescriptionLength)throw Error('场景说明不能超过 160 字。')
+  return {title,description:description||'用户自定义场景。',terms:data.terms.map(row=>{
+    if(!Array.isArray(row)||row.length<2||row.length>5)throw Error('词条格式不正确，未导入。')
+    return normalizeRule(row)
+  })}
+}
+function normalizeCustomScene(raw) {
+  if(!raw||typeof raw!=='object'||!customIdPattern.test(raw.id||''))return null
+  const title=cleanLine(raw.title,131072)
+  if(!title||title.length>customTitleLength||!Array.isArray(raw.terms)||raw.terms.length>128)return null
+  try{
+    const terms=raw.terms.map(row=>{
+      if(Array.isArray(row))return normalizeRule(row)
+      if(!row||typeof row!=='object')throw Error('bad')
+      return normalizeRule([row.source,row.target,row.alias||'',row.guard||'',row.kind||'term'])
+    })
+    return {id:raw.id,title,description:cleanLine(raw.description,customDescriptionLength)||'用户自定义场景。',terms}
+  }catch{return null}
 }
 const vowels='aiueo'
 const syllables={shi:'し',chi:'ち',tsu:'つ',fu:'ふ',ji:'じ',sha:'しゃ',shu:'しゅ',sho:'しょ',cha:'ちゃ',chu:'ちゅ',cho:'ちょ',ja:'じゃ',ju:'じゅ',jo:'じょ',ya:'や',yu:'ゆ',yo:'よ',wa:'わ',wo:'を'}
@@ -86,46 +126,6 @@ function nijiReadings(text) {
   if(affiliation)s=s.replace(/星川原(?=です|だよ|さん|と申します)/gu,'星川サラ')
   return s
 }
-// Whole callouts only. A direction, a count or a map term inside a longer
-// sentence can belong to ordinary conversation. Preserve questions and
-// avoid supplying a player or an enemy where none was mentioned.
-const playerCount=new Map(['一|1|ひとり','二|2|ふたり','三|3|さんにん','四|4|よにん','五|5|ごにん']
-  .flatMap((words,i)=>words.split('|').map(w=>[w,'一两三四五'[i]])))
-const locations={右:'右边',左:'左边',後ろ:'后面',裏:'后面',上:'上面',下:'下面',みっど:'中路',へぶん:'高台',ろんぐ:'长道',しょーと:'短道'}
-function gameCall(text,book) {
-  const key=bare(text), question=/[?？][!！。 ]*$/u.test(text)
-  const row=book.exact.get(key)
-  if (row && !question) return row.target
-  if (question && /^(?:うると|すぱいく)(?:ある|あります|持ってる)$/u.test(key))
-    return key.startsWith('うると')?'有大招吗？':'带包了吗？'
-  if (question && /^あと(?:一人|1人|ひとり)$/u.test(key)) return '还剩一个吗？'
-  if (question) return ''
-  const place=key.replaceAll(' ','').match(/^([abc](?:さいと|ろんぐ|しょーと|めいん)?|[えびし]ーさいと|右|左|後ろ|裏|上|下|みっど|へぶん|ろんぐ|しょーと)(?:に|側に?)?(?:敵が?)?([一二三四五1-5]人|ひとり|ふたり|さんにん|よにん|ごにん)(?:いる|いるよ|います|いた|来てる|きてる)?$/u)
-  if (place) {
-    const point=place[1].replace(/^[えびし]ー/u,s=>({'えー':'a','びー':'b','しー':'c'})[s])
-    const n=playerCount.get(place[2].replace(/人$/u,''))
-    const loc=locations[point] || point[0].toUpperCase()+({'ろんぐ':'长道','しょーと':'短道','めいん':'大','さいと':'点','':'点'})[point.slice(1)]
-    const verb=/(?:来てる|きてる)$/u.test(key)?'来了':key.endsWith('いた')?'刚才有':'有'
-    return loc+verb+n+'个！'
-  }
-  const count=key.match(/^(?:敵を?)?([一二三四五1-5]人|ひとり|ふたり|さんにん|よにん|ごにん)(?:やった|倒した|落とした|抜いた|だうん取った)$/u)
-  if (count) return (key.includes('だうん')?'击倒':'拿下')+playerCount.get(count[1].replace(/人$/u,''))+'个！'
-  const move=key.match(/^([abc])(?:さいと)?(?:に|へ)?(行こう|いこう|行く|いく|寄って|来て|来てる|きてる|らっしゅ)$/u)
-  if (move) {
-    const site=move[1].toUpperCase()+'点'
-    if (/てる$/u.test(key))return '来'+site+'了！'
-    if (/らっしゅ$/u.test(key))return '冲'+site+'！'
-    return (move[2]==='寄って'?'往'+site+'靠':move[2]==='来て'?'来'+site:'去'+site)+'！'
-  }
-  return ''
-}
-
-function gameReadings(raw) {
-  return raw
-    .replace(/(?:鈴鳴|鈴名|鈴菜|すずな|スズナ)[ 、・]*(?:つ[づず]り|ツ[ヅズ]リ|綴り?)/gu,'鈴鳴つづり')
-    .replace(/(?:あそび|アソビ|遊び)[★☆ ・]*(?:まわりたい|回りたい|マワリタイ)(?=の(?:鈴鳴|つづり|めら|そぴあ|キョーコ|メンバー)|所属|[!！]?の?よしよし担当)/gu,'アソビまわり隊')
-}
-
 const agencies=['niji','holo','vspo']
 function viewerSettings(value) {
   const list=(items,accept)=>Array.isArray(items)?[...new Set(items.filter(accept))].slice(0,128):[]
@@ -139,7 +139,7 @@ function viewerSettings(value) {
 function directory(folder) {
   const people=new Map()
   for(const group of agencies){
-    const own=group==='holo'?[...packs.tsuzuri.terms,...packs.holo.terms]:packs[group].terms
+    const own=packs[group].terms
     for(const [source,target,alias='',guard='',kind] of own)if(kind==='name')
       people.set(source,{group,source,target,alias,guard})
     for(const [source,target,en] of (readRoster(group,folder)?.terms||[]).filter(t=>t[4]==='name')){
@@ -151,7 +151,31 @@ function directory(folder) {
   return people
 }
 
-function viewerTerms(viewer,people,game) {
+// The same public group can appear in more than one source. Keep it once for
+// display, but count every source that mentions a pair when ranking defaults.
+// Curated built-ins are listed first so they win ties over a single wiki row.
+export function relationshipGraph(network=[],builtin=[]){
+  const groups=[],seen=new Set(),peers=new Map()
+  for(const raw of [...builtin,...network]){
+    if(!Array.isArray(raw))continue
+    const list=[...new Set(raw.filter(name=>typeof name==='string'&&name.length>0))].slice(0,32)
+    if(list.length<2||list.length>12)continue
+    const id=JSON.stringify([...list].sort())
+    if(seen.has(id))continue
+    seen.add(id);groups.push(list)
+    for(const name of list){
+      let row=peers.get(name)
+      if(!row){row=new Map();peers.set(name,row)}
+      for(const other of list)if(other!==name)row.set(other,(row.get(other)||0)+1)
+    }
+  }
+  const suggestions={}
+  for(const [name,row] of peers)
+    suggestions[name]=[...row].sort((a,b)=>b[1]-a[1]).map(pair=>pair[0]).slice(0,16)
+  return {connections:groups,suggestions}
+}
+
+function viewerTerms(viewer,people) {
   const {groups,hosts,related,context}=viewer
   const terms=[], selected=new Set([...hosts,...related])
   const included=new Set(groups)
@@ -168,10 +192,8 @@ function viewerTerms(viewer,people,game) {
     const p=people.get(name)
     terms.push([name,p?.target||name,p?.alias||'',context?p?.guard||'':'','name',p?.fromRoster])
   }
-  if(included.has('holo'))terms.push(packs.tsuzuri.terms.find(t=>t[0]==='アソビ★まわり隊！'))
   if(context){
     terms.push(...packs.vtuber.terms)
-    if(game)terms.push(...packs.tsuzuri.terms.filter(t=>t[4]!=='name'))
   }
   return terms
 }
@@ -180,51 +202,82 @@ export class SceneBook {
   constructor(folder){
     this.id='live';this.folder=folder
     this.viewer=viewerSettings()
+    this.custom=[]
     this.items=[];this.revision=0;this.busy=false;this.message=''
     this.rebuild()
   }
+  findScene(id){return packs[id]||this.custom.find(scene=>scene.id===id)}
+  get pack(){return this.findScene(this.id)}
+  get customScene(){return this.findScene(this.id)}
+  get isCustom(){return this.custom.some(scene=>scene.id===this.id)}
   get quiet(){return this.id==='study'||this.id==='meeting'}
   get personalized(){return this.id==='vtuber'}
-  get gaming(){return this.id==='tsuzuri'||(this.personalized&&this.viewer.context&&this.speaker?.source===packs.tsuzuri.host)}
-  get defaultHost(){return this.personalized && this.viewer.hosts.length===1 ? this.viewer.hosts[0] : packs[this.id].host}
-  get songDisabled(){return this.quiet||this.gaming}
+  get defaultHost(){return this.personalized && this.viewer.hosts.length===1 ? this.viewer.hosts[0] : (packs[this.id]?.host||'')}
+  get songDisabled(){return this.quiet}
   get meeting(){return this.id==='meeting'}
-  get title(){return packs[this.id].title}
-  get roster(){return packs[this.id].roster||this.id}
+  get title(){return this.pack?.title||this.id}
+  get description(){return this.pack?.description||'用户自定义场景。'}
+  get roster(){return packs[this.id]?.roster||this.id}
   get online(){return Object.hasOwn(directories,this.roster)}
+  allIds(){return [...sceneIds,...this.custom.map(scene=>scene.id)]}
+  titleOf(id){return this.findScene(id)?.title||id}
+  allTitles(){return this.allIds().map(id=>this.titleOf(id))}
+  customData(){
+    return this.custom.map(scene=>({id:scene.id,title:scene.title,description:scene.description,
+      terms:scene.terms.map(row=>({source:row.source,target:row.target,alias:row.alias,guard:row.guard,kind:row.kind}))}))
+  }
   restore(saved,initial='live'){
     this.viewer=viewerSettings(saved?.viewer)
-    this.id=sceneIds.includes(saved?.active)?saved.active:sceneIds.includes(initial)?initial:'live'
+    this.custom=[]
+    const reserved=new Set(sceneIds.map(id=>packs[id].title))
+    if(Array.isArray(saved?.custom))for(const raw of saved.custom.slice(0,customSceneLimit*2)){
+      const scene=normalizeCustomScene(raw)
+      if(!scene||this.custom.length>=customSceneLimit||reserved.has(scene.title)||
+        this.custom.some(item=>item.id===scene.id||item.title===scene.title))continue
+      this.custom.push(scene)
+    }
+    const allowed=this.allIds()
+    this.id=allowed.includes(saved?.active)?saved.active:allowed.includes(initial)?initial:'live'
     this.items=[]
-    if(Array.isArray(saved?.items))for(const row of saved.items.slice(0,sceneIds.length*128)){
-      if(!sceneIds.includes(row?.pack))continue
+    if(Array.isArray(saved?.items))for(const row of saved.items.slice(0,allowed.length*128)){
+      if(!allowed.includes(row?.pack))continue
       try{this.items.push({pack:row.pack,...normalizeRule([row.source,row.target,row.alias||'',row.guard||'',row.kind||'term'])})}catch{}
     }
     this.rebuild()
     this.revision++
   }
-  data(){return {active:this.id,items:this.items,viewer:this.viewer}}
+  data(){return {active:this.id,items:this.items,viewer:this.viewer,custom:this.customData()}}
   catalog(){
     this.people=directory(this.folder)
-    return {people:[...this.people.values()],connections:packs.vtuber.connections}
+    const network=[]
+    for(const group of agencies){
+      const data=readRoster(group,this.folder)
+      if(data?.network?.length)network.push(...data.network)
+    }
+    const {connections,suggestions}=relationshipGraph(network,packs.vtuber.connections)
+    return {people:[...this.people.values()],connections,suggestions}
   }
   async refreshCatalog(groups,signal) {
     const ids=viewerSettings({groups}).groups
     if(!ids.length||this.busy)throw Error('请先选择要更新的社团。')
     this.busy=true
-    this.message='正在读取所选社团的公开名单…'
+    this.message='正在读取所选社团的公开名单与联动关系…'
     try{
       const results=await Promise.allSettled(ids.map(id=>updateRoster(id,signal,{folder:this.folder})))
       const ok=results.filter(r=>r.status==='fulfilled').length
-      this.message=ok===ids.length?'已更新所选公开名单。':'已更新 '+ok+' 个社团，其余沿用本机名单。'
+      const relations=results.filter(r=>r.status==='fulfilled'&&r.value?.networkUpdated).length
+      if(ok!==ids.length)this.message='已更新 '+ok+' 个社团，其余沿用本机名单。'
+      else if(relations===ids.length)this.message='已更新所选公开名单和联动关系网。'
+      else if(relations>0)this.message='已更新所选公开名单；'+relations+' 个社团的联动关系已同步。'
+      else this.message='已更新所选公开名单；联动关系沿用本机缓存或内置组合。'
       return this.catalog()
     }finally{this.busy=false}
   }
   snapshot(){
     const names=this.rows.filter(r=>r.kind==='name').length
     const groups=this.rows.filter(r=>['unit','group'].includes(r.kind)).length
-    const examples=this.gaming ? packs.tsuzuri.examples.map(ja=>({ja,zh:this.prepare(ja,null,false)?.direct})).filter(e=>e.zh) : undefined
-    return {prefs:this.data(),speaker:this.speaker?.source||'',pinned:this.pinned,host:this.defaultHost||'',examples,rows:this.rows,title:this.title,description:packs[this.id].description,
+    return {prefs:this.data(),speaker:this.speaker?.source||'',pinned:this.pinned,host:this.defaultHost||'',rows:this.rows,title:this.title,description:this.description,
+      sceneIds:this.allIds(),sceneTitles:this.allTitles(),deletable:this.isCustom,
       date:this.at?new Date(this.at).toLocaleDateString('zh-CN'):'',names,groups,online:this.online}
   }
   rebuild(keepSpeaker=false,requested){
@@ -237,8 +290,11 @@ export class SceneBook {
       const alt=k==='name'?[en,kana(en)].filter(Boolean).join('|'):''
       rows.set(fold(s),{source:s,target:t,alias:alt,guard:g,kind:k})
     }
-    const scoped=this.personalized ? viewerTerms(this.viewer,this.people??=directory(this.folder),
-      this.viewer.context && (prior||this.defaultHost)===packs.tsuzuri.host) : packs[this.id].terms
+    // Bundled packs and roster entries are compact tuples; user scenes are
+    // stored as named rule objects in the preferences document.
+    const scoped=this.personalized ? viewerTerms(this.viewer,this.people??=directory(this.folder)) :
+      this.isCustom ? (this.pack?.terms||[]).map(r=>[r.source,r.target,r.alias,r.guard,r.kind]) :
+      this.pack?.terms||[]
     for(const [source,target,alias='',guard='',kind='term',fromRoster] of scoped){
       const old=rows.get(fold(source))
       rows.set(fold(source),{source,target:target===source&&old?.target?old.target:target,
@@ -317,10 +373,35 @@ export class SceneBook {
       this.revision++
       return
     }
+    if(cmd.op==='addScene'){
+      if(this.custom.length>=customSceneLimit)throw Error('最多可添加 '+customSceneLimit+' 个自定义场景。')
+      const document=parseScenePack(cmd.text)
+      if(this.allTitles().includes(document.title))throw Error('已有同名场景，请修改词表标题。')
+      let id
+      do{id='custom-'+randomUUID().replaceAll('-','').slice(0,12)}while(this.allIds().includes(id))
+      this.custom.push({id,title:document.title,description:document.description,terms:document.terms})
+      this.id=id
+      this.message='已添加并切换到自定义场景「'+document.title+'」。'
+      this.rebuild();this.revision++
+      return
+    }
+    if(cmd.op==='deleteScene'){
+      const target=cmd.id||this.id
+      const index=this.custom.findIndex(scene=>scene.id===target)
+      if(index<0)throw Error(sceneIds.includes(target)?'基础场景不可删除。':'找不到这个自定义场景。')
+      const [removed]=this.custom.splice(index,1)
+      this.items=this.items.filter(row=>row.pack!==target)
+      if(this.id===target){
+        this.id='live';this.pinned=false
+        this.message='已删除自定义场景「'+removed.title+'」，已切换到通用直播。'
+      }else this.message='已删除自定义场景「'+removed.title+'」。'
+      this.rebuild();this.revision++
+      return
+    }
     const scoped=this.items.filter(r=>r.pack===this.id)
     const other=this.items.filter(r=>r.pack!==this.id)
     if(cmd.op==='choose'||cmd.op==='configure'){
-      if(!sceneIds.includes(cmd.id))throw Error('未知场景。')
+      if(!this.allIds().includes(cmd.id))throw Error('未知场景。')
       if(cmd.op==='configure'){
         const prefs=viewerSettings(cmd.viewer)
         if(cmd.id==='vtuber'&&!prefs.groups.length&&!prefs.hosts.length)throw Error('请至少选择一个社团或一位主播。')
@@ -359,25 +440,16 @@ export class SceneBook {
       if(row)return row.source+'    ·    '+row.target
       if(text && /(?:[一-龯]|ここ|そこ|あそこ|みんな)で(?!す|し[たょ]|も|は)/u.test(text))return 'で    ·    可表示动作发生的地点、手段或承接前文，结合后面的动词判断。'
     }
-    return packs[this.id].description
+    return this.description
   }
   prepare(text,personal,commit=true){
     const direct=this.exact.get(bare(text))
-    if(direct && (!this.gaming || direct.custom || !/[?？]/u.test(text)))return {direct:direct.target,known:[]}
+    if(direct)return {direct:direct.target,known:[]}
     if(/VT\s*\d/iu.test(text))return null
     const raw=text.normalize('NFKC')
     const names=this.id==='niji'||this.id==='live'||this.personalized?nijiReadings(raw):raw
-    const original=this.gaming||this.personalized?gameReadings(names):names,src=fold(original)
+    const original=names,src=fold(original)
     if(src.length!==original.length)return null
-    if(this.gaming && raw.length<=85){
-      // Never translate only part of an utterance. A failed clause sends
-      // the entire original through the normal translation path.
-      const parts=raw.split(/(?:[、,。!]+|(?<=\?)\s+)/u).map(s=>s.trim()).filter(Boolean)
-      if(parts.length && parts.length<=5){
-        const calls=parts.map(s=>gameCall(s,this))
-        if(calls.every(Boolean))return {direct:calls.join(''),known:[]}
-      }
-    }
     let input='',i=0
     const targets=[],known=[],entities=[]
     const sc=/(?:すぱちゃ|すーぱーちゃっと|(?:^|\s)sc(?:[、\s]|$)|赤すぱ|投げ銭|お便り|こめんと読)/u.test(src)
@@ -394,13 +466,6 @@ export class SceneBook {
           row=this.speaker
         }
         if(row.source==='ライバー' && prev.endsWith('ど'))return false
-        if(this.gaming && row.source==='鈴鳴つづり' && /^(?:つ[づず]り|綴り?|tsuzuri)$/u.test(word) &&
-            (/(?:英語|名前|単語|ろーま字|すぺる|あるふぁべっと|文字|漢字|めーるあどれす)(?:の|の正しい)?$/u.test(prev) ||
-             /^(?:を(?:書|教|確認|間違)|は(?:どう書|何文字|合って|正し|間違)|方|字|の(?:意味|書き方|間違い|確認))/u.test(next)))return false
-        if(this.gaming && ((word==='うると' && /^(?:ら|れ|き|ころ)/u.test(next)) ||
-            (word==='すもーく' && /^(?:さーもん|ちーず|べーこん)/u.test(next)) ||
-            (word==='まりか' && nameEnding.test(next)) || (word==='あーまー' && next.startsWith('どこあ')) ||
-            (word==='くらっち' && next.startsWith('ばっぐ'))))return false
         if(row.source==='にじさんじ' && /^(?:頃|ごろ|半|ぐらい|くらい|まで|あたり|に帰|に寝)/u.test(next))return false
         if(row.source==='町田ちま' && /^(?:町田|まちた|まちだ|ちま)$/u.test(word) &&
             (/^(?:駅|市|線|街道|商店街|に行|に住|に帰|の駅|から新宿|ちま)/u.test(next) ||
@@ -426,8 +491,7 @@ export class SceneBook {
       if(['name','group','unit'].includes(row.kind))known.push(row.source)
       i+=word.length
       const rest=src.slice(i)
-      const gameSelf=this.gaming && /^(?:が|は|も)(?:すぱいく|[abc]|先に|ここ|いく|行く|行き|持つ|やる|見る|うると|かばー|前に|後ろ|右|左|裏|今|今日|さっき|好き|使う|やりたい)/u.test(rest)
-      const self=(!this.personalized||this.viewer.context) && row.kind==='name' && row===this.speaker && !quote && (gameSelf||selfSubject.test(rest)||/^は(?:歌|思|言|行|好き|昨日|明日|嬉|そう|初|これ|それ|まだ)/u.test(rest)) &&
+      const self=(!this.personalized||this.viewer.context) && row.kind==='name' && row===this.speaker && !quote && (selfSubject.test(rest)||/^は(?:歌|思|言|行|好き|昨日|明日|嬉|そう|初|これ|それ|まだ)/u.test(rest)) &&
         /^(?:(?:でも|あの|えっと|今日|じゃあ|やっぱり)[、 ]*)?$/u.test(src.slice(0,i-word.length))
       entities.push(row)
       targets.push(self?'我':row.target)
@@ -442,13 +506,6 @@ export class SceneBook {
       this.revision++
     }
     let directText
-    if(this.gaming) {
-      if(entities[0].kind==='name' && /^VT01(?:です|だよ|と申します)[。! …]*$/u.test(input))directText='我是'+targets[0]+'。'
-      if(entities[0].source==='配達員のみんな' && /^VT01[、, ]*(?:こんにちは|こんばんは|おはよう)[!。 ]*$/u.test(input))
-        directText=targets[0]+'，'+(input.includes('こんばんは')?'晚上好':input.includes('おはよう')?'早上好':'大家好')+'！'
-      if (targets[0]==='我' && /^vt01[がは]すぱいくを?持つ[ねよ]?[。! ]*$/u.test(fold(input)))
-        directText='我来带包。'
-    }
     if(entities[0].kind==='group' && entities[1]?.kind==='name' &&
        /^(?:みなさん|皆さん|どうも|こんにちは|こんばんは|はい|初めまして)?[、 !。]*VT01(?:所属の?|の)VT02(?:です|だよ|でございます|と申します)[。! …]*$/u.test(input)) {
       const greeting=/こんばんは/u.test(input)?'晚上好，':/こんにちは|皆さん|みなさん|どうも/u.test(input)?'大家好，':/^初めまして/u.test(input)?'初次见面，':''

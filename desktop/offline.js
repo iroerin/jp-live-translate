@@ -14,9 +14,9 @@ const root=fileURLToPath(new URL('../',import.meta.url))
 const gh='https://github.com/ggml-org/llama.cpp/releases/download/b11541/'
 export const packs={
   compact:{label:'OPUS-MT 日中直译',device:'cpu'},
-  hy:{label:'混元翻译 1.8B',device:'cpu', file:'HY-MT1.5-1.8B-Q4_K_M.gguf',size:1133080512,
-    source:'tencent/HY-MT1.5-1.8B-GGUF/resolve/265b2e615a7dc9b06c435dc878829ad99a512ba2',
-    sha:'4383ac0c3c8e476de98ff979c2a3f069f8c4fb385e7860cf2d28da896cc477c7'},
+  hy:{label:'混元 Hy-MT3 1.8B',device:'cpu', file:'Hy-MT3-1.8B-Q4_K_M.gguf',size:1348432160,
+    source:'tencent/Hy-MT3-1.8B-GGUF/resolve/02969629feae5b30a9c084179517a5de188f8862',
+    sha:'bae6e591103654ff43ef0de7d1492f6e6df1f955505f6bb2cc52e86fc399a942'},
   qwen:{label:'Qwen3 4B Instruct',device:'cuda',file:'Qwen3-4B-Instruct-2507-IQ4_XS.gguf',size:2270751840,
     source:'unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/a06e946bb6b655725eafa393f4a9745d460374c9',
     sha:'cfd15a69e4801abfa16f0263b77ffbf97cbb8af67782a70cc95cf627b3dfa27d'},

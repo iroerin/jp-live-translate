@@ -2,10 +2,10 @@
  * Resident streaming Japanese ASR worker.
  *
  * - Silero VAD runs on 32 ms frames.
- * - In `live` mode a fast ReazonSpeech transducer recognizes the whole utterance
- *   so far every ~0.55 s and emits a provisional draft (never punctuated).
- * - Every utterance is finalized by SenseVoice, which is slightly more accurate
- *   and supplies punctuation / ITN for translation and caption segmentation.
+ * - Send Japanese speech to the in-process Windows dictation engine via
+ *   a private helper. Keep the same VAD, finalization and audio clock.
+ * - Low confidence, singing and failover use the local SenseVoice model.
+ *   Only the original ASR path loads ReazonSpeech for provisional drafts.
  * - A short breath alone does not cut a short utterance; long utterances use a
  *   shorter silence threshold, and forced 7 s cuts prefer a real pause.
  * - Messages are JSON lines on stdin/stdout. Audio is base64 mono PCM16 16 kHz.
@@ -13,6 +13,7 @@
 import { createRequire } from 'node:module'
 import { filterSound, soundShape, VoiceLevel, liftSoftClip } from './sound-events.js'
 import { soundText } from './song-lines.js'
+import { WindowsSpeech, needsReview, speechMode } from './windows-speech.js'
 import { existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -66,9 +67,8 @@ let epoch = 0
 const emit = (value) => process.stdout.write(JSON.stringify({ ...value, epoch }) + '\n')
 
 try {
-  for (const file of [model, tokens, vadModel, ...Object.values(reazonFiles)]) {
-    if (!existsSync(file)) throw new Error(`缺少语音模型文件：${file}`)
-  }
+  const canReview=existsSync(model) && existsSync(tokens)
+  const canDraft=Object.values(reazonFiles).every(file=>existsSync(file))
   const candidates = [
     process.env.JP_TRANSLATE_NATIVE_DIR ? join(process.env.JP_TRANSLATE_NATIVE_DIR, 'sherpa-onnx-node', 'package.json') : null,
     join(HERE, 'node_modules', 'sherpa-onnx-node', 'package.json'),
@@ -77,7 +77,23 @@ try {
   const nativePath = candidates.find((candidate) => existsSync(candidate))
   if (!nativePath) throw new Error('缺少 sherpa-onnx-node 本地依赖，请在插件目录执行 pnpm install')
   const sherpa = createRequire(nativePath)('sherpa-onnx-node')
-  const finalRecognizer = new sherpa.OfflineRecognizer({
+  const mode=speechMode(process.env.JP_ASR_MODE)
+  const windows=new WindowsSpeech()
+  const native=mode!=='local' && await windows.open()
+  if(!native && !canReview)throw new Error('缺少日语识别组件。请安装 Windows 日语语音识别或下载所需模型。')
+  let reported=!!native
+  const engine=()=>windows.available ?
+    {backend:'windows',model:'Windows 语音识别 · ja-JP',draftModel:'Windows 语音识别 · ja-JP'} :
+    {backend:'local',model:'SenseVoiceSmall int8',draftModel:canDraft?'ReazonSpeech ja-en int8':''}
+  const checkEngine=()=>{
+    if(reported && !windows.available){
+      reported=false
+      if(!canReview){emit({type:'error',message:'Windows 日语识别中断，正在重新连接。'});return}
+      emit({type:'backend',...engine()})
+    }
+  }
+  let finalRecognizer
+  const getFinalRecognizer = () => finalRecognizer ??= new sherpa.OfflineRecognizer({
     featConfig: { sampleRate: SAMPLE_RATE, featureDim: 80 },
     modelConfig: { senseVoice: { model, language: 'ja', useInverseTextNormalization: 1 }, tokens, numThreads: 3, provider: 'cpu', debug: 0 },
   })
@@ -90,14 +106,17 @@ try {
     },
   })
 
-  if (process.env.JP_ASR_PRELOAD !== '0') getDraftRecognizer()
-  const detector = new sherpa.Vad({
+  if (!native) {
+    getFinalRecognizer()
+    if (canDraft && process.env.JP_ASR_PRELOAD !== '0') getDraftRecognizer()
+  }
+  const detector = existsSync(vadModel) ? new sherpa.Vad({
     sileroVad: {
       model: vadModel, threshold: 0.44, minSilenceDuration: 0.10, minSpeechDuration: 0.12,
       maxSpeechDuration: 12, windowSize: WINDOW,
     },
     sampleRate: SAMPLE_RATE, numThreads: 1, provider: 'cpu', debug: 0,
-  }, 14)
+  }, 14) : null
 
   let draftAttempted = false
   let pending = new Float32Array(0)
@@ -113,6 +132,7 @@ try {
   let framesSinceDraft = 0
   let startedAt = 0
   let lastDraftText = ''
+  let sentFrames = 0
   let frameEnd
 
   const decode = (recognizer, samples, meta, timed=false) => {
@@ -157,6 +177,28 @@ try {
     lastDraftText = ''
   }
 
+  const draftText = (text,model) => {
+    if (!liveDrafts || !text || text===lastDraftText || lastDraftText.startsWith(text)) return
+    framesSinceDraft=0
+    lastDraftText=text
+    emit({type:'draft',id:utteranceId,revision:++revision,text,
+      seconds:frames.length*WINDOW/SAMPLE_RATE,startedAt,at:Date.now(),model})
+  }
+  const beginWindows = () => {
+    sentFrames=0
+    if(!windows.available)return
+    windows.begin(liveDrafts?value=>{
+      if(!liveDrafts || !inUtterance || frames.length*FRAME_MS<MIN_DRAFT_MS ||
+          (lastDraftText && framesSinceDraft*FRAME_MS<DRAFT_EVERY_MS))return
+      const item=filterSound(value)
+      if(item.kind==='speech')draftText(item.text,'windows')
+    }:null)
+  }
+  const pushWindows = count => {
+    if(!windows.busy || count<=sentFrames)return
+    windows.push(concat(frames.slice(sentFrames,count)))
+    sentFrames=count
+  }
   const emitDraft = () => {
     framesSinceDraft = 0
     if (!liveDrafts || !frames.length) return
@@ -171,16 +213,7 @@ try {
       emit({ type: 'warning', message: `快速草稿识别失败：${error instanceof Error ? error.message : String(error)}` })
       return
     }
-    if (!text) return
-    if (text === lastDraftText) return
-    // A growing utterance must not visibly lose its tail because a greedy pass
-    // returned a shorter prefix. Corrections of the same length are still allowed.
-    if (lastDraftText.startsWith(text) && text.length < lastDraftText.length) return
-    lastDraftText = text
-    emit({
-      type: 'draft', id: utteranceId, revision: ++revision, text,
-      seconds: frames.length * WINDOW / SAMPLE_RATE, startedAt, at: Date.now(), model: 'reazon',
-    })
+    draftText(text,'reazon')
   }
 
   const chooseForcedCut = () => {
@@ -196,7 +229,7 @@ try {
     return bestLength >= 2 ? bestStart + Math.floor(bestLength / 2) + 1 : frames.length
   }
 
-  const finalize = (count, continueSpeech) => {
+  const finalize = async (count, continueSpeech) => {
     // A delayed VAD onset can leave the next word in the apparent silence.
     // Split the trailing silence once, never send the same samples to two finals.
     const trailing = Math.max(lowFrames, silentFrames)
@@ -204,23 +237,54 @@ try {
       ? Math.min(PRE_ROLL_FRAMES, Math.floor(trailing / 2)) : 0
     const part = frames.slice(0, count - reserve)
     const samples = concat(part)
-    let text = ''
+    const timed=Number.isFinite(frameEnd)
+    let result=null
+    if(windows.busy){
+      // A forced cut may choose an earlier pause. Never publish a phrase
+      // with words belonging to the following utterance.
+      if(part.length<sentFrames){
+        await windows.finish()
+        if(!canReview || (mode==='windows' && !timed))beginWindows()
+      }
+      pushWindows(part.length)
+      result=await windows.finish()
+    }
+    checkEngine()
+    let text=result?.text||'',selected='windows'
     const meta={}
-    try {
-      text = decode(finalRecognizer, samples,meta,Number.isFinite(frameEnd))
-    } catch (error) {
-      emit({ type: 'warning', message: `定稿识别失败：${error instanceof Error ? error.message : String(error)}` })
+    // Keep the sample-relative token positions used by lyric alignment.
+    // Do not run two complete speech models in parallel or revise a final.
+    if(canReview && (timed || needsReview(result,mode))){
+      const info={}
+      try {
+        const fallback=decode(getFinalRecognizer(),samples,info,timed)
+        if(fallback || !text || /Laughter|Cough|Sneeze|Applause|Breath/iu.test(info.event)){
+          text=fallback
+          selected='sensevoice'
+          Object.assign(meta,info)
+        }
+      }catch{emit({type:'warning',message:'本机复核暂不可用。'})}
+    }
+    if(!meta.shape)meta.shape=soundShape(samples)
+    if(result){
+      meta.windowsConfidence=result.confidence
+      meta.uncertain=selected==='windows' && needsReview(result,'auto')
+      meta.reviewed=selected!=='windows'
     }
     // If the accurate pass fails or returns empty, keep a nonempty provisional result.
     const nonverbal=meta.event && !/^(?:<\|)?(?:Speech|Unknown)(?:\|>)?$/i.test(meta.event)
-    if (!text && !nonverbal && lastDraftText && count === frames.length) text = lastDraftText
+    // A VAD tail after a word can decode into a new sentence even though
+    // Windows heard nothing. Do not suppress distinct short replies.
+    if(!timed && result && !result.text && !nonverbal && meta.shape.active<150 &&
+        meta.shape.peak<.009 && part.length<16)text=''
+    if (!text && !nonverbal && lastDraftText && count === frames.length && !result && !sentFrames) text = lastDraftText
     if (!text && lastDraftText) emit({ type: 'discard', id: utteranceId })
     if (text || nonverbal) {
       emit({
         ...meta, type: 'segment', id: utteranceId, revision: ++revision, text,
         seconds: part.length * WINDOW / SAMPLE_RATE, startedAt, endedAt: Date.now(),
         songEnd:Number.isFinite(frameEnd) ? frameEnd-(frames.length-part.length)*FRAME_MS : undefined,
-        final: true, model: 'sensevoice',
+        final: true, model: selected,
       })
     }
     if (continueSpeech) {
@@ -237,6 +301,7 @@ try {
         framesSinceDraft = 0
         lastDraftText = ''
         startedAt = Date.now() - Math.round(tail.length * FRAME_MS)
+        beginWindows()
         return
       }
     }
@@ -248,10 +313,12 @@ try {
   const level=new VoiceLevel()
   const acceptFrame = (frame) => {
     level.apply(frame)
-    detector.acceptWaveform(frame)
-    const speech = Boolean(detector.isDetected())
+    // Before downloading the optional model pack, use a simple level gate
+    // for chunk boundaries. Windows dictation still decides what is speech.
+    detector?.acceptWaveform(frame)
+    const speech = detector ? Boolean(detector.isDetected()) : !quietFrame(frame)
     // We implement the utterance state machine ourselves; free native queue entries.
-    while (!detector.isEmpty()) detector.pop()
+    while (detector && !detector.isEmpty()) detector.pop()
 
     if (!inUtterance) {
       // The detector can stay open across an early cut. Silence at the
@@ -272,6 +339,7 @@ try {
       framesSinceDraft = 0
       lastDraftText = ''
       startedAt = Date.now() - Math.round(frames.length * FRAME_MS)
+      beginWindows()
       return
     }
 
@@ -288,10 +356,15 @@ try {
     const stablePause = !liveDrafts && speechMs >= 400 && (
       lowFrames >= (durationMs >= 3200 ? 4 : durationMs >= 1500 ? 5 : 8) ||
       (silentMs >= (durationMs >= 2400 ? 256 : 320) && lowFrames >= 2))
-    if (stablePause || (silentMs >= endSilence && !holdingShort)) { finalize(frames.length, false); return }
+    if (stablePause || (silentMs >= endSilence && !holdingShort)) return finalize(frames.length, false)
     if (durationMs >= (liveDrafts ? MAX_UTTERANCE_MS : CLAUSE_MAX_MS)) {
       const cut = chooseForcedCut()
-      finalize(cut, cut < frames.length)
+      return finalize(cut, cut < frames.length)
+    }
+    if(windows.busy){
+      // Keep a short tail until the VAD chooses the exact boundary.
+      const until=frames.length-Math.max(4,Math.min(PRE_ROLL_FRAMES,Math.max(lowFrames,silentFrames)))
+      if(until-sentFrames>=3)pushWindows(until)
       return
     }
     // Emit the first draft as soon as there is enough speech, then refresh at a
@@ -299,10 +372,10 @@ try {
     // latency to the words at the start of every sentence.
     // Empty decodes used to re-run a full pass on every 32 ms frame.
     const interval = lastDraftText ? DRAFT_EVERY_MS : 192
-    if (liveDrafts && speech && durationMs >= MIN_DRAFT_MS && (!draftAttempted || framesSinceDraft * FRAME_MS >= interval)) emitDraft()
+    if (canDraft && liveDrafts && speech && durationMs >= MIN_DRAFT_MS && (!draftAttempted || framesSinceDraft * FRAME_MS >= interval)) emitDraft()
   }
 
-  const feed = (pcm, songEnd) => {
+  const feed = async (pcm, songEnd) => {
     const samples = new Float32Array(pcm.length / 2)
     for (let i = 0; i < samples.length; i++) samples[i] = pcm.readInt16LE(i * 2) / 32768
     const merged = new Float32Array(pending.length + samples.length)
@@ -312,47 +385,50 @@ try {
       // Subtract both unprocessed audio in this chunk and any tail held
       // over by finalize(). Worker latency is never a lyric time offset.
       frameEnd=Number.isFinite(songEnd) ? songEnd-(merged.length-offset-WINDOW)/16 : undefined
-      acceptFrame(merged.subarray(offset, offset + WINDOW))
+      const finished=acceptFrame(merged.subarray(offset,offset+WINDOW))
+      if(finished)await finished
     }
     pending = merged.slice(offset)
   }
 
-  const flush = () => {
+  const flush = async () => {
     if (pending.length > 0) {
       const padded = new Float32Array(WINDOW)
       padded.set(pending); pending = new Float32Array(0)
-      acceptFrame(padded)
+      await acceptFrame(padded)
     }
-    if (inUtterance && frames.length) finalize(frames.length, false)
+    if (inUtterance && frames.length) await finalize(frames.length, false)
     level.reset()
-    detector.reset()
+    detector?.reset()
     resetUtteranceState()
     emit({ type: 'flushed', utterance: utteranceId })
   }
 
-  const reset = () => {
+  const reset = async () => {
+    if(windows.busy)await windows.finish()
+    checkEngine()
     frameEnd=undefined
     pending = new Float32Array(0)
     level.reset()
-    detector.reset()
-    detector.clear()
+    detector?.reset()
+    detector?.clear()
     resetUtteranceState()
     utteranceId = 0
     emit({ type: 'reset' })
   }
 
   emit({
-    type: 'ready', model: 'SenseVoiceSmall int8', draftModel: 'ReazonSpeech ja-en int8',
-    vad: 'Silero VAD', liveDrafts, draftEveryMs: DRAFT_EVERY_MS, endSilenceMs: END_SILENCE_MS,
+    type: 'ready', ...engine(), mode,
+    vad: detector?'Silero VAD':'level', liveDrafts, draftEveryMs: DRAFT_EVERY_MS, endSilenceMs: END_SILENCE_MS,
   })
 
   const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity })
-  rl.on('line', (line) => {
-    if (!line.trim()) return
+  for await (const line of rl) {
+    if (!line.trim()) continue
     try {
       const msg = JSON.parse(line)
       if (msg.type === 'audio') {
-        feed(Buffer.from(msg.pcm || '', 'base64'),msg.songEnd)
+        await feed(Buffer.from(msg.pcm || '', 'base64'),msg.songEnd)
         if (msg.seq) emit({ type: 'ack', seq: msg.seq })
       }
       else if (msg.type === 'songProbe') {
@@ -362,11 +438,11 @@ try {
         const info={}
         try {
           const pcm = Buffer.from(msg.pcm || '', 'base64')
-          if (pcm.length >= 32000 && pcm.length <= 6*32000 && !(pcm.length % 2)) {
+          if (canReview && pcm.length >= 32000 && pcm.length <= 6*32000 && !(pcm.length % 2)) {
             const samples = new Float32Array(pcm.length/2)
             for (let i=0;i<samples.length;i++) samples[i]=pcm.readInt16LE(i*2)/32768
             liftSoftClip(samples)
-            const probe=filterSound(decode(finalRecognizer,samples,info,msg.timed),info)
+            const probe=filterSound(decode(getFinalRecognizer(),samples,info,msg.timed),info)
             text=probe.kind==='speech'?probe.text.slice(0,100):''
           }
         } catch { /* A missing word hint must not interrupt ordinary ASR. */ }
@@ -376,14 +452,15 @@ try {
         if (typeof msg.liveDrafts === 'boolean') liveDrafts = msg.liveDrafts
         emit({ type: 'config', liveDrafts })
       }
-      else if (msg.type === 'flush') flush()
-      else if (msg.type === 'reset') { epoch = msg.epoch || 0; reset() }
-      else if (msg.type === 'ping') emit({ type: 'pong', pid: process.pid, rss: process.memoryUsage.rss() })
+      else if (msg.type === 'flush') await flush()
+      else if (msg.type === 'reset') { epoch = msg.epoch || 0; await reset() }
+      else if (msg.type === 'ping') {checkEngine();emit({ type: 'pong', pid: process.pid, rss: process.memoryUsage.rss() })}
     } catch (error) {
       emit({ type: 'error', message: error instanceof Error ? error.message : String(error) })
     }
-  })
-  rl.on('close', () => { try { flush() } catch {} process.exit(0) })
+  }
+  windows.close()
+  process.exit(0)
 } catch (error) {
   process.stderr.write(`${error instanceof Error ? error.stack || error.message : String(error)}\n`)
   process.exit(1)
