@@ -75,6 +75,77 @@ export function independentPhrases(a,b) {
   return !a.includes(b) && !b.includes(a) && similarity(a,b)<.72
 }
 
+// Only run against the selected LRC. Tokens may span several lines, or a
+// window may begin halfway through a line. Locate the *start* of a cue,
+// never equate an arbitrary substring with the start of the whole clip.
+export function cueAnchors(track,sample) {
+  const {timing,at,duration}=sample
+  const exactTime=timing?.key && timing.key.length===timing.times?.length
+  const text=exactTime ? timing.key : soundText(sample.text)
+  const out=[]
+  if (text.length<4) return out
+  for (let index=0;index<track.lines.length;index++) {
+    const {key,at:stamp}=track.lines[index]
+    if (key.length<4 || new Set(key).size<4) continue
+    // A single ASR substitution is common. Allow a close reading if we
+    // can locate the first characters or match the whole utterance.
+    let offset=exactTime ? text.indexOf(key) : text.startsWith(key) ? 0 : -1
+    let score=1, length=key.length
+    if (offset<0 && key.length>=7) {
+      offset=exactTime ? text.indexOf(key.slice(0,3)) : 0
+      if (offset<0 && Math.abs(key.length-text.length)<=1) offset=0
+      if (offset<0) continue
+      const piece=text.slice(offset,offset+key.length)
+      length=piece.length
+      if (length<7 || (length<10 && length<key.length*.75)) continue
+      score=similarity(piece,key)
+      if (score<.76 || (length<key.length-1 && !key.startsWith(piece))) continue
+    }
+    if (offset<0) continue
+    const ms=exactTime ? timing.times[offset] : 0
+    if (!Number.isFinite(ms) || ms<0 || ms>=duration) continue
+    const onset=at-duration+ms
+    const timed=!!exactTime && ms>=60 && timing.times[offset+length-1]-ms>=300
+    out.push({index,onset,start:onset-stamp,score,timed,length,key})
+  }
+  // Bound work for extremely repetitive or malformed LRC files. Never
+  // truncate competing repetitions into a seemingly unique match.
+  return out.length<=24 ? out : []
+}
+
+// One fresh line plus a compatible neighbour can disambiguate a refrain.
+// A single very clear timestamp is usable for a small offset only. Do not
+// favour the old estimate when two different sections fit equally well.
+export function alignedStart(track,anchors,lockedAt,now,base,estimated) {
+  const picks=[]
+  for (const b of anchors) {
+    if (b.onset<lockedAt || b.onset>now || now-b.onset>12000) continue
+    if (b.timed && b.length>=8 && b.score>=.93 && new Set(b.key).size>=6 &&
+        !anchors.some(a=>a.index!==b.index && Math.abs(a.onset-b.onset)<500 && a.score>=b.score-.09)) {
+      picks.push({start:b.start,rank:b.score,single:true})
+    }
+    const preceding=new Set()
+    let pair
+    for (const a of anchors) {
+      if (a.index>=b.index || b.onset-a.onset<650 || b.onset-a.onset>14000) continue
+      const delta=Math.abs(a.start-b.start)
+      if (delta>1250 || a.score+b.score<1.64 || !independentPhrases(a.key,b.key)) continue
+      const start=a.timed===b.timed ? (a.start+b.start)/2 : a.timed ? a.start : b.start
+      const rank=a.score+b.score+.08*(Number(a.timed)+Number(b.timed))-delta/6000
+      preceding.add(a.key)
+      if (!pair || pair.rank<rank) pair={start,rank}
+    }
+    if (pair) picks.push({...pair,rank:pair.rank+.28*Math.min(2,preceding.size-1)})
+  }
+  picks.sort((a,b)=>b.rank-a.rank)
+  const best=picks[0]
+  if (!best || now-best.start>=track.durationMs-300 || now-best.start<0) return null
+  if (picks.some(p=>best.rank-p.rank<.13 && Math.abs(best.start-p.start)>1800)) return null
+  if (best.single && (Math.abs(base-best.start)>(estimated?12000:6000) ||
+      (now-lockedAt<6000 && !estimated))) return null
+  return Math.round(best.start)
+}
+
 // Dense vocals can split one ASR observation across several short cues,
 // or split a single line into several observations. Combine only adjacent
 // material locally. Joined text never enters the network search path.
@@ -166,7 +237,9 @@ export function verifyCover(tracks, heard, now, {
         const common=Math.min(s.key.length,ref.length)
         const until=track.lines[end+1]?.at ?? track.lines[end].at+6800
         const lag=Math.max(350, Math.min(6500,s.duration||2000,until-line.at-250))
-        const start=s.at-line.at-lag
+        const token=s.timing?.key.indexOf(line.key)??-1
+        const ms=token>=0 ? s.timing.times[token] : null
+        const start=s.at-line.at-(Number.isFinite(ms) ? s.duration-ms : lag)
         const anchor={sample:s,line,start,score,i}
         found.push(anchor)
         // Two distinct, correctly ordered observations can disambiguate a

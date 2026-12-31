@@ -93,7 +93,7 @@ export class Recognition {
             this.pump()
           }
         } else if (msg.type === 'songProbe') {
-          if (this.songProbe?.seq === msg.seq) this.songProbe.finish(msg.text)
+          if (this.songProbe?.seq === msg.seq) this.songProbe.finish(msg.text,msg.timing)
         } else if (msg.type === 'error') {
           failed(String(msg.message || '识别失败'))
         } else if (msg.type === 'warning') {
@@ -115,23 +115,24 @@ export class Recognition {
 
   // Share the running recognizer. Don't load a second model or queue
   // optional analysis when ordinary captions are already behind.
-  readSong(pcm, signal) {
+  readSong(pcm, signal, timed=false) {
     if (signal.aborted || this.songProbe || this.phase !== 'ready' || this.gap ||
         this.bytes > 16000 || !Buffer.isBuffer(pcm) || pcm.length > 6*32000) return ''
     return new Promise(resolve => {
       const seq = ++this.seq
       const cancel = () => finish('')
-      const finish = text => {
+      const finish = (text,timing) => {
         if (this.songProbe?.seq !== seq) return
         this.songProbe = null
         clearTimeout(timer)
         signal.removeEventListener('abort',cancel)
-        resolve(typeof text==='string' ? text.slice(0,100) : '')
+        const value=typeof text==='string' ? text.slice(0,100) : ''
+        resolve(timed && value ? {text:value,timing} : value)
       }
       const timer = setTimeout(cancel,2500)
       this.songProbe={ seq,finish }
       signal.addEventListener('abort',cancel,{once:true})
-      if (!this.send({type:'songProbe',seq,pcm:pcm.toString('base64')})) cancel()
+      if (!this.send({type:'songProbe',seq,timed,pcm:pcm.toString('base64')})) cancel()
     })
   }
 
@@ -139,7 +140,8 @@ export class Recognition {
     this.send({ type: 'config', liveDrafts: this.live() })
   }
 
-  feed(buffer, gap = false) {
+  feed(buffer, gap = false, songEnd) {
+    this.songEnd=songEnd
     if (gap) {
       this.dropped += this.bytes
       this.audio = []; this.bytes = 0; this.gap = true
@@ -174,7 +176,8 @@ export class Recognition {
       const pcm = this.audio.shift()
       this.bytes -= pcm.length
       this.inFlight = { seq: ++this.seq, at: Date.now(), bytes: pcm.length }
-      if (!this.send({ type: 'audio', seq: this.seq, pcm: pcm.toString('base64') }) && this.inFlight) {
+      const songEnd=Number.isFinite(this.songEnd) ? this.songEnd-this.bytes/BYTES_PER_MS : undefined
+      if (!this.send({ type: 'audio', seq: this.seq, songEnd, pcm: pcm.toString('base64') }) && this.inFlight) {
         this.failed('识别器暂时无法接收音频。')
       }
     } else if (this.flushPending) {

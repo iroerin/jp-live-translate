@@ -289,7 +289,8 @@
           isSharing ? (online ? '正在本机检测歌声' : '导入日文或双语 LRC 后自动匹配唱词') : '开始采集后自动启用'))
     if (state?.synced) {
       const format=s=>Math.floor(s/60)+':'+String(s%60).padStart(2,'0')
-      $('songStatus').textContent=(state.reviewSeconds?'试跟 '+state.reviewSeconds+' 秒':state.soft?'轻声跟随':'已锁定')+' · '+format(state.elapsed||0)+' / '+format(state.duration||0)+
+      const locked=state.stage?.startsWith('已锁定 · ') ? state.stage : state.soft?'轻声跟随':'已锁定'
+      $('songStatus').textContent=(state.reviewSeconds?'试跟 '+state.reviewSeconds+' 秒':locked)+' · '+format(state.elapsed||0)+' / '+format(state.duration||0)+
         ' · 第 '+state.lineNumber+' / '+state.lineCount+' 句  '+(state.message||'')
     } else if (state?.locating && !state.tentative) {
       $('songStatus').textContent='歌名已确认 · 正在定位起点'

@@ -12,6 +12,7 @@
  */
 import { createRequire } from 'node:module'
 import { filterSound, soundShape, VoiceLevel, liftSoftClip } from './sound-events.js'
+import { soundText } from './song-lines.js'
 import { existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -112,13 +113,29 @@ try {
   let framesSinceDraft = 0
   let startedAt = 0
   let lastDraftText = ''
+  let frameEnd
 
-  const decode = (recognizer, samples, meta) => {
+  const decode = (recognizer, samples, meta, timed=false) => {
     const stream = recognizer.createStream()
     stream.acceptWaveform({ sampleRate: SAMPLE_RATE, samples })
     recognizer.decode(stream)
     const result=recognizer.getResult(stream)
     if (meta) {meta.event=result.event||'';meta.shape=soundShape(samples)}
+    // SenseVoice exposes token positions relative to the submitted PCM.
+    // Ignore spaces and punctuation (the final stop may sit at clip end).
+    if (timed && result.tokens?.length && result.timestamps?.length===result.tokens.length) {
+      let key=''
+      const times=[]
+      for (let i=0;i<result.tokens.length && key.length<100;i++) {
+        const token=soundText(result.tokens[i])
+        if (!token) continue
+        const ms=Math.round(result.timestamps[i]*1000)
+        if (!Number.isFinite(ms) || ms<0 || ms>samples.length/16 || ms<(times.at(-1)??0)) break
+        key+=token
+        for (let j=0;j<token.length;j++) times.push(ms)
+      }
+      if (key) meta.timing={key,times}
+    }
     return String(result.text || '').trim()
   }
 
@@ -190,7 +207,7 @@ try {
     let text = ''
     const meta={}
     try {
-      text = decode(finalRecognizer, samples,meta)
+      text = decode(finalRecognizer, samples,meta,Number.isFinite(frameEnd))
     } catch (error) {
       emit({ type: 'warning', message: `定稿识别失败：${error instanceof Error ? error.message : String(error)}` })
     }
@@ -202,6 +219,7 @@ try {
       emit({
         ...meta, type: 'segment', id: utteranceId, revision: ++revision, text,
         seconds: part.length * WINDOW / SAMPLE_RATE, startedAt, endedAt: Date.now(),
+        songEnd:Number.isFinite(frameEnd) ? frameEnd-(frames.length-part.length)*FRAME_MS : undefined,
         final: true, model: 'sensevoice',
       })
     }
@@ -284,13 +302,18 @@ try {
     if (liveDrafts && speech && durationMs >= MIN_DRAFT_MS && (!draftAttempted || framesSinceDraft * FRAME_MS >= interval)) emitDraft()
   }
 
-  const feed = (pcm) => {
+  const feed = (pcm, songEnd) => {
     const samples = new Float32Array(pcm.length / 2)
     for (let i = 0; i < samples.length; i++) samples[i] = pcm.readInt16LE(i * 2) / 32768
     const merged = new Float32Array(pending.length + samples.length)
     merged.set(pending); merged.set(samples, pending.length)
     let offset = 0
-    for (; offset + WINDOW <= merged.length; offset += WINDOW) acceptFrame(merged.subarray(offset, offset + WINDOW))
+    for (; offset + WINDOW <= merged.length; offset += WINDOW) {
+      // Subtract both unprocessed audio in this chunk and any tail held
+      // over by finalize(). Worker latency is never a lyric time offset.
+      frameEnd=Number.isFinite(songEnd) ? songEnd-(merged.length-offset-WINDOW)/16 : undefined
+      acceptFrame(merged.subarray(offset, offset + WINDOW))
+    }
     pending = merged.slice(offset)
   }
 
@@ -308,6 +331,7 @@ try {
   }
 
   const reset = () => {
+    frameEnd=undefined
     pending = new Float32Array(0)
     level.reset()
     detector.reset()
@@ -328,25 +352,25 @@ try {
     try {
       const msg = JSON.parse(line)
       if (msg.type === 'audio') {
-        feed(Buffer.from(msg.pcm || '', 'base64'))
+        feed(Buffer.from(msg.pcm || '', 'base64'),msg.songEnd)
         if (msg.seq) emit({ type: 'ack', seq: msg.seq })
       }
       else if (msg.type === 'songProbe') {
         // One local pass over a short, already buffered clip. Singing can
         // bypass speech VAD entirely. Never mix this text into captions.
         let text = ''
+        const info={}
         try {
           const pcm = Buffer.from(msg.pcm || '', 'base64')
           if (pcm.length >= 32000 && pcm.length <= 6*32000 && !(pcm.length % 2)) {
             const samples = new Float32Array(pcm.length/2)
             for (let i=0;i<samples.length;i++) samples[i]=pcm.readInt16LE(i*2)/32768
-            const info={}
             liftSoftClip(samples)
-            const probe=filterSound(decode(finalRecognizer,samples,info),info)
+            const probe=filterSound(decode(finalRecognizer,samples,info,msg.timed),info)
             text=probe.kind==='speech'?probe.text.slice(0,100):''
           }
         } catch { /* A missing word hint must not interrupt ordinary ASR. */ }
-        emit({type:'songProbe',seq:msg.seq,text})
+        emit({type:'songProbe',seq:msg.seq,text,timing:text ? info.timing : undefined})
       }
       else if (msg.type === 'config') {
         if (typeof msg.liveDrafts === 'boolean') liveDrafts = msg.liveDrafts

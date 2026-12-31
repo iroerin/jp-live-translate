@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { searchPhrases, verifyCover, verifyBursts, independentPhrases } from './cover-match.js'
+import { searchPhrases, verifyCover, verifyBursts, independentPhrases, cueAnchors, alignedStart } from './cover-match.js'
 import { identify, findLyrics, findNetEaseLyrics, findByPhrases, vocalRecord } from './song-catalog.js'
 import { lineAt, matchLine, parseLrc, soundText } from './song-lines.js'
 
@@ -104,7 +104,7 @@ export class SongSession {
     return {
       searchSeconds:this.singing && !this.current ? Math.floor((this.clock-this.singingAt)/1000) : 0,
       backingAttempts:this.backingAttempts, backingKind:this.backingKind,
-      attempts:this.attempts, wordAttempts:this.wordAttempts, stage:trial?'试跟中':this.stage, canStart:!!this.selected && !playing,
+      attempts:this.attempts, wordAttempts:this.wordAttempts, stage:trial?'试跟中':this.alignment?'已锁定 · 校时中':this.stage, canStart:!!this.selected && !playing,
       mode: this.mode, singing: this.singing, soft:this.soft && this.singing, synced: !!playing,
       locating: !!this.seeking && !trial, tentative: !!this.seeking && !this.seeking.trusted && !trial,
       reviewSeconds:trial ? Math.max(1,Math.ceil((trial.until-this.clock)/1000)) : 0,
@@ -114,7 +114,8 @@ export class SongSession {
       lineCount: playing?.lines.length || 0,
       elapsed: playing ? Math.floor(Math.max(0,this.position)/1000) : 0,
       title: track?.title || '', artist: track?.artist || '',
-      message: trial ? '已按首选跟词，最多自动纠正一次。手动校时或选歌会立即锁定。' : this.message,
+      message: trial ? '已按首选跟词，最多自动纠正一次。手动校时或选歌会立即锁定。' :
+        this.alignment ? '正在本机用后续唱词校准一次，歌词继续滚动。手动校时优先。' : this.message,
       busy: (!!this.request && !trial) || this.manual, count: this.tracks.length,
       adjustment: this.adjustment, playbackId:playing ? this.playbackId : 0,
       results: this.results.map(t => ({ title: t.title, artist: t.artist })),
@@ -198,6 +199,7 @@ export class SongSession {
     if (!next.length) throw new Error('未找到有效的时间轴，请选择包含至少两行时间戳的 LRC 文件。')
     this.pinTrial()
     if (this.mode === 'off') this.setMode('local')
+    this.stopAlignment()
     this.stopExtras()
     this.request?.abort()
     this.request=this.autoRequest=null
@@ -226,6 +228,7 @@ export class SongSession {
     if (!query?.trim()) throw new Error('请填写歌名。')
     this.pinTrial()
     query=canonicalTitle(query.trim())
+    this.stopAlignment()
     if(this.autoRequest && this.autoRequest===this.request){
       this.request.abort()
       this.request=this.autoRequest=null
@@ -278,7 +281,7 @@ export class SongSession {
     this.pinTrial()
     this.request?.abort()
     this.request = this.autoRequest = null
-    this.lock(this.selected,this.clock-this.selected.lines[0].at)
+    this.lock(this.selected,this.clock-this.selected.lines[0].at,false,false)
   }
 
   requestMatch() {
@@ -341,7 +344,9 @@ export class SongSession {
     if (!this.playing || (playbackId!=null && playbackId!==this.playbackId)) return
     if (![0,-500,500,-1000,1000,-2000,2000].includes(delta)) throw Error('无效的时间调整。')
     this.pinTrial()
-    // Zero restores the original time anchor. An early click near the
+    this.stopAlignment()
+    this.stage='已锁定'
+    // Zero restores the calibrated time anchor. An early click near the
     // outro must not skip past the track and close the timing controls.
     const target=delta===0 ? 0 : this.adjustment+delta
     const limit=Math.max(30000,Math.min(600000,this.current.durationMs))
@@ -352,7 +357,7 @@ export class SongSession {
       this.message='已到校时范围边缘，可归零或从首句跟词。'
     } else {
       this.adjustment=target
-      this.message=target===0 ? '已恢复本首歌的初始时间。' : '校时已生效。可以连续点按，归零可恢复本首歌的初始时间。'
+      this.message=target===0 ? '已恢复本次定位。' : '校时已生效。可以连续点按，归零可恢复本次定位。'
       this.tick(true)
     }
     this.changed()
@@ -369,6 +374,7 @@ export class SongSession {
       if (this.seeking?.confirmed) this.completePass(this.seeking)
       if (this.current) {
         // A discontinuity invalidates the classifier window, not the track.
+        this.stopAlignment()
         this.stopWorker()
         this.used=this.cursor=this.chat=0
         this.history=[]
@@ -394,6 +400,7 @@ export class SongSession {
     this.used = Math.min(WINDOW, this.used + pcm.length)
     this.cursor = (this.cursor + pcm.length) % WINDOW
     if (this.seeking) this.checkPosition()
+    if (this.alignment) this.checkAlignment()
     if (this.clock < this.nextCheck || this.working || this.used < 128000) return
     const force = this.manual && this.used >= 8 * 32000
     // Fingerprint only the song section. A long chat preceding the first
@@ -621,21 +628,30 @@ export class SongSession {
     return (this.index<0 || this.position-line.at>=8000) && !!next && next.at-this.position>1200
   }
 
+  async readClip(pcm,signal) {
+    const result=await this.readSong(pcm,signal,true)
+    return typeof result==='string' ? {text:result} : result||{}
+  }
+
   async recoverQuiet() {
-    if (!this.readSong || !this.onUnaligned || this.quietTask || this.probe || this.wordTask ||
+    if (!this.readSong || !this.onUnaligned || this.quietTask || this.probe || this.alignment?.probe || this.wordTask ||
         this.seeking || (this.current && !this.betweenLines) || this.clock<this.nextQuietRead ||
         this.clock<5000 || this.clock<this.listenAfter || this.clock-this.lastFinalAt<5300 || this.clock-this.lastDisplay<5000 ||
         this.used<5*32000 || !this.ring) return
     const task=this.quietTask=new AbortController(),at=this.clock
     this.nextQuietRead=at+5500
     try {
-      const text=await this.readSong(Buffer.from(this.clipAt(0,5*32000)),task.signal)
+      const {text,timing}=await this.readClip(Buffer.from(this.clipAt(0,5*32000)),task.signal)
       if(task.signal.aborted || this.quietTask!==task || this.seeking || (this.current && !this.betweenLines) ||
         this.clock-at>2900 || this.lastFinalAt>at-4800 || this.lastDisplay>at-4700 || !text)return
       const key=soundText(text)
       if(key.length<5 || new Set(key).size<4 || !/[ぁ-んァ-ヶ]/u.test(text) ||
           key===this.lastProbeText || this.history.some(s=>soundText(s.text)===key)) return
-      this.rememberLine(text,at,5000)
+      this.rememberLine(text,at,5000,timing)
+      if (this.alignment) {
+        this.alignSample({text,at,duration:5000,timing})
+        if (!this.betweenLines) return
+      }
       if (this.byWords && this.singing && !this.current && at-5000>=this.singingAt &&
           at>=this.lastVocalAt-3000 && this.clock-this.lastVocalAt<=4500 && !this.chat) {
         this.heard.push({text:text.slice(0,100),at,duration:5000})
@@ -648,14 +664,15 @@ export class SongSession {
 
   // Local-only history is independent of the much smaller set of phrases
   // eligible for network search. Manual corrections can reuse it immediately.
-  rememberLine(text, at, duration) {
+  rememberLine(text, at, duration, timing) {
     if (!text || soundText(text).length<2) return
     if (this.history.some(s=>Math.abs(s.at-at)<1900 && soundText(s.text)===soundText(text))) return
-    this.history.push({text:text.slice(0,100),at,duration})
+    this.history.push({text:text.slice(0,100),at,duration,timing})
     this.history=this.history.filter(s=>this.clock-s.at<=28000).sort((a,b)=>a.at-b.at).slice(-8)
   }
 
   stopPositioning() {
+    this.stopAlignment()
     this.probe?.abort()
     this.probe=null
     this.seeking=null
@@ -691,7 +708,7 @@ export class SongSession {
     this.seeking=Object.assign(prior || {},{tracks:tracks.slice(0,8),trusted,confirmed,estimate,automatic,
       until:confirmed ? this.clock+3200 : prior?.until ?? this.clock+18000})
     this.stage=manual?'已选歌曲 · 首次定位':trusted?'已识别 · 首次定位':'自动核对候选'
-    this.message=confirmed ? '正在用刚才的唱词确定起点，只定位一次。' : '正在核对候选，匹配后自动跟词，也可手动选择。'
+    this.message=confirmed ? '正在用刚才的唱词确定起点。' : '正在核对候选，匹配后自动跟词，也可手动选择。'
     if (confirmed) {
       this.stopExtras()
       // A slower result from the concurrent mix must not replace a
@@ -836,9 +853,9 @@ export class SongSession {
       let fallback=''
       for (const [pcm,end] of [[recent,at],[earlier,at-5000]]) {
         if (!pcm || task.signal.aborted) break
-        const text=await this.readSong(pcm,task.signal)
+        const {text,timing}=await this.readClip(pcm,task.signal)
         if (task.signal.aborted || this.probe!==task || !text || this.clock-end>13500) continue
-        this.rememberLine(text,end,5000)
+        this.rememberLine(text,end,5000,timing)
         if (this.tryPosition()) return
         if (end===at) fallback=text
       }
@@ -1028,11 +1045,11 @@ export class SongSession {
       this.stage='本机补听唱词'
       this.message='没有清晰分句，正在本机识别最近 5 秒歌声。'
       this.changed()
-      const text=await this.readSong(pcm,task.signal)
+      const {text,timing}=await this.readClip(pcm,task.signal)
       if (!active() || !fresh()) return
       words=phrases()
       if (!words.length && text && searchPhrases([{text,at}],this.clock,this.singingAt,this.recentWords).length) {
-        this.rememberLine(text,at,5000)
+        this.rememberLine(text,at,5000,timing)
         this.heard.push({text,at,duration:5000})
         if (this.heard.length>3) this.heard.shift()
         words=phrases()
@@ -1226,11 +1243,102 @@ export class SongSession {
     }
   }
 
-  lock(track, start, estimated=false) {
+  // This pass cannot search for, replace, or release the locked song. Work
+  // in capture time so a suspended stream never consumes the deadline.
+  stopAlignment() {
+    this.alignment?.probe?.abort()
+    this.alignment=null
+  }
+
+  beginAlignment(estimated) {
+    const lead=Math.max(0,this.current.lines[0].at-this.position)
+    const recent=this.history.filter(s=>s.at>=this.singingAt && this.clock-s.at<=11000 && s.timing)
+    this.alignment={
+      since:this.clock, until:this.clock+20000+Math.min(20000,lead), estimated,
+      anchors:recent.slice(-3).flatMap(s=>cueAnchors(this.current,s)),
+      next:this.clock+5000, lastFinal:-Infinity, reads:0, probe:null,
+    }
+  }
+
+  alignSample(sample) {
+    const pass=this.alignment
+    if (!pass || this.clock>=pass.until || this.chat || sample.at<=pass.since ||
+        sample.at>this.clock || this.clock-sample.at>3500) return
+    const found=cueAnchors(this.current,sample)
+    // A VAD cut can split a long line in two. Join only disjoint slices
+    // with adjacent tokens, retaining the original sample-clock origin.
+    const previous=pass.previous
+    pass.previous=sample.timing ? sample : null
+    if (previous && sample.timing && !found.length) {
+      const left=previous.timing, right=sample.timing
+      const gap=sample.at-sample.duration-previous.at
+      const shift=previous.duration+gap
+      if (gap>=-1 && gap<=1200 && shift+right.times[0]-left.times.at(-1)<=1600) {
+        const timing={key:left.key+right.key,times:left.times.concat(right.times.map(ms=>ms+shift))}
+        found.push(...cueAnchors(this.current,{timing,at:sample.at,duration:sample.duration+shift}))
+      }
+    }
+    if (!found.length) return
+    pass.anchors=pass.anchors.filter(a=>this.clock-a.onset<=17000).concat(found).slice(-96)
+    pass.next=Math.max(pass.next,sample.at+4000)
+    this.tryAlignment(pass)
+  }
+
+  tryAlignment(pass) {
+    const start=alignedStart(this.current,pass.anchors,pass.since,this.clock,this.start,pass.estimated)
+    if (start==null) return
+    this.stopAlignment()
+    const delta=this.start-start
+    this.stage='已锁定 · 已对齐'
+    this.message='已核对唱词，按当前时间轴继续滚动。'
+    // Ignore normal variation in syllable attacks. Keep this new baseline
+    // independent of subsequent manual adjustments and the reset button.
+    if (Math.abs(delta)>=300) {
+      this.start=start
+      this.message='已按唱词自动'+(delta>0?'提前':'推迟')+' '+(Math.abs(delta)/1000).toFixed(1)+' 秒，继续跟随歌词。'
+      this.tick(true)
+    }
+    this.changed()
+  }
+
+  checkAlignment() {
+    const pass=this.alignment
+    if (this.clock>=pass.until) {
+      this.stopAlignment()
+      this.message='暂时无法确认具体句子，保留当前进度继续跟词。'
+      this.changed()
+      return
+    }
+    if (!pass.reviewed && !this.chat && this.clock-pass.since>=6000) {
+      pass.reviewed=true
+      this.tryAlignment(pass)
+      if (this.alignment!==pass) return
+    }
+    // VAD can miss continuous or very soft vocals. Read at most three
+    // bounded local clips with the existing worker, only while singing.
+    if (this.clock<pass.next || this.clock-pass.lastFinal<2500 || pass.probe || pass.reads>=3 || !this.readSong || this.chat ||
+        this.quietTask || this.used<5*32000 || this.clock-Math.max(this.lastVocalAt,this.lastSoftAt)>2800) return
+    const at=this.clock, task=pass.probe=new AbortController()
+    pass.reads++
+    pass.next=at+5000
+    const clip=Buffer.from(this.clipAt(0,5*32000))
+    const read=async()=>{
+      const {text,timing}=await this.readClip(clip,task.signal)
+      if (!task.signal.aborted && this.alignment===pass && text)
+        this.alignSample({text,at,duration:5000,timing})
+    }
+    void read().catch(()=>{}).finally(()=>{pass.probe=null})
+  }
+
+  lock(track, start, estimated=false, calibrate=true) {
     const trial=this.trial
-    const keep=trial && sameSong(trial.track.title,track.title) &&
-      (!trial.estimated || Math.abs(start-this.start)<3000)
-    if (keep) { track=trial.track;start=this.start }
+    const keep=trial && sameEdition(trial.track,track)
+    // Reuse the displayed edition, not its provisional timing. A later
+    // match may have located a much better onset in the same recording.
+    if (keep) {
+      track=trial.track
+      if (estimated) start=this.start
+    }
     this.stopExtras()
     this.sideRing=null
     this.stopPositioning()
@@ -1256,10 +1364,11 @@ export class SongSession {
     this.chatSince=this.chatCueAt=-Infinity
     this.intro=null
     this.heard=[]
-    this.message=estimated ? '已锁定歌曲，起点为估算值。可从首句开始，或手动调整时间。' :
+    if (calibrate) this.beginAlignment(estimated)
+    this.message=estimated ? '已锁定歌曲，按估算起点继续跟词。' :
       '已锁定歌曲，按时间轴滚动。唱完或持续说话后回到杂谈。'
     if (trial && !keep) this.message='已自动纠正并锁定。仍可手动换歌或校时。'
-    this.tick()
+    this.tick(!!keep)
     this.changed()
   }
 
@@ -1281,13 +1390,19 @@ export class SongSession {
     this.display(track,track.lines[index])
   }
 
-  transcript(text, duration) {
+  transcript(text, duration, {songEnd,timing}={}) {
     if (this.mode === 'off') return false
+    const at=Number.isFinite(songEnd) ? songEnd : this.clock
+    const span=Math.min(7200,(duration||2)*1000)
     const ending=/ありがとうございました|拍手ありがとう|次の曲|コメント読|お疲れ様|続いての曲|ワンコーラス|一番だけ|ここまでにし|ここまでです/.test(text)
     if (this.current) {
-      // Only an explicit change of song can use this small local history.
+      // The one local timing pass is separate from the search history.
       // A phrase alone may belong to the performance. Require spoken audio.
-      this.rememberLine(text,this.clock,Math.min(7000,(duration||2)*1000))
+      this.rememberLine(text,at,span,timing)
+      if (this.alignment && !ending && !this.chat && !announcement(text)) {
+        this.alignment.lastFinal=at
+        this.alignSample({text,at,duration:span,timing})
+      }
       if (ending) this.chatCueAt=this.clock
       if (this.chat>0) this.lastTalk={text:text.slice(0,240),at:this.clock}
       if (!(ending && this.chat>=2 && this.clock-this.chatSince>=1500)) {
@@ -1325,7 +1440,7 @@ export class SongSession {
     }
     if (this.clock<this.listenAfter && !this.seeking) return false
     this.lastFinalAt=this.clock
-    this.rememberLine(text,this.clock,Math.min(7000,(duration||2)*1000))
+    this.rememberLine(text,at,span,timing)
     if (this.seeking && this.tryPosition()) return true
     // Check an existing candidate locally before requesting anything else.
     // A slow intro may have taken longer than the initial 30-second window.
@@ -1346,7 +1461,8 @@ export class SongSession {
     const elapsed = Math.max(500, Math.min(6300, duration * 1000 || 2000))
     const next = hit.track.lines[hit.index + 1]
     const lag = next ? Math.min(elapsed, Math.max(0, next.at - hit.line.at - 300)) : elapsed
-    this.lock(hit.track, this.clock - hit.line.at - lag)
+    const token=timing?.key.indexOf(hit.line.key)??-1
+    this.lock(hit.track, at - hit.line.at - (token>=0 ? span-timing.times[token] : lag))
     return true
   }
 }

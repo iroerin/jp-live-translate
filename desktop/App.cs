@@ -16,7 +16,7 @@ using System.Runtime.InteropServices;
 
 [assembly:System.Reflection.AssemblyTitle("日语同传")]
 [assembly:System.Reflection.AssemblyProduct("JP Live Translate")]
-[assembly:System.Reflection.AssemblyVersion("0.20.0.0")]
+[assembly:System.Reflection.AssemblyVersion("0.21.0.0")]
 
 internal static partial class DesktopApp {
     static readonly string root = AppDomain.CurrentDomain.BaseDirectory;
@@ -134,7 +134,8 @@ internal static partial class DesktopApp {
         if (active && yes("synced")) {
             int seconds=Convert.ToInt32(d["elapsed"]);
             int review=Convert.ToInt32(d["reviewSeconds"]);
-            detail=(review>0 ? "试跟  "+review+" 秒" : yes("soft") ? "轻声跟随" : "已锁定")+"  "+trackTime(seconds)+" / "+trackTime(Convert.ToInt32(d["duration"]))+
+            string locked=text("stage").StartsWith("已锁定 · ") ? text("stage") : yes("soft") ? "轻声跟随" : "已锁定";
+            detail=(review>0 ? "试跟  "+review+" 秒" : locked)+"  "+trackTime(seconds)+" / "+trackTime(Convert.ToInt32(d["duration"]))+
                 "   ·   "+text("lineNumber")+" / "+text("lineCount")+" 句";
         } else if (active && yes("locating") && !yes("tentative")) detail="歌名已确认  ·  正在定位起点";
         else if (!online && active && yes("soft")) detail="轻声或间奏 · 保持歌回";
@@ -313,6 +314,11 @@ internal static partial class DesktopApp {
         if(!field<TextBlock>("Detail").Text.Contains("试跟  24 秒") || !button("ResetTiming").IsEnabled)
             throw new Exception("Trial follow display failed");
         songCheck["reviewSeconds"]=0;
+        songCheck["stage"]="已锁定 · 校时中";
+        render(json.Serialize(songCheck));
+        if(!field<TextBlock>("Detail").Text.Contains("校时中")) throw new Exception("Local alignment display failed");
+        songCheck["stage"]="已锁定 · 已对齐";
+        songCheck["message"]="已核对唱词，按当前时间轴继续滚动。";
         render(json.Serialize(songCheck));
         view.Measure(new Size(682,652)); view.Arrange(new Rect(0,0,682,652)); view.UpdateLayout();
         if (field<StackPanel>("Timing").Visibility!=Visibility.Visible || field<ComboBox>("Results").Items.Count!=3 ||

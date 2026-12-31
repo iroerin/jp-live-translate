@@ -319,7 +319,7 @@ export function mount(ctx, desktop = false) {
   let songSuppressing = false
   let readingBilingual = false
   const song = new SongSession({
-    readSong:(pcm,signal)=>asr.readSong(pcm,signal),
+    readSong:(pcm,signal,timed)=>asr.readSong(pcm,signal,timed),
     onLaugh() {
       if (sounds.process('',{event:'Laughter'}).kind==='laugh') laughOnce()
     },
@@ -381,7 +381,7 @@ export function mount(ctx, desktop = false) {
       lastSpeech = Date.now()
       const draft=msg.type==='draft'
       if (draft && !allowDrafts()) return
-      if (!draft && song.transcript(text,msg.seconds)) { conversation.reset();return }
+      if (!draft && song.transcript(text,msg.seconds,msg)) { conversation.reset();return }
       let line={source:text}
       const specified=!draft && msg.learnable && personal?.enabled && !scenes?.quiet && personal.plan(text)?.manual
       if(useContext() && !specified){
@@ -456,10 +456,16 @@ export function mount(ctx, desktop = false) {
       : (translated ? splitCaptionBeats(shown.translation, { maxLength: CAPTION_MAX }) : [])
     // Keep an utterance together when older rows scroll off the overlay.
     const pairs = [{ id: shown.id, primary, secondary }]
+    let cue=timedCues.get(shown)
     for (let i = confirmed.indexOf(shown) - 1; i >= 0 && pairs.length < lyricsSettings.lines; i--) {
       const e = confirmed[i]
       if (e.songTitle!==shown.songTitle) break
       if (e.draft || e.status === 'translating') continue
+      // After a forward seek, don't pair the current line with a distant
+      // line from the old section of the same track.
+      const earlier=timedCues.get(e)
+      if (cue && earlier && (earlier.run!==cue.run || earlier.index<cue.index-1)) break
+      cue=earlier
       const done = e.status === 'done' && !!e.translation
       pairs.unshift({ id: e.id, primary: done ? e.translation : e.source, secondary: done ? e.source : '' })
     }
@@ -845,7 +851,7 @@ export function mount(ctx, desktop = false) {
       const reply=conversation.audio(rms,pcm.length/32)
       if (reply) onFinal({id:-2,contextAnswer:reply.translation},reply.source)
     }
-    return asr.feed(pcm, gap)
+    return asr.feed(pcm, gap, song.singing || song.seeking ? song.clock : undefined)
   }
 
   async function handleApi(req, res) {
@@ -859,7 +865,7 @@ export function mount(ctx, desktop = false) {
     const method = req.method || 'GET'
 
     if (method === 'GET' && route === '/state') { sendJson(res, 200, publicState(new URL(req.url, origin).searchParams.has('compact'))); return }
-    if (method === 'GET' && route === '/health') { sendJson(res, 200, { ok: true, version: '0.20.0', api: API, origin, asr: asr.phase, capture: capture.active, lyrics: lyrics.phase }); return }
+    if (method === 'GET' && route === '/health') { sendJson(res, 200, { ok: true, version: '0.21.0', api: API, origin, asr: asr.phase, capture: capture.active, lyrics: lyrics.phase }); return }
     if (method === 'GET' && route === '/icon.svg') { sendFile(res, join(HERE, 'icon.svg'), 'image/svg+xml'); return }
     if (method === 'GET' && route === '/helper') { sendFile(res, join(HERE, 'helper.html'), 'text/html; charset=utf-8'); return }
     if (method === 'GET' && route === '/audio-worklet.js') { sendFile(res, join(HERE, 'audio-worklet.js'), 'application/javascript; charset=utf-8'); return }
@@ -1005,7 +1011,7 @@ export function mount(ctx, desktop = false) {
     }
     if (method === 'POST' && route === '/clear') {
       entries = []; resetTranslationFlow()
-      if (song.playing) { song.history=[]; song.lastTalk=null }
+      if (song.playing) { song.history=[]; song.lastTalk=null; song.stopAlignment() }
       else song.reset()
       song.changed(); asr.reset(); bump(); sendJson(res, 200, { ok: true }); return
     }
