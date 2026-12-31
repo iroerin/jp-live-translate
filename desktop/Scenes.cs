@@ -29,7 +29,12 @@ internal static partial class DesktopApp {
     }
     public sealed class ScenePrefs {
         public string active {get;set;}
+        public ViewerPrefs viewer {get;set;}
         public List<SceneRule> items {get;set;}
+    }
+    public sealed class SceneExample {
+        public string ja {get;set;}
+        public string zh {get;set;}
     }
     public sealed class SceneInfo {
         public ScenePrefs prefs {get;set;}
@@ -38,17 +43,29 @@ internal static partial class DesktopApp {
         public string description {get;set;}
         public string date {get;set;}
         public string speaker {get;set;}
+        public bool pinned {get;set;}
+        public string host {get;set;}
+        public SceneExample[] examples {get;set;}
         public int names {get;set;}
         public int groups {get;set;}
         public bool online {get;set;}
     }
-    static readonly string[] sceneIds={"live","niji","holo","vspo","study","meeting"};
-    static readonly string[] sceneLabels={"通用直播","彩虹社","hololive","VSPO!","日语学习","日企会议"};
+    static readonly string[] sceneIds={"live","niji","holo","tsuzuri","vspo","study","meeting","vtuber"};
+    static readonly string[] sceneLabels={"通用直播","彩虹社","hololive","铃鸣缀 · 游戏","VSPO!","日语学习","日企会议","我的主播"};
     static SceneInfo scene;
     static Grid scenePanel;
     static int lastSceneSave;
     static string sceneState="";
     static bool updatingScene,sceneBusy,sceneError,quietScene,meetingScene;
+    static bool gameScene;
+    static int gameExample;
+    static bool channelDefault {get{return !String.IsNullOrEmpty(scene.host) && scene.host==scene.speaker;}}
+    static string exampleHint(){
+        if(scene==null||scene.examples==null||scene.examples.Length==0)return "游戏期间暂停识曲。可在场景中编辑报点和主播称呼。";
+        int i=gameExample%scene.examples.Length;
+        var pair=scene.examples[i];
+        return "词表示例  "+(i+1)+" / "+scene.examples.Length+"      "+pair.ja+"    →    "+pair.zh;
+    }
     static T sc<T>(string id) where T:class {return (T)scenePanel.FindName(id);}
     static void sceneNote(string s,bool error=false){
         if(scenePanel==null)return;
@@ -58,6 +75,9 @@ internal static partial class DesktopApp {
     static void refreshScenes(Dictionary<string,object> d){
         string id=(string)d["sceneId"];
         meetingScene=id=="meeting";quietScene=meetingScene||id=="study";
+        personalized=id=="vtuber";
+        gameScene=(bool)d["gameScene"];
+        if(!gameScene)gameExample=0;
         bool refresh=d.ContainsKey("sceneInfo");
         if(refresh){
             scene=json.Deserialize<SceneInfo>(json.Serialize(d["sceneInfo"]));
@@ -74,16 +94,31 @@ internal static partial class DesktopApp {
         }
         button("Scenes").IsEnabled=canWrite && scene!=null && !installBusy;
         button("Scenes").Content="场景 · "+(string)d["sceneTitle"];
+        button("Presenter").Visibility=personalized?Visibility.Visible:Visibility.Collapsed;
+        if(personalized && scene!=null){
+            var r=scene.rows.FirstOrDefault(x=>x.source==scene.speaker);
+            string name=r==null?"等待自我介绍":r.target;
+            button("Presenter").Content=(scene.pinned?"指定 · ":"自动 · ")+(name.Length>10?name.Substring(0,9)+"…":name);
+            button("Presenter").ToolTip="本场主播    "+name+"    ·    点击切换";
+        }
+        if(setup!=null)setup.refresh(d,newMessage);
+        if(welcome && canWrite && scene!=null && (bool)d["receivedPreferences"] && window!=null){
+            welcome=false;
+            Action launch=()=>window.Dispatcher.BeginInvoke(new Action(()=>showSetup(true)),System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+            if(window.IsVisible)launch();
+            else window.ContentRendered+=(s,e)=>launch();
+        }
         if(scenePanel==null||scene==null)return;
         if(refresh||newMessage)renderScene();
         sc<ComboBox>("Choices").IsEnabled=!sceneBusy && !active;
+        sc<Button>("Setup").IsEnabled=!sceneBusy && !active;
     }
     static void showTerms(){
         string q=sc<TextBox>("Search").Text.Trim();
         sc<ListBox>("Terms").ItemsSource=scene.rows.Where(r=>q.Length==0||r.tip.IndexOf(q,StringComparison.OrdinalIgnoreCase)>=0).ToList();
         sc<Button>("Delete").IsEnabled=false;
-        sc<Button>("Focus").IsEnabled=!String.IsNullOrEmpty(scene.speaker)&&!sceneBusy;
-        sc<Button>("Focus").Content=String.IsNullOrEmpty(scene.speaker)?"设为本场主播":"恢复自动判断";
+        sc<Button>("Focus").IsEnabled=!channelDefault && !String.IsNullOrEmpty(scene.speaker)&&!sceneBusy;
+        sc<Button>("Focus").Content=channelDefault?"默认主播":gameScene?"恢复默认主播":String.IsNullOrEmpty(scene.speaker)?"设为本场主播":"恢复自动判断";
     }
     static void renderScene(){
         updatingScene=true;
@@ -100,9 +135,10 @@ internal static partial class DesktopApp {
             sync.Visibility=scene.online?Visibility.Visible:Visibility.Collapsed;
             sync.Content=sceneBusy?"更新中…":"联网更新名单";
             sync.IsEnabled=!sceneBusy;
-            sc<TextBlock>("Desc").Text=String.IsNullOrEmpty(scene.speaker)?scene.description:"本场主播    "+scene.speaker+"    ·    停止翻译后自动重置";
+            sc<TextBlock>("Desc").Text=personalized?"常看 "+scene.prefs.viewer.hosts.Length+" 位    ·    联动 "+scene.prefs.viewer.related.Length+" 位    ·    专有语境"+(scene.prefs.viewer.context?"已开启":"已关闭"):
+                channelDefault||String.IsNullOrEmpty(scene.speaker)?scene.description:"本场主播    "+scene.speaker+"    ·    停止翻译后自动重置";
             int count=scene.prefs.items.Count(r=>r.pack==scene.prefs.active);
-            sc<TextBlock>("Counts").Text=(scene.online?scene.names+" 位主播    ·    "+scene.groups+" 个组合及候选":scene.rows.Count+" 条词条")+
+            sc<TextBlock>("Counts").Text=(gameScene?scene.rows.Count+" 条词条    ·    "+scene.names+" 位主播":scene.online?scene.names+" 位主播    ·    "+scene.groups+" 个组合及候选":scene.rows.Count+" 条词条")+
                 "    ·    自定义 "+count+" / 128"+(String.IsNullOrEmpty(scene.date)?"":"    ·    更新于 "+scene.date);
             sc<TextBlock>("Privacy").Text=scene.online?
                 "点击更新时只读取社团官网"+(n==1?"和彩虹社 Wiki":"")+"的公开名单，不发送字幕和录音。":
@@ -138,8 +174,14 @@ internal static partial class DesktopApp {
             scenePanel=(Grid)XamlReader.Load(s);
         var chooser=sc<ComboBox>("Choices");
         chooser.ItemsSource=sceneLabels;
+        sc<Button>("Setup").Click+=(s,e)=>showSetup(false);
+        sc<Button>("Setup").IsEnabled=!sceneBusy&&!active;
         chooser.SelectionChanged+=(s,e)=>{
             if(updatingScene||chooser.SelectedIndex<0||active)return;
+            if(sceneIds[chooser.SelectedIndex]=="vtuber" && (scene.prefs.viewer==null ||
+                scene.prefs.viewer.groups.Length+scene.prefs.viewer.hosts.Length==0)){
+                renderScene();showSetup(false);return;
+            }
             sendObject(new{action="scenes",op="choose",id=sceneIds[chooser.SelectedIndex]});
         };
         sc<TextBox>("Search").TextChanged+=(s,e)=>{if(!updatingScene)showTerms();};
@@ -149,8 +191,9 @@ internal static partial class DesktopApp {
             sc<TextBox>("From").Text=row.source;
             sc<TextBox>("To").Text=row.target;
             sc<TextBox>("Nick").Text=row.extra??"";
-            sc<Button>("Focus").IsEnabled=!sceneBusy && (row.kind=="name"||!String.IsNullOrEmpty(scene.speaker));
-            sc<Button>("Focus").Content=row.kind=="name"&&row.source!=scene.speaker?"设为本场主播":"恢复自动判断";
+            bool canFocus=row.kind=="name"&&row.source!=scene.speaker;
+            sc<Button>("Focus").IsEnabled=!sceneBusy && (canFocus||(!channelDefault && !String.IsNullOrEmpty(scene.speaker)));
+            sc<Button>("Focus").Content=canFocus?"设为本场主播":channelDefault?"默认主播":gameScene?"恢复默认主播":"恢复自动判断";
             string aliases=String.Join("  ·  ",(row.alias+"|"+row.guard).Split('|').Concat(row.shortNames??new string[0]).Where(x=>x.Length>0).Distinct());
             sc<TextBlock>("Alias").Text=aliases.Length>0?"别名和读音    "+aliases:row.line;
             sc<TextBlock>("Alias").ToolTip=row.tip;
@@ -184,7 +227,7 @@ internal static partial class DesktopApp {
     }
     static void checkScenes(string output){
         if(canWrite||scene==null)throw new Exception("No isolated scenario data");
-        foreach(var id in new[]{"niji","meeting","study","live"}){
+        foreach(var id in new[]{"niji","tsuzuri","meeting","study","live"}){
             int seq=lastSceneSave;
             sendObject(new{action="scenes",op="choose",id=id});
             for(int i=0;lastSceneSave==seq && i<8;i++){
@@ -193,11 +236,21 @@ internal static partial class DesktopApp {
                 render(next.Result);
             }
             if(scene.prefs.active!=id || scene.rows.Count<1 || (id=="meeting"&&!meetingScene))throw new Exception("Scene mismatch");
-            if(id!="niji"&&id!="meeting")continue;
+            if(id=="tsuzuri"){
+                if(!gameScene || !channelDefault || scene.examples==null || scene.examples.Length<8 ||
+                    !field<TextBlock>("Hint").Text.Contains("B点有两个") || button("SongMode").Visibility!=Visibility.Collapsed)
+                    throw new Exception("Game scene preview failed");
+                view.Measure(new Size(682,652));view.Arrange(new Rect(0,0,682,652));view.UpdateLayout();
+                var game=new RenderTargetBitmap(682,652,96,96,PixelFormats.Pbgra32);game.Render(view);
+                var screen=new PngBitmapEncoder();screen.Frames.Add(BitmapFrame.Create(game));
+                using(var stream=File.Create(output+".game.png"))screen.Save(stream);
+            }
+            if(id!="niji"&&id!="meeting"&&id!="tsuzuri")continue;
             var stored=new Options{scenes=new ScenePrefs{active=id,items=new List<SceneRule>{new SceneRule{pack=id,source="見積書",target="报价单",kind="term"}}}};
             var restored=unpackSettings(protectSettings(stored));
             if(restored.scenes.active!=id || restored.scenes.items[0].target!="报价单")throw new Exception("Scene storage failed");
             buildScenes();
+            if((string)sc<ComboBox>("Choices").SelectedItem!=scene.title)throw new Exception("Scene choice label mismatch");
             sc<ListBox>("Terms").SelectedIndex=0;
             if(sc<TextBox>("From").Text=="")throw new Exception("Scene list failed");
             scenePanel.Measure(new Size(592,630));scenePanel.Arrange(new Rect(0,0,592,630));scenePanel.UpdateLayout();

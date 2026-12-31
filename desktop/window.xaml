@@ -176,7 +176,7 @@
         </Border>
         <StackPanel Margin="13,0,0,0" VerticalAlignment="Center">
           <TextBlock Text="日语同传" FontSize="20" FontWeight="DemiBold"/>
-          <TextBlock Text="JP LIVE TRANSLATE    ·    0.21.0" FontFamily="Segoe UI Semibold" FontSize="10" Foreground="#879DCB" Margin="1,2,0,0"/>
+          <TextBlock Text="JP LIVE TRANSLATE    ·    0.22.0" FontFamily="Segoe UI Semibold" FontSize="10" Foreground="#879DCB" Margin="1,2,0,0"/>
         </StackPanel>
       </StackPanel>
       <StackPanel HorizontalAlignment="Right" Orientation="Horizontal" VerticalAlignment="Center">
@@ -258,6 +258,8 @@
       <StackPanel>
         <DockPanel LastChildFill="True">
           <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+            <Button x:Name="NextCall" Style="{StaticResource Quiet}" Content="换个例句" Foreground="#80E4CF" Visibility="Collapsed" ToolTip="预览本机场景词表，不启动采集或联网翻译"/>
+            <Button x:Name="Presenter" Style="{StaticResource PickerButton}" Content="自动判断" Visibility="Collapsed" ToolTip="切换本场主播"/>
             <Button x:Name="SongMode" Style="{StaticResource PickerButton}" Content="本机检测"/>
             <Button x:Name="StartSong" Style="{StaticResource Quiet}" Content="从首句跟词" Visibility="Collapsed"/>
             <Button x:Name="Identify" Style="{StaticResource Quiet}" Content="识曲一次"/>

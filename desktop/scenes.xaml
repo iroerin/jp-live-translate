@@ -55,6 +55,7 @@
       <StackPanel>
         <DockPanel>
           <TextBlock Text="当前场景" DockPanel.Dock="Left" FontSize="15" FontWeight="DemiBold" VerticalAlignment="Center"/>
+          <Button x:Name="Setup" DockPanel.Dock="Right" Content="观看偏好" Padding="12,8" Background="#335887" Margin="6,0,0,0" ToolTip="选择多个社团、常看主播、联动对象和专有语境"/>
           <Button x:Name="Sync" DockPanel.Dock="Right" Content="联网更新名单" Background="#284459" Foreground="#8BF0D5" ToolTip="仅访问社团官网及彩虹社 Wiki 的公开名单，不发送字幕或录音"/>
           <ComboBox x:Name="Choices" Margin="15,0,20,0" VerticalContentAlignment="Center" Padding="10,6" MinWidth="150" FontSize="14" Foreground="#142345"/>
         </DockPanel>

@@ -198,11 +198,11 @@ internal static partial class DesktopApp {
                 step(1,"选择识曲方式","直播翻唱推荐用「网易云 · 翻唱」。未命中时每次最多发送两句日文短语。","识曲模式");
                 step(2,"等候匹配","开唱后并行核对混音与伴奏。前 30 秒优先查找，有把握时自动跟词。","查看歌回");
                 step(3,"换歌或校时","每点一次可提前或推迟 0.5 秒或 1 秒，连续点击累加。点「归零」恢复初始校时。","导入 LRC");
-                for(int i=1;i<=3;i++)btn("Link"+i).IsEnabled=systemSource && !quietScene && !installBusy;
-                txt("GuideTip").Text=quietScene?"学习和会议场景会暂停识曲。":!systemSource?"请在 Chrome 采集助手里调整歌回设置。":"识曲只发声音指纹，不发录音。伴奏、语速和网络状况都可能影响识别。";
+                for(int i=1;i<=3;i++)btn("Link"+i).IsEnabled=systemSource && !quietScene && !gameScene && !installBusy;
+                txt("GuideTip").Text=quietScene||gameScene?"游戏、学习和会议场景会暂停识曲。":!systemSource?"请在 Chrome 采集助手里调整歌回设置。":"识曲只发声音指纹，不发录音。伴奏、语速和网络状况都可能影响识别。";
             } else if(n==2) {
                 for(int i=1;i<=3;i++)btn("Link"+i).IsEnabled=true;
-                step(1,"根据用途选场景","看直播可切换社团词表。学习和日企会议会暂停歌回与直播口癖学习。","选择场景");
+                step(1,"根据用途选场景","「铃鸣缀 · 游戏」可在待机时预览报点。学习和日企会议会暂停歌回与直播口癖学习。","选择场景");
                 step(2,"管理个人学习","开启后在本机记录常用表达。可以修正译法、暂停或清空个人档案。","个人学习");
                 step(3,"选择文字的处理方式","离线翻译在本机运行。在线翻译会把待译文字发给所选服务。","模型与 API");
                 txt("GuideTip").Text="日企会议只允许本机翻译或日文识别。请先确认有权采集和翻译会议内容。";

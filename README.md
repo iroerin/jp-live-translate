@@ -7,17 +7,34 @@ Windows x64 桌面应用与 DeepSeek Harness 插件。桌面版可以直接听�
 ## 桌面版快速开始
 
 1. 把压缩包完整解压到可写目录，双击 **日语同传.exe**。默认模式无需 Chrome、扩展或 DeepSeek。运行环境为 Windows x64、.NET Framework 4.8 和 Microsoft Visual C++ x64 运行库。
-2. 公开包不含模型。首次打开点 **下载所需模型**，确认后从 Hugging Face 和 GitHub 下载约 490 MB。程序按 SHA-256 校验下载内容，重试时保留已完成的文件。已有模型不会被覆盖。
+2. 首次启动时选择使用场景，也可跳过。公开包不含模型。点 **下载所需模型**，确认后从 Hugging Face 和 GitHub 下载约 490 MB。程序按 SHA-256 校验下载内容，重试时保留已完成的文件。已有模型不会被覆盖。
 3. 播放直播，点 **开始翻译**。默认打开置顶悬浮字幕，主窗口可以最小化。可拖动字幕、调节背景、开关鼠标穿透。点 **停止翻译** 可停止采集并收起自动打开的字幕。
 4. 默认的 **系统播放声** 通过 Windows WASAPI 读取默认播放设备，不使用麦克风。它也会听到其他应用和通知，请留意私人通话等声音。需要单独听某个网页时，停止采集，点音源切到 **Chrome 标签页**，选择要分享的标签页并勾选分享音频。该模式有 Chrome 的授权和共享提示。
 
 ## 桌面版场景包
 
-主窗口底部点 **场景 · 通用直播**。停止翻译后选择场景，程序自动保存选择。六个场景已随桌面版安装，也可以[单独下载全部 JSON 词表](https://github.com/iroerin/jp-live-translate/releases/download/v0.21.0/JP-Scene-Packs-v0.21.0.zip)。
+首次启动时可以选择通用直播、VTuber 直播、日语学习或日企会议。更新会沿用原设置。停止翻译后点 **场景 → 观看偏好** 可重新设置。桌面版自带八个场景，也可以[单独下载全部 JSON 词表](https://github.com/iroerin/jp-live-translate/releases/download/v0.22.0/JP-Scene-Packs-v0.22.0.zip)。
+
+### 设置「我的主播」
+
+1. 选择 **VTuber 直播**，多选常看社团和主播。只选社团会加载该社团的本机名单，指定成员后只保留该社团中选中的人。按原名、读音或译名搜索，也可手动添加原名。需要更多成员时，点 **联网补全** 读取所选社团的公开名单。
+2. 在 **联动与语境** 勾选相关主播。推荐来自内置的部分组合与联动关系，也可以跨社团搜索。联动对象只补充称呼，不触发自动切换。
+3. **加载专有语境** 默认关闭，保留姓名和组合。开启后会结合当前主播处理简称、自称和直播用语。铃鸣缀另有游戏报点词表。偏好保存在本机，个人学习仍由单独的开关控制。
+4. 只有一位常看主播时默认用该主播。多选时，翻译期间根据定稿的日语自我介绍切换，只匹配常看名单，不读取浏览器或识别声纹。中途进直播、漏听开场或遇到联动时，点主窗口 **自动 · 等待自我介绍** 或当前主播名手动指定。点 **自动判断** 或停止翻译可解除指定。
+
+### 测试游戏直播
+
+在 **场景** 中直接选 **铃鸣缀 · 游戏**。待机时点 **换个例句** 预览八条中日对照。这个场景和「我的主播」中启用了专有语境的铃鸣缀都会暂停识曲，优先处理方位、人数、技能和队友称呼。只有整句都能匹配的短报点才直接出字幕，其余照常翻译。切回其他直播语境时恢复原来的识曲设置。
+
+名字和组合参考 [鈴鳴つづり的官方资料](https://hololive.hololivepro.com/talents/suzuna-tsuzuri/)与[组合介绍](https://hololive.hololivepro.com/special/22482/)。铃鸣缀采用[社区译名](https://holo-clips.com/archives/713078)，可在词表中改写。
+
+### 场景一览
 
 | 场景 | 用途 |
 | --- | --- |
 | [通用直播](packs/live.json) | 公开版默认。直播术语、游戏杂谈、个人势和其他社团。 |
+| [我的主播](packs/vtuber.json) | 跨社团常看名单、联动对象和可选专有语境。 |
+| [铃鸣缀 · 游戏](packs/tsuzuri.json) | 固定主播，覆盖无畏契约、怪物猎人、马力欧卡丁车等游戏用语。 |
 | [彩虹社](packs/niji.json) | 优先使用常用中文名，没有可靠译名时保留官方名。结合读音、称呼和联动语境辨别主播与组合。 |
 | [hololive](packs/holo.json) | 主播、组合、读音和常用昵称。 |
 | [VSPO!](packs/vspo.json) | 成员姓名、日语读音和社团名称。 |
@@ -76,14 +93,14 @@ Windows x64 桌面应用与 DeepSeek Harness 插件。桌面版可以直接听�
 
 ## 四档离线翻译与悬浮字幕
 
-先解压 [Windows x64 主程序](https://github.com/iroerin/jp-live-translate/releases/download/v0.21.0/JP-Live-Translate-v0.21.0-windows-x64.zip)。下面是四个可选下载入口，均不含权重。
+先解压 [Windows x64 主程序](https://github.com/iroerin/jp-live-translate/releases/download/v0.22.0/JP-Live-Translate-v0.22.0-windows-x64.zip)。下面是四个可选下载入口，均不含权重。
 
 | 档位 | 模型与翻译权重大小 | GitHub 下载入口 |
 | --- | --- | --- |
-| CPU 轻量 | OPUS-MT INT8，约 80 MB | [下载 OPUS](https://github.com/iroerin/jp-live-translate/releases/download/v0.21.0/JP-Model-CPU-Lite-OPUS.exe) |
-| CPU 高配 | [混元翻译 1.8B](https://huggingface.co/tencent/HY-MT1.5-1.8B-GGUF)，约 1.1 GB | [下载 HY-MT](https://github.com/iroerin/jp-live-translate/releases/download/v0.21.0/JP-Model-CPU-High-HY-MT.exe) |
-| GPU 轻量 | [Qwen3 4B Instruct](https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF)，约 2.3 GB | [下载 Qwen3](https://github.com/iroerin/jp-live-translate/releases/download/v0.21.0/JP-Model-GPU-Lite-Qwen3.exe) |
-| GPU 高配 | Sakura GalTransl 7B，约 4.3 GB | [下载 Sakura](https://github.com/iroerin/jp-live-translate/releases/download/v0.21.0/JP-Model-GPU-High-Sakura.exe) |
+| CPU 轻量 | OPUS-MT INT8，约 80 MB | [下载 OPUS](https://github.com/iroerin/jp-live-translate/releases/download/v0.22.0/JP-Model-CPU-Lite-OPUS.exe) |
+| CPU 高配 | [混元翻译 1.8B](https://huggingface.co/tencent/HY-MT1.5-1.8B-GGUF)，约 1.1 GB | [下载 HY-MT](https://github.com/iroerin/jp-live-translate/releases/download/v0.22.0/JP-Model-CPU-High-HY-MT.exe) |
+| GPU 轻量 | [Qwen3 4B Instruct](https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF)，约 2.3 GB | [下载 Qwen3](https://github.com/iroerin/jp-live-translate/releases/download/v0.22.0/JP-Model-GPU-Lite-Qwen3.exe) |
+| GPU 高配 | Sakura GalTransl 7B，约 4.3 GB | [下载 Sakura](https://github.com/iroerin/jp-live-translate/releases/download/v0.22.0/JP-Model-GPU-High-Sakura.exe) |
 
 点主窗口的「悬浮字幕设置」即可预览和调整样式。每组上方是译文，下方是对应的日文原文，最多显示 6 组。可分别设置两种文字的字号与颜色、背景色和不透明度，也可隐藏原文、设置自动显示或恢复默认。长句和屏幕放不下的多行会适当缩小。正常退出桌面版会保留设置。
 
@@ -176,6 +193,7 @@ node tests/captioning-test.mjs
 node tests/sound-filter.mjs
 node tests/speech-context.mjs
 node tests/scenes-test.mjs
+node tests/tsuzuri-test.mjs
 node tests/personal-test.mjs
 node tests/song-test.mjs
 node tests/song-transitions.mjs

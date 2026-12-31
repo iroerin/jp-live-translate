@@ -16,7 +16,7 @@ using System.Runtime.InteropServices;
 
 [assembly:System.Reflection.AssemblyTitle("日语同传")]
 [assembly:System.Reflection.AssemblyProduct("JP Live Translate")]
-[assembly:System.Reflection.AssemblyVersion("0.21.0.0")]
+[assembly:System.Reflection.AssemblyVersion("0.22.0.0")]
 
 internal static partial class DesktopApp {
     static readonly string root = AppDomain.CurrentDomain.BaseDirectory;
@@ -147,7 +147,12 @@ internal static partial class DesktopApp {
             text("song")=="off" ? "已关闭歌声检测。可以切回本机检测，或开启联网识曲。" :
             "当前只检测歌声和翻译唱词。点「仅本机 · 不识曲」可选网易云翻唱识别。";
         if (active && text("song") != "off" && text("message").Length > 0) help = text("message");
-        button("SongMode").Visibility=button("Import").Visibility=quietScene?Visibility.Collapsed:Visibility.Visible;
+        button("SongMode").Visibility=button("Import").Visibility=quietScene||gameScene?Visibility.Collapsed:Visibility.Visible;
+        button("NextCall").Visibility=gameScene && !active && !downloading && ready && message.Length==0?Visibility.Visible:Visibility.Collapsed;
+        if(gameScene && ready){
+            detail="游戏直播  ·  "+(scene==null || String.IsNullOrEmpty(scene.speaker)?"鈴鳴つづり":scene.speaker);
+            help=active?"报点和短口令优先使用本地词表。游戏期间暂停识曲，切回直播场景可恢复。":exampleHint();
+        }
         if(quietScene){
             detail=meetingScene?"日企会议  ·  仅本机":"学习提示";
             help=text("sceneHint");
@@ -210,6 +215,8 @@ internal static partial class DesktopApp {
     }
     static void wire() {
         button("Scenes").Click+=(s,e)=>showScenes();
+        button("Presenter").Click+=(s,e)=>chooseSpeaker();
+        button("NextCall").Click+=(s,e)=>{if(gameScene&&!active){gameExample++;label("Hint",exampleHint());}};
         button("Personal").Click += (s,e)=>showPersonal();
         button("Models").Click += (s,e)=> showModels(false);
         button("CaptionPanel").Click += (s,e)=>showStudio(true,false);
@@ -346,6 +353,7 @@ internal static partial class DesktopApp {
             throw new Exception("Host control failed.");
         checkPersonalControl();
         checkScenes(output);
+        ViewerSetup.check(output);
     }
     [DllImport("user32.dll")] static extern bool IsIconic(IntPtr handle);
     [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr handle, int cmd);
@@ -401,7 +409,10 @@ internal static partial class DesktopApp {
                 }));
             };
             service.BeginOutputReadLine();
-            app.Startup += (s,e) => { send("main"); restorePreferences(); };
+            app.Startup += (s,e) => {
+                welcome=!File.Exists(configFile) && !(args.Length==2 && args[0]=="--pack");
+                send("main"); restorePreferences();
+            };
             window.Closed += (s,e)=> { savePreferences(false); };
             app.Run(window);
             return 0;

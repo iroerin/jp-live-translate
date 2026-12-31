@@ -108,9 +108,14 @@
 !/packs/live.json
 !/packs/niji.json
 !/packs/holo.json
+!/packs/tsuzuri.json
+!/packs/vtuber.json
+!/desktop/Viewer.cs
+!/desktop/viewer.xaml
 !/packs/vspo.json
 !/packs/study.json
 !/packs/meeting.json
 !/desktop/personal.xaml
 !/cover-match.js
+!/tests/tsuzuri-test.mjs
 !/desktop/notices/ncm-audio-recognize.txt

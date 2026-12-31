@@ -1,0 +1,86 @@
+<Grid xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      Background="#0B111B" TextElement.FontFamily="Microsoft YaHei UI" TextElement.Foreground="#E9F0FF" TextOptions.TextFormattingMode="Display">
+  <Grid.Resources>
+    <Style TargetType="Button">
+      <Setter Property="Background" Value="#20314C"/><Setter Property="Foreground" Value="#DEE8FF"/>
+      <Setter Property="FontSize" Value="13"/><Setter Property="Padding" Value="16,10"/><Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+        <Border x:Name="B" Background="{TemplateBinding Background}" CornerRadius="9" Padding="{TemplateBinding Padding}">
+          <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center"/>
+        </Border>
+        <ControlTemplate.Triggers>
+          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Opacity" Value="0.83"/></Trigger>
+          <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.42"/></Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate></Setter.Value></Setter>
+    </Style>
+    <Style TargetType="ToggleButton" x:Key="Pick">
+      <Setter Property="FontSize" Value="13"/><Setter Property="Foreground" Value="#E9F0FF"/>
+      <Setter Property="Padding" Value="12,9"/><Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ToggleButton">
+        <Border x:Name="Cell" BorderThickness="1" BorderBrush="#2B3B58" CornerRadius="10" Padding="{TemplateBinding Padding}" Background="#141F32">
+          <DockPanel>
+            <Border x:Name="Mark" DockPanel.Dock="Left" Width="18" Height="18" CornerRadius="6" BorderThickness="1" BorderBrush="#507096" VerticalAlignment="Center" Margin="0,0,10,0">
+              <TextBlock x:Name="Tick" Text="✓" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="#092D35" Visibility="Hidden"/>
+            </Border>
+            <ContentPresenter VerticalAlignment="Center"/>
+          </DockPanel>
+        </Border>
+        <ControlTemplate.Triggers>
+          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Cell" Property="BorderBrush" Value="#6784BF"/></Trigger>
+          <Trigger Property="IsChecked" Value="True">
+            <Setter TargetName="Cell" Property="Background" Value="#133638"/><Setter TargetName="Cell" Property="BorderBrush" Value="#48C9B0"/>
+            <Setter TargetName="Mark" Property="Background" Value="#76EBCF"/><Setter TargetName="Mark" Property="BorderBrush" Value="#76EBCF"/>
+            <Setter TargetName="Tick" Property="Visibility" Value="Visible"/>
+          </Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate></Setter.Value></Setter>
+    </Style>
+  </Grid.Resources>
+  <Grid Margin="26,22">
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <StackPanel>
+      <TextBlock x:Name="Step" Foreground="#75E6CF" FontSize="13" FontWeight="DemiBold"/>
+      <TextBlock x:Name="Heading" FontSize="24" FontWeight="Bold" Margin="0,9,0,6"/>
+      <TextBlock x:Name="Lead" FontSize="13" Foreground="#BBC9E1" TextWrapping="Wrap" LineHeight="21" MinHeight="38"/>
+    </StackPanel>
+    <UniformGrid x:Name="Modes" Grid.Row="1" Columns="1" Rows="4" Margin="0,8,0,6"/>
+    <Grid Grid.Row="1" x:Name="Names" Visibility="Collapsed">
+      <Grid.RowDefinitions>
+        <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/>
+      </Grid.RowDefinitions>
+      <DockPanel x:Name="Agencies" Margin="0,4,0,10">
+        <Button DockPanel.Dock="Right" x:Name="Sync" Content="联网补全" ToolTip="只读取所选社团的公开名单，不发送搜索词、字幕或录音"/>
+        <UniformGrid x:Name="Groups" Columns="3" Rows="1"/>
+      </DockPanel>
+      <DockPanel Grid.Row="1">
+        <Button x:Name="Add" Content="＋ 手动添加" DockPanel.Dock="Right" Margin="8,0,0,0" ToolTip="将输入框内的原名加入当前列表"/>
+        <Grid>
+          <TextBox x:Name="Query" FontSize="14" Background="#111B2D" BorderBrush="#304261" Foreground="#EEF5FF" CaretBrush="White" VerticalContentAlignment="Center" Padding="10,6" MaxLength="46"/>
+          <TextBlock x:Name="Prompt" Text="搜索日文、中文或读音，也可输入个人势原名" Foreground="#8D9FBF" VerticalAlignment="Center" Margin="12,0" IsHitTestVisible="False"/>
+        </Grid>
+      </DockPanel>
+      <DockPanel Grid.Row="2" Margin="0,9,0,8">
+        <Button DockPanel.Dock="Right" x:Name="ShowPicked" Content="只看已选" Padding="10,4" Background="#172741" Foreground="#9DB9FF"/>
+        <TextBlock x:Name="Summary" VerticalAlignment="Center" FontSize="13" Foreground="#86DCCD"/>
+      </DockPanel>
+      <ScrollViewer x:Name="Scroll" Grid.Row="3" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <UniformGrid x:Name="People" Columns="2" VerticalAlignment="Top"/>
+      </ScrollViewer>
+      <ToggleButton x:Name="Context" Grid.Row="4" Margin="0,8,0,2" Style="{StaticResource Pick}">
+        <StackPanel>
+          <TextBlock Text="加载专有语境" FontSize="14" FontWeight="DemiBold"/>
+          <TextBlock Text="启用简称、自称和直播用语。铃鸣缀会启用游戏报点并暂停识曲。关闭时只保留名单与组合。" TextWrapping="Wrap" Foreground="#B5C6DD" FontSize="12" Margin="0,4,0,0"/>
+        </StackPanel>
+      </ToggleButton>
+    </Grid>
+    <StackPanel Grid.Row="2">
+      <TextBlock x:Name="Note" FontSize="12" Foreground="#A0B2CD" TextWrapping="Wrap" Margin="0,10,0,12" LineHeight="19" MinHeight="20"/>
+      <DockPanel LastChildFill="False">
+        <Button DockPanel.Dock="Right" x:Name="Next" Foreground="#0A3033" Background="#72E5CA" FontWeight="DemiBold" MinWidth="118"/>
+        <Button DockPanel.Dock="Right" x:Name="Back" Content="上一步" Margin="0,0,10,0"/>
+        <Button x:Name="Skip" Background="Transparent" Foreground="#B6C6E1" Content="暂时跳过"/>
+      </DockPanel>
+    </StackPanel>
+  </Grid>
+</Grid>

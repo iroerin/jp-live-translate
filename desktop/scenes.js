@@ -1,7 +1,7 @@
 import {readFileSync} from 'node:fs'
 import {directories,readRoster,updateRoster} from './rosters.js'
 
-export const sceneIds=['live','niji','holo','vspo','study','meeting']
+export const sceneIds=['live','niji','holo','tsuzuri','vspo','study','meeting','vtuber']
 const packs=Object.fromEntries(sceneIds.map(id=>[id,JSON.parse(readFileSync(new URL('../packs/'+id+'.json',import.meta.url),'utf8'))]))
 const fold=x=>x.normalize('NFKC').toLowerCase().replace(/[ァ-ヶ]/gu,c=>String.fromCharCode(c.charCodeAt(0)-96))
 const bare=x=>fold(x).replace(/[ 。、，,.！!？?…]+$/gu,'')
@@ -86,48 +86,163 @@ function nijiReadings(text) {
   if(affiliation)s=s.replace(/星川原(?=です|だよ|さん|と申します)/gu,'星川サラ')
   return s
 }
+// Whole callouts only. A direction, a count or a map term inside a longer
+// sentence can belong to ordinary conversation. Preserve questions and
+// avoid supplying a player or an enemy where none was mentioned.
+const playerCount=new Map(['一|1|ひとり','二|2|ふたり','三|3|さんにん','四|4|よにん','五|5|ごにん']
+  .flatMap((words,i)=>words.split('|').map(w=>[w,'一两三四五'[i]])))
+const locations={右:'右边',左:'左边',後ろ:'后面',裏:'后面',上:'上面',下:'下面',みっど:'中路',へぶん:'高台',ろんぐ:'长道',しょーと:'短道'}
+function gameCall(text,book) {
+  const key=bare(text), question=/[?？][!！。 ]*$/u.test(text)
+  const row=book.exact.get(key)
+  if (row && !question) return row.target
+  if (question && /^(?:うると|すぱいく)(?:ある|あります|持ってる)$/u.test(key))
+    return key.startsWith('うると')?'有大招吗？':'带包了吗？'
+  if (question && /^あと(?:一人|1人|ひとり)$/u.test(key)) return '还剩一个吗？'
+  if (question) return ''
+  const place=key.replaceAll(' ','').match(/^([abc](?:さいと|ろんぐ|しょーと|めいん)?|[えびし]ーさいと|右|左|後ろ|裏|上|下|みっど|へぶん|ろんぐ|しょーと)(?:に|側に?)?(?:敵が?)?([一二三四五1-5]人|ひとり|ふたり|さんにん|よにん|ごにん)(?:いる|いるよ|います|いた|来てる|きてる)?$/u)
+  if (place) {
+    const point=place[1].replace(/^[えびし]ー/u,s=>({'えー':'a','びー':'b','しー':'c'})[s])
+    const n=playerCount.get(place[2].replace(/人$/u,''))
+    const loc=locations[point] || point[0].toUpperCase()+({'ろんぐ':'长道','しょーと':'短道','めいん':'大','さいと':'点','':'点'})[point.slice(1)]
+    const verb=/(?:来てる|きてる)$/u.test(key)?'来了':key.endsWith('いた')?'刚才有':'有'
+    return loc+verb+n+'个！'
+  }
+  const count=key.match(/^(?:敵を?)?([一二三四五1-5]人|ひとり|ふたり|さんにん|よにん|ごにん)(?:やった|倒した|落とした|抜いた|だうん取った)$/u)
+  if (count) return (key.includes('だうん')?'击倒':'拿下')+playerCount.get(count[1].replace(/人$/u,''))+'个！'
+  const move=key.match(/^([abc])(?:さいと)?(?:に|へ)?(行こう|いこう|行く|いく|寄って|来て|来てる|きてる|らっしゅ)$/u)
+  if (move) {
+    const site=move[1].toUpperCase()+'点'
+    if (/てる$/u.test(key))return '来'+site+'了！'
+    if (/らっしゅ$/u.test(key))return '冲'+site+'！'
+    return (move[2]==='寄って'?'往'+site+'靠':move[2]==='来て'?'来'+site:'去'+site)+'！'
+  }
+  return ''
+}
+
+function gameReadings(raw) {
+  return raw
+    .replace(/(?:鈴鳴|鈴名|鈴菜|すずな|スズナ)[ 、・]*(?:つ[づず]り|ツ[ヅズ]リ|綴り?)/gu,'鈴鳴つづり')
+    .replace(/(?:あそび|アソビ|遊び)[★☆ ・]*(?:まわりたい|回りたい|マワリタイ)(?=の(?:鈴鳴|つづり|めら|そぴあ|キョーコ|メンバー)|所属|[!！]?の?よしよし担当)/gu,'アソビまわり隊')
+}
+
+const agencies=['niji','holo','vspo']
+function viewerSettings(value) {
+  const list=(items,accept)=>Array.isArray(items)?[...new Set(items.filter(accept))].slice(0,128):[]
+  const groups=list(value?.groups,id=>agencies.includes(id)),hosts=list(value?.hosts,usable)
+  const related=list(value?.related,s=>usable(s)&&!hosts.includes(s))
+  return {groups,hosts,related,context:value?.context===true}
+}
+
+// Built-in names plus the user's existing public roster cache. No network
+// requests when opening the wizard, applying a profile or changing speaker.
+function directory(folder) {
+  const people=new Map()
+  for(const group of agencies){
+    const own=group==='holo'?[...packs.tsuzuri.terms,...packs.holo.terms]:packs[group].terms
+    for(const [source,target,alias='',guard='',kind] of own)if(kind==='name')
+      people.set(source,{group,source,target,alias,guard})
+    for(const [source,target,en] of (readRoster(group,folder)?.terms||[]).filter(t=>t[4]==='name')){
+      const prev=people.get(source)
+      const alias=[prev?.alias,en,kana(en)].filter(Boolean).join('|')
+      people.set(source,{group,source,target:prev?.target||target,alias,guard:prev?.guard||'',fromRoster:!prev})
+    }
+  }
+  return people
+}
+
+function viewerTerms(viewer,people,game) {
+  const {groups,hosts,related,context}=viewer
+  const terms=[], selected=new Set([...hosts,...related])
+  const included=new Set(groups)
+  for (const name of selected) if (people.has(name)) included.add(people.get(name).group)
+  for (const group of included) {
+    for(const row of packs[group].terms)
+      if(row[4]==='group' || (context && row[4]!=='name'))terms.push(row)
+  }
+  // Selecting just an agency loads its roster. A named shortlist narrows
+  // that agency to the people chosen; other agencies stay independent.
+  const narrowed=new Set(hosts.map(s=>people.get(s)?.group))
+  for (const p of people.values()) if(groups.includes(p.group)&&!narrowed.has(p.group))selected.add(p.source)
+  for (const name of selected){
+    const p=people.get(name)
+    terms.push([name,p?.target||name,p?.alias||'',context?p?.guard||'':'','name',p?.fromRoster])
+  }
+  if(included.has('holo'))terms.push(packs.tsuzuri.terms.find(t=>t[0]==='アソビ★まわり隊！'))
+  if(context){
+    terms.push(...packs.vtuber.terms)
+    if(game)terms.push(...packs.tsuzuri.terms.filter(t=>t[4]!=='name'))
+  }
+  return terms
+}
+
 export class SceneBook {
   constructor(folder){
     this.id='live';this.folder=folder
+    this.viewer=viewerSettings()
     this.items=[];this.revision=0;this.busy=false;this.message=''
     this.rebuild()
   }
   get quiet(){return this.id==='study'||this.id==='meeting'}
+  get personalized(){return this.id==='vtuber'}
+  get gaming(){return this.id==='tsuzuri'||(this.personalized&&this.viewer.context&&this.speaker?.source===packs.tsuzuri.host)}
+  get defaultHost(){return this.personalized && this.viewer.hosts.length===1 ? this.viewer.hosts[0] : packs[this.id].host}
+  get songDisabled(){return this.quiet||this.gaming}
   get meeting(){return this.id==='meeting'}
   get title(){return packs[this.id].title}
-  get online(){return Object.hasOwn(directories,this.id)}
+  get roster(){return packs[this.id].roster||this.id}
+  get online(){return Object.hasOwn(directories,this.roster)}
   restore(saved,initial='live'){
+    this.viewer=viewerSettings(saved?.viewer)
     this.id=sceneIds.includes(saved?.active)?saved.active:sceneIds.includes(initial)?initial:'live'
     this.items=[]
-    if(Array.isArray(saved?.items))for(const row of saved.items.slice(0,768)){
+    if(Array.isArray(saved?.items))for(const row of saved.items.slice(0,sceneIds.length*128)){
       if(!sceneIds.includes(row?.pack))continue
       try{this.items.push({pack:row.pack,...normalizeRule([row.source,row.target,row.alias||'',row.guard||'',row.kind||'term'])})}catch{}
     }
     this.rebuild()
     this.revision++
   }
-  data(){return {active:this.id,items:this.items}}
+  data(){return {active:this.id,items:this.items,viewer:this.viewer}}
+  catalog(){
+    this.people=directory(this.folder)
+    return {people:[...this.people.values()],connections:packs.vtuber.connections}
+  }
+  async refreshCatalog(groups,signal) {
+    const ids=viewerSettings({groups}).groups
+    if(!ids.length||this.busy)throw Error('请先选择要更新的社团。')
+    this.busy=true
+    this.message='正在读取所选社团的公开名单…'
+    try{
+      const results=await Promise.allSettled(ids.map(id=>updateRoster(id,signal,{folder:this.folder})))
+      const ok=results.filter(r=>r.status==='fulfilled').length
+      this.message=ok===ids.length?'已更新所选公开名单。':'已更新 '+ok+' 个社团，其余沿用本机名单。'
+      return this.catalog()
+    }finally{this.busy=false}
+  }
   snapshot(){
     const names=this.rows.filter(r=>r.kind==='name').length
     const groups=this.rows.filter(r=>['unit','group'].includes(r.kind)).length
-    return {prefs:this.data(),speaker:this.speaker?.source||'',rows:this.rows,title:this.title,description:packs[this.id].description,
+    const examples=this.gaming ? packs.tsuzuri.examples.map(ja=>({ja,zh:this.prepare(ja,null,false)?.direct})).filter(e=>e.zh) : undefined
+    return {prefs:this.data(),speaker:this.speaker?.source||'',pinned:this.pinned,host:this.defaultHost||'',examples,rows:this.rows,title:this.title,description:packs[this.id].description,
       date:this.at?new Date(this.at).toLocaleDateString('zh-CN'):'',names,groups,online:this.online}
   }
-  rebuild(keepSpeaker=false){
-    const prior=keepSpeaker && this.speaker?.source
+  rebuild(keepSpeaker=false,requested){
+    const prior=requested!==undefined ? requested : keepSpeaker && this.speaker?.source
     const pinned=this.pinned
-    const data=readRoster(this.id,this.folder)
-    this.resetSpeaker()
+    const data=readRoster(this.roster,this.folder)
     this.at=data?.at
     const rows=new Map()
     for(const [s,t,en,g,k] of data?.terms||[]){
       const alt=k==='name'?[en,kana(en)].filter(Boolean).join('|'):''
       rows.set(fold(s),{source:s,target:t,alias:alt,guard:g,kind:k})
     }
-    for(const [source,target,alias='',guard='',kind='term'] of packs[this.id].terms){
+    const scoped=this.personalized ? viewerTerms(this.viewer,this.people??=directory(this.folder),
+      this.viewer.context && (prior||this.defaultHost)===packs.tsuzuri.host) : packs[this.id].terms
+    for(const [source,target,alias='',guard='',kind='term',fromRoster] of scoped){
       const old=rows.get(fold(source))
       rows.set(fold(source),{source,target:target===source&&old?.target?old.target:target,
-        alias:[alias,old?.alias].filter(Boolean).join('|'),guard,kind,builtin:true})
+        alias:[alias,old?.alias].filter(Boolean).join('|'),guard,kind,builtin:!fromRoster})
     }
     for(const row of this.items)if(row.pack===this.id) {
       const old=rows.get(fold(row.source))
@@ -135,13 +250,15 @@ export class SceneBook {
         guard:[row.guard,old?.guard].filter(Boolean).join('|'),extra:row.guard})
     }
     for (const row of rows.values()) {
-      row.shortNames=shortNames(row)
+      row.shortNames=this.personalized&&!this.viewer.context&&!row.custom?[]:shortNames(row)
       row.extra=row.extra||''
     }
     this.rows=[...rows.values()].sort((a,b)=>(!!b.custom-!!a.custom)||(!!b.builtin-!!a.builtin))
+    this.speaker=this.rows.find(r=>r.kind==='name'&&r.source===this.defaultHost)||null
+    this.pinned=!!this.speaker && !this.personalized
     if (prior){
-      this.speaker=this.rows.find(r=>r.kind==='name'&&r.source===prior)||null
-      this.pinned=!!this.speaker&&pinned
+      const row=this.rows.find(r=>r.kind==='name'&&r.source===prior)
+      if (row) {this.speaker=row;this.pinned=pinned}
     }
     this.match=new Map();this.exact=new Map()
     const words=new Map()
@@ -172,23 +289,43 @@ export class SceneBook {
     for(const set of this.match.values())set.sort((a,b)=>b.word.length-a.word.length)
   }
   resetSpeaker(){
-    this.speaker=null
-    this.pinned=false
+    if(this.personalized){this.rebuild();return}
+    const host=this.defaultHost
+    this.speaker=host && this.rows.find(r=>r.kind==='name'&&r.source===host)||null
+    this.pinned=!!this.speaker
+  }
+  // Only a clean, final introduction can switch the current streamer.
+  // A guest included for terminology or a quoted SC can never take focus.
+  observe(text){
+    if(!this.personalized || this.pinned || !this.viewer.hosts.length || text.length>96 ||
+        !/(?:です|だよ|でございます|と申します)[。!！ …〜～ー]*$/u.test(text) ||
+        /[「『"“]|(?:すぱちゃ|スパチャ|コメント|お便り|と言|って言|読み上げ|紹介します|ゲスト)/iu.test(text))return false
+    const source=this.prepare(text,null,false)?.introduced
+    if(!this.viewer.hosts.includes(source)||source===this.speaker?.source)return false
+    this.rebuild(false,source)
+    this.revision++
+    return true
   }
   edit(cmd) {
     if(cmd.op==='focus'){
       const row=this.rows.find(r=>r.source===cmd.source && r.kind==='name')
       if(!row&&cmd.source)throw Error('请在名单中选择一位主播。')
-      this.speaker=row||null
-      this.pinned=!!row
-      this.message=row?'本场主播已设为'+row.target+'，停止翻译后恢复自动判断。':'本场恢复自动判断。'
+      if(row){if(this.personalized)this.rebuild(false,row.source);else this.speaker=row;this.pinned=true}
+      else this.resetSpeaker()
+      this.message=row?'本场主播已设为'+row.target+'，停止翻译后恢复默认。':
+        this.speaker?'已恢复默认主播'+this.speaker.target+'。':'本场恢复自动判断。'
       this.revision++
       return
     }
     const scoped=this.items.filter(r=>r.pack===this.id)
     const other=this.items.filter(r=>r.pack!==this.id)
-    if(cmd.op==='choose'){
+    if(cmd.op==='choose'||cmd.op==='configure'){
       if(!sceneIds.includes(cmd.id))throw Error('未知场景。')
+      if(cmd.op==='configure'){
+        const prefs=viewerSettings(cmd.viewer)
+        if(cmd.id==='vtuber'&&!prefs.groups.length&&!prefs.hosts.length)throw Error('请至少选择一个社团或一位主播。')
+        this.viewer=prefs
+      }
       this.id=cmd.id
       this.message='已切换到'+this.title+'。'
     }else if(cmd.op==='clear'||cmd.op==='remove'){
@@ -210,7 +347,7 @@ export class SceneBook {
     const id=this.id
     this.busy=true;this.message='正在读取公开名单…'
     try{
-      const data=await updateRoster(id,signal,{folder:this.folder})
+      const data=await updateRoster(this.roster,signal,{folder:this.folder})
       if(id!==this.id)return
       this.rebuild(true);this.revision++
       this.message=data.partial?'官方名单已更新，部分中文名或组合名单暂不可用。':'已更新公开名单，下次打开仍可离线使用。'
@@ -226,11 +363,21 @@ export class SceneBook {
   }
   prepare(text,personal,commit=true){
     const direct=this.exact.get(bare(text))
-    if(direct)return {direct:direct.target,known:[]}
+    if(direct && (!this.gaming || direct.custom || !/[?？]/u.test(text)))return {direct:direct.target,known:[]}
     if(/VT\s*\d/iu.test(text))return null
     const raw=text.normalize('NFKC')
-    const original=this.id==='niji'||this.id==='live'?nijiReadings(raw):raw,src=fold(original)
+    const names=this.id==='niji'||this.id==='live'||this.personalized?nijiReadings(raw):raw
+    const original=this.gaming||this.personalized?gameReadings(names):names,src=fold(original)
     if(src.length!==original.length)return null
+    if(this.gaming && raw.length<=85){
+      // Never translate only part of an utterance. A failed clause sends
+      // the entire original through the normal translation path.
+      const parts=raw.split(/(?:[、,。!]+|(?<=\?)\s+)/u).map(s=>s.trim()).filter(Boolean)
+      if(parts.length && parts.length<=5){
+        const calls=parts.map(s=>gameCall(s,this))
+        if(calls.every(Boolean))return {direct:calls.join(''),known:[]}
+      }
+    }
     let input='',i=0
     const targets=[],known=[],entities=[]
     const sc=/(?:すぱちゃ|すーぱーちゃっと|(?:^|\s)sc(?:[、\s]|$)|赤すぱ|投げ銭|お便り|こめんと読)/u.test(src)
@@ -247,6 +394,13 @@ export class SceneBook {
           row=this.speaker
         }
         if(row.source==='ライバー' && prev.endsWith('ど'))return false
+        if(this.gaming && row.source==='鈴鳴つづり' && /^(?:つ[づず]り|綴り?|tsuzuri)$/u.test(word) &&
+            (/(?:英語|名前|単語|ろーま字|すぺる|あるふぁべっと|文字|漢字|めーるあどれす)(?:の|の正しい)?$/u.test(prev) ||
+             /^(?:を(?:書|教|確認|間違)|は(?:どう書|何文字|合って|正し|間違)|方|字|の(?:意味|書き方|間違い|確認))/u.test(next)))return false
+        if(this.gaming && ((word==='うると' && /^(?:ら|れ|き|ころ)/u.test(next)) ||
+            (word==='すもーく' && /^(?:さーもん|ちーず|べーこん)/u.test(next)) ||
+            (word==='まりか' && nameEnding.test(next)) || (word==='あーまー' && next.startsWith('どこあ')) ||
+            (word==='くらっち' && next.startsWith('ばっぐ'))))return false
         if(row.source==='にじさんじ' && /^(?:頃|ごろ|半|ぐらい|くらい|まで|あたり|に帰|に寝)/u.test(next))return false
         if(row.source==='町田ちま' && /^(?:町田|まちた|まちだ|ちま)$/u.test(word) &&
             (/^(?:駅|市|線|街道|商店街|に行|に住|に帰|の駅|から新宿|ちま)/u.test(next) ||
@@ -272,7 +426,8 @@ export class SceneBook {
       if(['name','group','unit'].includes(row.kind))known.push(row.source)
       i+=word.length
       const rest=src.slice(i)
-      const self=row.kind==='name' && row===this.speaker && !quote && (selfSubject.test(rest)||/^は(?:歌|思|言|行|好き|昨日|明日|嬉|そう|初|これ|それ|まだ)/u.test(rest)) &&
+      const gameSelf=this.gaming && /^(?:が|は|も)(?:すぱいく|[abc]|先に|ここ|いく|行く|行き|持つ|やる|見る|うると|かばー|前に|後ろ|右|左|裏|今|今日|さっき|好き|使う|やりたい)/u.test(rest)
+      const self=(!this.personalized||this.viewer.context) && row.kind==='name' && row===this.speaker && !quote && (gameSelf||selfSubject.test(rest)||/^は(?:歌|思|言|行|好き|昨日|明日|嬉|そう|初|これ|それ|まだ)/u.test(rest)) &&
         /^(?:(?:でも|あの|えっと|今日|じゃあ|やっぱり)[、 ]*)?$/u.test(src.slice(0,i-word.length))
       entities.push(row)
       targets.push(self?'我':row.target)
@@ -280,13 +435,20 @@ export class SceneBook {
     }
     if(!targets.length)return null
     input+=original.slice(i)
-    if(!this.quiet && commit && !quote && !this.pinned && entities.at(-1)?.kind==='name' &&
+    if(!this.quiet && !this.personalized && commit && !quote && !this.pinned && entities.at(-1)?.kind==='name' &&
        /^(?:(?:みなさん|皆さん|どうも|こんにちは|こんばんは|はい|初めまして)[、 !。]*)*(?:VT01(?:所属|所属の|の)VT02|VT01)(?:です|だよ|でございます|と申します)[。! …]*$/u.test(input) &&
        (entities.length===1 || entities[0].kind==='group') && this.speaker!==entities.at(-1)){
       this.speaker=entities.at(-1)
       this.revision++
     }
     let directText
+    if(this.gaming) {
+      if(entities[0].kind==='name' && /^VT01(?:です|だよ|と申します)[。! …]*$/u.test(input))directText='我是'+targets[0]+'。'
+      if(entities[0].source==='配達員のみんな' && /^VT01[、, ]*(?:こんにちは|こんばんは|おはよう)[!。 ]*$/u.test(input))
+        directText=targets[0]+'，'+(input.includes('こんばんは')?'晚上好':input.includes('おはよう')?'早上好':'大家好')+'！'
+      if (targets[0]==='我' && /^vt01[がは]すぱいくを?持つ[ねよ]?[。! ]*$/u.test(fold(input)))
+        directText='我来带包。'
+    }
     if(entities[0].kind==='group' && entities[1]?.kind==='name' &&
        /^(?:みなさん|皆さん|どうも|こんにちは|こんばんは|はい|初めまして)?[、 !。]*VT01(?:所属の?|の)VT02(?:です|だよ|でございます|と申します)[。! …]*$/u.test(input)) {
       const greeting=/こんばんは/u.test(input)?'晚上好，':/こんにちは|皆さん|みなさん|どうも/u.test(input)?'大家好，':/^初めまして/u.test(input)?'初次见面，':''
@@ -309,7 +471,11 @@ export class SceneBook {
       return {direct:'是'+targets[0]+'和'+targets[1]+'。',known}
     if(this.meeting && /^VT01のVT02を確認したい(?:です|と思います)?[。]*$/u.test(input))
       return {direct:'想确认一下'+targets[0]+'的'+targets[1]+'。',known}
-    return {input,known,direct:directText,fill(value){
+    const introduced=this.personalized && !quote && entities.at(-1)?.kind==='name' &&
+      entities.slice(0,-1).every(row=>row.kind==='group') &&
+      /^(?:(?:皆さん|みなさん|どうも|こんにちは|こんばんは|はい|初めまして|おはようございます|私は|私が)[、, !。]*)*(?:VT0[12](?:所属の?|の)[ 、,]*){0,2}(?:よしよし担当の)?VT0[123](?:です|だよ|でございます|と申します)[。! …〜~ー]*$/u.test(input)
+      ? entities.at(-1).source : undefined
+    return {input,known,direct:directText,introduced,fill(value){
       // No user-provided target string is sent to a model. Handle spacing
       // inserted by translation models, including full-width ASCII.
       const result=value.replace(/[ＶｖＴｔ０-９]/gu,c=>c.normalize('NFKC'))

@@ -193,7 +193,10 @@ export function mount(ctx, desktop = false) {
     const ready = []
     for (const entry of entries) {
       if (entry.draft || entry.status === 'translating') continue
-      const due = entry.showAt ??= Math.max(entry.updatedAt, Math.min(entry.updatedAt + 1150, next))
+      // A confirmed game callout is time-sensitive. It is already final
+      // and needs neither a chat hold nor another translation pass.
+      const urgent=scenes?.gaming && entry.engine==='scene' && entry.source.length<=40
+      const due = entry.showAt ??= urgent ? entry.updatedAt : Math.max(entry.updatedAt, Math.min(entry.updatedAt + 1150, next))
       next = due + (entry.songTitle ? 800 : 1200)
       if (now >= due) ready.push(entry)
     }
@@ -366,6 +369,19 @@ export function mount(ctx, desktop = false) {
       onFinal({ id: -1, songTitle: track.title, chinese: line.chinese, timed:{run,index} }, line.text)
     },
   })
+  let preferredSong='off',speakerMuted=false
+  function applySpeaker() {
+    if (!scenes?.personalized || !capture.active) return
+    if (scenes.gaming && !speakerMuted) {
+      preferredSong=song.mode
+      speakerMuted=true
+      if (song.mode!=='off') song.setMode('off')
+    } else if (!scenes.gaming && speakerMuted) {
+      speakerMuted=false
+      if (preferredSong!=='off') song.setMode(preferredSong)
+    }
+    bump()
+  }
   const asr = new Recognition({
     live: allowDrafts,
     onChange: bump, onGap() { clearDrafts();conversation.reset() },
@@ -381,6 +397,7 @@ export function mount(ctx, desktop = false) {
       lastSpeech = Date.now()
       const draft=msg.type==='draft'
       if (draft && !allowDrafts()) return
+      if (!draft && capture.active && !song.playing && !song.singing && scenes?.observe?.(text)) applySpeaker()
       if (!draft && song.transcript(text,msg.seconds,msg)) { conversation.reset();return }
       let line={source:text}
       const specified=!draft && msg.learnable && personal?.enabled && !scenes?.quiet && personal.plan(text)?.manual
@@ -592,7 +609,7 @@ export function mount(ctx, desktop = false) {
   }
 
   async function translateEntry(text, history, signal, desired = settings.engine, lyric = false, tone = '') {
-    const scene=lyric?'':scenes?.id
+    const scene=lyric?'':scenes?.gaming?'tsuzuri':scenes?.id
     if(scenes?.meeting && !['compact','hy','sakura','qwen'].includes(desired))throw Error('日企会议只使用离线模型。')
     const local = async () => {
       if (!(await untilCancelled(sakura.start(), signal))) throw new Error(sakura.message || '本地翻译模型暂不可用')
@@ -865,7 +882,7 @@ export function mount(ctx, desktop = false) {
     const method = req.method || 'GET'
 
     if (method === 'GET' && route === '/state') { sendJson(res, 200, publicState(new URL(req.url, origin).searchParams.has('compact'))); return }
-    if (method === 'GET' && route === '/health') { sendJson(res, 200, { ok: true, version: '0.21.0', api: API, origin, asr: asr.phase, capture: capture.active, lyrics: lyrics.phase }); return }
+    if (method === 'GET' && route === '/health') { sendJson(res, 200, { ok: true, version: '0.22.0', api: API, origin, asr: asr.phase, capture: capture.active, lyrics: lyrics.phase }); return }
     if (method === 'GET' && route === '/icon.svg') { sendFile(res, join(HERE, 'icon.svg'), 'image/svg+xml'); return }
     if (method === 'GET' && route === '/helper') { sendFile(res, join(HERE, 'helper.html'), 'text/html; charset=utf-8'); return }
     if (method === 'GET' && route === '/audio-worklet.js') { sendFile(res, join(HERE, 'audio-worklet.js'), 'application/javascript; charset=utf-8'); return }
@@ -937,7 +954,7 @@ export function mount(ctx, desktop = false) {
     }
 
     if (method === 'POST' && route === '/song') {
-      if(scenes?.quiet){sendJson(res,400,{error:'该场景已关闭歌回辅助。'});return}
+      if(scenes?.songDisabled){sendJson(res,400,{error:'该场景已关闭歌回辅助。'});return}
       const body = await readJson(req, 1024 * 1024)
       if (!capture.active || cleanSession(body.sessionId) !== capture.sessionId || disposed) {
         sendJson(res, 409, { error: '请先在本窗口开始采集。' }); return
@@ -1063,7 +1080,9 @@ export function mount(ctx, desktop = false) {
       }
       conversation.reset()
       if(!scenes?.quiet)personal?.begin(sessionId)
-      song.setMode(!scenes?.quiet && songModes.includes(body.songMode) ? body.songMode : 'off')
+      preferredSong=songModes.includes(body.songMode)?body.songMode:'off'
+      speakerMuted=!!(scenes?.personalized && scenes.gaming)
+      song.setMode(scenes?.songDisabled?'off':preferredSong)
       if (desktop && body.autoOverlay === true && !lyrics.child) managedOverlay = lyrics.start()
       lastSpeech = Date.now()
       wakeAsr()
@@ -1128,7 +1147,7 @@ export function mount(ctx, desktop = false) {
 
   ctx.effect(() => {
     disposed = false
-    if (desktop) ctx.connect(() => publicState(true), acceptPcm)
+    if (desktop) ctx.connect(() => publicState(true), acceptPcm, applySpeaker)
     const disposeRoute = webServer.register({ kind: 'prefix', path: API, handler: guarded, auth: 'anonymous' })
     const reaper = setInterval(() => {
       const now = Date.now()

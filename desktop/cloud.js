@@ -1,6 +1,6 @@
 // Credentials are supplied by the Windows parent on its private pipe.
 // No settings, request body, authorization header or response body in errors.
-import { cleanTranslation } from '../translator.js'
+import { cleanTranslation, GAME_STYLE } from '../translator.js'
 
 export function cloudSettings(input) {
   const apiKey=String(input.key || '').trim()
@@ -86,7 +86,8 @@ export class Cloud {
   async translate(text,signal,scene) {
     if(!this.config) throw Error('请在桌面版配置 API。')
     const stop=signal?AbortSignal.any([signal,this.controller.signal]):this.controller.signal
-    const style=scene==='study'?'将日语译为简体中文供语言学习，保留时态、礼貌程度、否定和疑问。只输出本句译文。':instruction
+    const style=scene==='tsuzuri'?GAME_STYLE+'只输出本句译文。':
+      scene==='study'?'将日语译为简体中文供语言学习，保留时态、礼貌程度、否定和疑问。只输出本句译文。':instruction
     const keep=/VT0[1-8]/u.test(text)?' 将 VT01 等专名编号逐个原样保留。':''
     const output=cleanTranslation(await request(this.config,style+keep,text.slice(0,480),stop))
     if(!output) throw Error('接口返回空译文。')

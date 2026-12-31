@@ -27,6 +27,7 @@ export const ENGINE_LABELS = {
   bing: 'Bing 基础翻译',
 }
 export const ENGINE_SHORT = { scene:'场景词表',context:'上下文',personal:'个人译法', hy:'混元 · CPU',qwen:'Qwen3 · GPU',cloud:'在线 API',compact: '轻量本地', lyrics: '双语歌词', sakura: 'Sakura', dsh: 'DSH 模型', bing: 'Bing', auto: '自动' }
+export const GAME_STYLE='把日语游戏直播译成简体中文。报点用短句，保留方位、人数、伤害值、敌我、否定和疑问。射击对局里スパイク指包、設置指下包、解除指拆包、ロー指残血。闲聊和剧情按原意自然翻译，不猜测游戏、人物或行动。'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 export const DEFAULT_SAKURA_MODEL = join(HERE, 'models', 'llm', 'Sakura-Galtransl-7B-v3.7-IQ4_XS.gguf')
@@ -486,7 +487,8 @@ export class SakuraService {
     const child = this.child
     // Only fixed sentence particles from the local profile can enter a prompt.
     const toneHint=!lyric && tone ? ' 本句出现了常用句尾，语境合适时用“'+tone+'”保留口语语气。' : ''
-    const domain=scene==='meeting'?'这是日企会议，请译为正式、精确的简体中文。保留日期、数量、金额、责任主体和未确定的语气。':
+    const domain=scene==='tsuzuri'?GAME_STYLE+toneHint:
+      scene==='meeting'?'这是日企会议，请译为正式、精确的简体中文。保留日期、数量、金额、责任主体和未确定的语气。':
       scene==='study'?'请按原文译成简体中文以供日语学习。忠实保留时态、礼貌程度、否定、省略和疑问，不加网络用语。':''
     const keep=/VT0[1-8]/u.test(text)?' 原文中的 VT01 等编号代表专名，逐个原样保留，不得拆开或省略。':''
     const timeout = timeoutSignal(signal, this.device === 'cpu' ? 25000 : 12000)

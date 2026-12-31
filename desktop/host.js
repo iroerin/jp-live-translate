@@ -17,7 +17,7 @@ const privateToken=randomUUID()
 const cloud=new Cloud()
 const personal=new PersonalStyle()
 const scenes=new SceneBook()
-let sentScenes=0,liveSong='local',sceneSave=0,sceneError=false
+let sentScenes=0,sceneSave=0,sceneError=false,chooserData,chooserSeq=0,applySpeaker
 let sentProfile=0,personalEdit=0,personalNote=''
 let offline=available(), probeStatus='', probeSeq=0, download
 let receivedPreferences=false, lastNotice="", noticeTime=0
@@ -69,7 +69,7 @@ const localInstalled = existsSync(process.env.JP_TRANSLATE_SAKURA_MODEL || DEFAU
   (existsSync(process.env.JP_TRANSLATE_SAKURA_ENGINE || DEFAULT_SAKURA_ENGINE) ||
    existsSync(process.env.JP_TRANSLATE_SAKURA_CPU_ENGINE || CPU_SAKURA_ENGINE))
 mount({
-  cloud, personal, scenes, packs:()=>offline, defaultSong:()=>scenes.quiet?'off':songMode, localInstalled, trusted:req=>req.headers['x-jp-control']===privateToken, connect: (get, accept) => { snapshot = get; acceptPcm = accept },
+  cloud, personal, scenes, packs:()=>offline, defaultSong:()=>scenes.songDisabled?'off':songMode, localInstalled, trusted:req=>req.headers['x-jp-control']===privateToken, connect: (get, accept, change) => { snapshot = get; acceptPcm = accept; applySpeaker=change },
   webServer: { getOrigin: () => origin, register(spec) { route = spec; return () => { route = null } } },
   effect(fn) { dispose = fn() },
 }, true)
@@ -87,7 +87,7 @@ function status() {
   const detail = {
     personalRevision:personal.revision, personalEdit, personalNote,
     sceneId:scenes.id,sceneTitle:scenes.title,sceneMessage:scenes.message,sceneError,sceneBusy:scenes.busy,
-    sceneRevision:scenes.revision,sceneSave,liveSong:scenes.quiet?liveSong:songMode,
+    sceneRevision:scenes.revision,sceneSave,liveSong:songMode,gameScene:scenes.gaming,chooserSeq,receivedPreferences,
     sceneHint:scenes.quiet?scenes.hint(e?.source):'',
     shell, base: origin, active: s.capture.active, asr: s.asr.phase, ready: asrOK, missing: needed.filter(([name])=>!offline.length || !name.startsWith('opus-ja-zh/')).length,
     installed: localInstalled || offline.includes('sakura'), compact:compactInstalled, packs:offline,
@@ -104,7 +104,7 @@ function status() {
     duration:s.song.duration, currentIndex:s.song.currentIndex, soft:s.song.soft, locating:s.song.locating, tentative:s.song.tentative, reviewSeconds:s.song.reviewSeconds, elapsed:s.song.elapsed, lineNumber:s.song.lineNumber, lineCount:s.song.lineCount,
     singing:s.song.singing, adjustment:s.song.adjustment, results:s.song.results, songBusy:s.song.busy, count:s.song.count,
     translation: s.settings.translate ? s.settings.engine : 'source',
-    mode: s.settings.captionMode, overlay: s.lyrics.running, song: s.capture.active ? s.song.mode : songMode, synced: s.song.synced,
+    mode: s.settings.captionMode, overlay: s.lyrics.running, song: s.capture.active ? s.song.mode : scenes.songDisabled?'off':songMode, synced: s.song.synced,
     title: s.song.title, artist: s.song.artist, message: s.song.message, level: s.capture.level,
     text: e?.translation || e?.source || '', sub: e?.translation ? e.source : '', draft: !!e?.draft,
     error: s.asr.phase === 'error' ? s.asr.message : s.lyrics.phase === 'error' ? s.lyrics.message :
@@ -113,6 +113,7 @@ function status() {
   }
   const next = JSON.stringify(detail)
   if (next !== last) {
+    if(chooserData){detail.chooser=chooserData;chooserData=null}
     // No profile data in the HTTP API. Send changed snapshots only to
     // the desktop parent's private pipe for DPAPI persistence.
     if (scenes.revision!==sentScenes) {
@@ -140,8 +141,7 @@ async function applyCaptions(args) {
 }
 
 async function sceneMode() {
-  songMode=scenes.quiet?'off':liveSong
-  if(scenes.quiet)queuedLyrics=null
+  if(scenes.songDisabled)queuedLyrics=null
   const s=snapshot()
   if(scenes.meeting && !['compact','hy','qwen','sakura'].includes(s.settings.engine))
     await command('engine '+(offline[0]||'source'))
@@ -161,7 +161,7 @@ async function command(cmd) {
       if (s.capture.active) { notice = '请在 Chrome 中停止标签页共享。'; return }
       if (deviceMode === 'system') {
         await sound.start({songMode, autoOverlay})
-        if (queuedLyrics && songMode !== 'off') await songAction('import', { files: queuedLyrics })
+        if (queuedLyrics && !scenes.songDisabled && songMode !== 'off') await songAction('import', { files: queuedLyrics })
         return
       }
       cmd = 'helper'
@@ -180,7 +180,7 @@ async function command(cmd) {
   if (cmd === 'autoOverlay') autoOverlay = !autoOverlay
   if (cmd === 'through') await post('/lyrics/settings',{clickThrough:!s.lyrics.clickThrough})
   if (cmd.startsWith('opacity ')) await post('/lyrics/settings',{backgroundOpacity:Number(cmd.slice(8))})
-  if (!scenes.quiet && cmd.startsWith('song ')) {
+  if (!scenes.songDisabled && cmd.startsWith('song ')) {
     const mode = cmd.slice(5)
     if (songModes.includes(mode)) {
       songMode = mode
@@ -194,7 +194,7 @@ async function command(cmd) {
       receivedPreferences=true
       personal.restore(args.personal)
       scenes.restore(args.scenes,process.env.JP_INITIAL_SCENE)
-      if(songModes.includes(args.song))liveSong=args.song
+      if(songModes.includes(args.song))songMode=args.song
       await sceneMode()
       if(args.api)cloud.set(cloudSettings(args.api))
       await applyCaptions(args)
@@ -207,16 +207,23 @@ async function command(cmd) {
       sceneError=false
       try{
         if(scenes.busy)throw Error('正在更新名单，请稍候。')
-        if(args.op==='sync'){
+        if(args.op==='catalog'||args.op==='refreshCatalog'){
+          if(args.op==='refreshCatalog'){
+            const pending=scenes.refreshCatalog(args.groups,abort.signal)
+            status();chooserData=await pending
+          }else chooserData=scenes.catalog()
+          chooserSeq++
+        }else if(args.op==='sync'){
           const pending=scenes.sync(abort.signal)
           status();await pending
         }else{
-          if(args.op==='choose'){
+          const choosing=args.op==='choose'||args.op==='configure'
+          if(choosing){
             if(s.capture.active||toggling||s.translation.pending)throw Error('请先停止翻译，等当前句翻译结束后再切换。')
-            if(!scenes.quiet)liveSong=songMode
           }
           scenes.edit(args)
-          if(args.op==='choose')await sceneMode()
+          if(choosing)await sceneMode()
+          if(args.op==='focus')applySpeaker()
           sceneSave++
         }
       }catch(e){
@@ -240,7 +247,7 @@ async function command(cmd) {
       cloud.set(null)
       if(s.settings.engine==='cloud') await command('engine '+(compactInstalled?'compact':'source'))
       notice='已清除在线模型配置。'
-    } else if (!scenes.quiet && args.action === 'import') {
+    } else if (!scenes.songDisabled && args.action === 'import') {
       if (songMode === 'off') {
         songMode='local'
         if (sound.session) await songAction('mode',{mode:songMode})
