@@ -176,7 +176,7 @@ export function mount(ctx, desktop = false) {
   function visible(compact=false) {
     // The locked track already has a clock. A chat hold timer would add
     // 0.8-1.15 s of lag and even show future lines after a backwards seek.
-    if (song.current) {
+    if (song.playing) {
       const past=[], timed=[]
       for(const entry of entries){
         const cue=timedCues.get(entry)
@@ -305,9 +305,9 @@ export function mount(ctx, desktop = false) {
 
   const sounds=new SoundEvents()
   const conversation=new SpeechContext()
-  const useContext=()=>settings.translate && !song.current && !song.singing && !song.seeking
+  const useContext=()=>settings.translate && !song.playing && !song.singing && !song.seeking
   function laughOnce() {
-    if (disposed || !capture.active || song.current || song.singing) return
+    if (disposed || !capture.active || song.playing || song.singing) return
     const now=Date.now()
     conversation.reset()
     const cue={ id:++entrySeq, createdAt:now, updatedAt:now, draft:false, sound:true,
@@ -315,7 +315,7 @@ export function mount(ctx, desktop = false) {
     entryVersions.set(cue,1)
     entries.push(cue);trimEntries();bump()
   }
-  const allowDrafts = () => settings.captionMode === 'live' && !song.current && !song.singing
+  const allowDrafts = () => settings.captionMode === 'live' && !song.playing && !song.singing
   let songSuppressing = false
   let readingBilingual = false
   const song = new SongSession({
@@ -332,13 +332,13 @@ export function mount(ctx, desktop = false) {
       if (disposed || !capture.active || !text) return
       lastSpeech = Date.now()
       clearDrafts()
-      const timed=song.current ? {run:song.playbackId,index:song.index,filler:true} : null
+      const timed=song.playing ? {run:song.playbackId,index:song.index,filler:true} : null
       onFinal({id:-1,songTitle:'歌声转写',timed},text)
     },
     assistEnabled:()=>!!cloud?.config?.songAssist,
     suggest:(lines,signal)=>cloud?.suggest(lines,signal),
     changed() {
-      const suppress = Boolean(song.current || song.singing)
+      const suppress = Boolean(song.playing || song.singing)
       if (suppress !== songSuppressing) {
         songSuppressing = suppress
         conversation.reset()
@@ -346,7 +346,7 @@ export function mount(ctx, desktop = false) {
         asr.configure()
       }
       // A bilingual track needs no translation worker during playback.
-      const direct = !!song.current?.bilingual
+      const direct = !!song.playing?.bilingual
       if (direct !== readingBilingual) {
         readingBilingual = direct
         if (direct) scheduleLocalStop()
@@ -798,7 +798,7 @@ export function mount(ctx, desktop = false) {
       bumpEntry(entry);bump()
       return
     }
-    if (personal?.enabled && !scenes?.quiet && capture.active && msg.learnable && !msg.songTitle && !song.singing && !song.current && !song.seeking)
+    if (personal?.enabled && !scenes?.quiet && capture.active && msg.learnable && !msg.songTitle && !song.singing && !song.playing && !song.seeking)
       learningEpoch.set(entry,personal.generation)
     if (msg.songTitle) {
       entry.songTitle = msg.songTitle
@@ -824,7 +824,7 @@ export function mount(ctx, desktop = false) {
     if (midSide) {
       if (pcm.length%4) return false
       const mix=Buffer.allocUnsafe(pcm.length/2)
-      if (song.online && !song.current) side=Buffer.allocUnsafe(mix.length)
+      if (song.online && !song.playing) side=Buffer.allocUnsafe(mix.length)
       for (let i=0;i<mix.length;i+=2) {
         mix.writeInt16LE(pcm.readInt16LE(i*2),i)
         if (side) side.writeInt16LE(pcm.readInt16LE(i*2+2),i)
@@ -859,7 +859,7 @@ export function mount(ctx, desktop = false) {
     const method = req.method || 'GET'
 
     if (method === 'GET' && route === '/state') { sendJson(res, 200, publicState(new URL(req.url, origin).searchParams.has('compact'))); return }
-    if (method === 'GET' && route === '/health') { sendJson(res, 200, { ok: true, version: '0.19.0', api: API, origin, asr: asr.phase, capture: capture.active, lyrics: lyrics.phase }); return }
+    if (method === 'GET' && route === '/health') { sendJson(res, 200, { ok: true, version: '0.20.0', api: API, origin, asr: asr.phase, capture: capture.active, lyrics: lyrics.phase }); return }
     if (method === 'GET' && route === '/icon.svg') { sendFile(res, join(HERE, 'icon.svg'), 'image/svg+xml'); return }
     if (method === 'GET' && route === '/helper') { sendFile(res, join(HERE, 'helper.html'), 'text/html; charset=utf-8'); return }
     if (method === 'GET' && route === '/audio-worklet.js') { sendFile(res, join(HERE, 'audio-worklet.js'), 'application/javascript; charset=utf-8'); return }
@@ -1005,7 +1005,7 @@ export function mount(ctx, desktop = false) {
     }
     if (method === 'POST' && route === '/clear') {
       entries = []; resetTranslationFlow()
-      if (song.current) { song.history=[]; song.lastTalk=null }
+      if (song.playing) { song.history=[]; song.lastTalk=null }
       else song.reset()
       song.changed(); asr.reset(); bump(); sendJson(res, 200, { ok: true }); return
     }
@@ -1082,7 +1082,7 @@ export function mount(ctx, desktop = false) {
         if (scenes) { scenes.resetSpeaker(); scenes.revision++ }
         conversation.reset()
         personal?.begin('')
-        if (song.current) asr.reset()
+        if (song.playing) asr.reset()
         else asr.flush()
         song.setMode('off')
         if (managedOverlay) { managedOverlay = false; lyrics.stop() }
@@ -1133,7 +1133,7 @@ export function mount(ctx, desktop = false) {
         asrLastUse = now
         conversation.reset()
         personal?.begin('')
-        if (song.current) asr.reset()
+        if (song.playing) asr.reset()
         else asr.flush()
         song.setMode('off')
         if (managedOverlay) { managedOverlay = false; lyrics.stop() }

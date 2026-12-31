@@ -174,7 +174,8 @@ export async function findByPhrases(phrases, signal, onFirstPage) {
         if (!leaders.has(song.id)) leaders.set(song.id,[])
         leaders.get(song.id).push(query)
       }
-      const row=songs.get(song.id) || {song,score:0}
+      const row=songs.get(song.id) || {song,score:0,bestRank:Infinity}
+      row.bestRank=Math.min(row.bestRank,i+1)
       row.score+=10-i
       songs.set(song.id,row)
     }
@@ -190,7 +191,7 @@ export async function findByPhrases(phrases, signal, onFirstPage) {
   const chosen=[...unique,...versions].slice(0,4)
   const results=[]
   const available=()=>results.filter(r=>r.value).map(({value})=>({
-    ...value, firstFor:leaders.get(value.id) || [],
+    ...value, firstFor:leaders.get(value.id) || [], bestRank:songs.get(value.id)?.bestRank,
   }))
   // Limit simultaneous lookups and give up promptly on cancellation/limits.
   for (let i=0;i<chosen.length;i+=2) {

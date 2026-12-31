@@ -16,7 +16,7 @@ using System.Runtime.InteropServices;
 
 [assembly:System.Reflection.AssemblyTitle("日语同传")]
 [assembly:System.Reflection.AssemblyProduct("JP Live Translate")]
-[assembly:System.Reflection.AssemblyVersion("0.19.0.0")]
+[assembly:System.Reflection.AssemblyVersion("0.20.0.0")]
 
 internal static partial class DesktopApp {
     static readonly string root = AppDomain.CurrentDomain.BaseDirectory;
@@ -103,16 +103,17 @@ internal static partial class DesktopApp {
         rendering = true;
         try {
             var results=field<ComboBox>("Results");
-            string signature=text("synced")+"|"+text("currentIndex")+"|"+json.Serialize(d["results"]);
+            bool reviewing=Convert.ToInt32(d["reviewSeconds"])>0;
+            string signature=reviewing+"|"+text("synced")+"|"+text("currentIndex")+"|"+json.Serialize(d["results"]);
             if (signature!=lastResults) {
                 lastResults=signature;
                 results.Items.Clear();
-                results.Items.Add(yes("synced") ? "歌曲不对？在这里换歌或换版本" : "自动匹配中 · 也可以手动选歌");
+                results.Items.Add(reviewing ? "提前锁定或更换歌曲" : yes("synced") ? "歌曲不对？在这里换歌或换版本" : "自动匹配中 · 也可以手动选歌");
                 int current=Convert.ToInt32(d["currentIndex"]), rowIndex=0;
                 foreach (var row in (System.Collections.IEnumerable)d["results"]) {
                     var item=(Dictionary<string,object>)row;
                     string artist=Convert.ToString(item["artist"]);
-                    results.Items.Add((current==rowIndex++ ? "当前   " : "") + item["title"] + (artist.Length>0 ? "   ·   "+artist : ""));
+                    results.Items.Add((current==rowIndex++ ? (reviewing ? "锁定   " : "当前   ") : "") + item["title"] + (artist.Length>0 ? "   ·   "+artist : ""));
                 }
                 results.SelectedIndex=0;
             }
@@ -132,10 +133,10 @@ internal static partial class DesktopApp {
         }
         if (active && yes("synced")) {
             int seconds=Convert.ToInt32(d["elapsed"]);
-            detail=(yes("soft") ? "轻声跟随" : "已锁定")+"  "+trackTime(seconds)+" / "+trackTime(Convert.ToInt32(d["duration"]))+
+            int review=Convert.ToInt32(d["reviewSeconds"]);
+            detail=(review>0 ? "试跟  "+review+" 秒" : yes("soft") ? "轻声跟随" : "已锁定")+"  "+trackTime(seconds)+" / "+trackTime(Convert.ToInt32(d["duration"]))+
                 "   ·   "+text("lineNumber")+" / "+text("lineCount")+" 句";
         } else if (active && yes("locating") && !yes("tentative")) detail="歌名已确认  ·  正在定位起点";
-        else if (active && yes("tentative") && Convert.ToInt32(d["deciding"])>0) detail="即将跟词  ·  本机复核中  "+text("deciding")+" 秒";
         else if (!online && active && yes("soft")) detail="轻声或间奏 · 保持歌回";
         field<TextBlock>("Headline").ToolTip = text("title");
         string help = !ready ? "下载语音和本地翻译模型后即可使用，已有文件会保留。" :
@@ -300,13 +301,6 @@ internal static partial class DesktopApp {
         var png = new PngBitmapEncoder(); png.Frames.Add(BitmapFrame.Create(pixels));
         using (var stream = File.Create(output)) png.Save(stream);
         var songCheck=json.Deserialize<Dictionary<string,object>>(domestic.Result);
-        foreach(string key in new [] {"active","singing","locating","tentative"}) songCheck[key]=true;
-        songCheck["deciding"]=2;
-        render(json.Serialize(songCheck));
-        if(!field<TextBlock>("Detail").Text.Contains("本机复核中"))
-            throw new Exception("Candidate review display failed");
-        songCheck["locating"]=songCheck["tentative"]=false;
-        songCheck["deciding"]=0;
         foreach (string key in new [] {"native","active","synced","singing","ready"}) songCheck[key]=true;
         songCheck["inputReady"]=true; songCheck["text"]="请注意脚下。"; songCheck["sub"]="足元にご注意ください。";
         songCheck["title"]="案内放送"; songCheck["elapsed"]=67; songCheck["duration"]=189;
@@ -314,6 +308,11 @@ internal static partial class DesktopApp {
         songCheck["adjustment"]=-1500;
         songCheck["currentIndex"]=0; songCheck["message"]="已锁定歌曲，按时间轴滚动。唱完或持续说话后回到杂谈。";
         songCheck["results"]=new [] {new {title="案内放送",artist="試験"},new {title="別の案内",artist=""}};
+        songCheck["reviewSeconds"]=24;
+        render(json.Serialize(songCheck));
+        if(!field<TextBlock>("Detail").Text.Contains("试跟  24 秒") || !button("ResetTiming").IsEnabled)
+            throw new Exception("Trial follow display failed");
+        songCheck["reviewSeconds"]=0;
         render(json.Serialize(songCheck));
         view.Measure(new Size(682,652)); view.Arrange(new Rect(0,0,682,652)); view.UpdateLayout();
         if (field<StackPanel>("Timing").Visibility!=Visibility.Visible || field<ComboBox>("Results").Items.Count!=3 ||

@@ -289,10 +289,8 @@
           isSharing ? (online ? '正在本机检测歌声' : '导入日文或双语 LRC 后自动匹配唱词') : '开始采集后自动启用'))
     if (state?.synced) {
       const format=s=>Math.floor(s/60)+':'+String(s%60).padStart(2,'0')
-      $('songStatus').textContent=(state.soft?'轻声跟随':'已锁定')+' · '+format(state.elapsed||0)+' / '+format(state.duration||0)+
+      $('songStatus').textContent=(state.reviewSeconds?'试跟 '+state.reviewSeconds+' 秒':state.soft?'轻声跟随':'已锁定')+' · '+format(state.elapsed||0)+' / '+format(state.duration||0)+
         ' · 第 '+state.lineNumber+' / '+state.lineCount+' 句  '+(state.message||'')
-    } else if (state?.deciding) {
-      $('songStatus').textContent='即将跟词 · 本机复核中 '+state.deciding+' 秒  '+state.message
     } else if (state?.locating && !state.tentative) {
       $('songStatus').textContent='歌名已确认 · 正在定位起点'
     } else if (online && state?.singing) {
@@ -316,7 +314,7 @@
     $('songSearch').hidden = !online
     $('songFind').disabled = !isSharing || !!state?.busy || songBusy
     const options = active && state?.results || []
-    const key = JSON.stringify([options,state?.currentIndex])
+    const key = JSON.stringify([options,state?.currentIndex,!!state?.reviewSeconds])
     if (lastSongs !== key) {
       lastSongs = key
       $('songResults').replaceChildren()
@@ -325,8 +323,8 @@
         const btn = document.createElement('button')
         btn.type = 'button'
         btn.className = 'btn btn-quiet btn-compact'
-        btn.disabled = state.currentIndex===index
-        btn.textContent = (btn.disabled ? '当前 · ' : state.synced ? '换歌 · ' : '选择 · ') + [track.title, track.artist].filter(Boolean).join(' · ')
+        btn.disabled = state.currentIndex===index && !state.reviewSeconds
+        btn.textContent = (btn.disabled ? '当前 · ' : state.currentIndex===index ? '锁定 · ' : state.synced ? '换歌 · ' : '选择 · ') + [track.title, track.artist].filter(Boolean).join(' · ')
         btn.onclick = () => songAction('select', { index })
         $('songResults').appendChild(btn)
       })

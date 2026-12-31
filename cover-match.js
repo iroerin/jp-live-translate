@@ -78,7 +78,7 @@ export function independentPhrases(a,b) {
 // Dense vocals can split one ASR observation across several short cues,
 // or split a single line into several observations. Combine only adjacent
 // material locally. Joined text never enters the network search path.
-export function verifyBursts(tracks,heard,now,expected=null) {
+export function verifyBursts(tracks,heard,now,expected=null,titleKey=soundText) {
   const samples=heard.slice(-8).filter(s=>s.at<=now && now-s.at<15000)
   if (!samples.length || !tracks.length) return null
   const phrases=[]
@@ -132,7 +132,7 @@ export function verifyBursts(tracks,heard,now,expected=null) {
   if(!best)return null
   for(const other of picks.slice(1)){
     if(best.rank-other.rank>.065)break
-    if(soundText(other.track.title)!==soundText(best.track.title))return null
+    if(titleKey(other.track.title)!==titleKey(best.track.title))return null
     if(Math.abs(other.start-best.start)>7000 && (!Number.isFinite(expected) ||
         Math.abs(expected-best.start)+3000>=Math.abs(expected-other.start)))return null
   }
@@ -204,7 +204,7 @@ export function verifyCover(tracks, heard, now, {
     const margin=best.rank-other.rank
     if (margin>(allowNear ? .095 : .055)) break
     if (titleKey(other.track.title)!==key) {
-      if (margin<=.055 || best.partial || other.partial) return allowNear ? {ambiguous:true} : null
+      if (margin<=.055 || best.partial || other.partial) return allowNear ? {...best,ambiguous:true} : null
       continue
     }
     if (margin>.055) continue

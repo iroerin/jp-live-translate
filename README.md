@@ -13,7 +13,7 @@ Windows x64 桌面应用与 DeepSeek Harness 插件。桌面版可以直接听�
 
 ## 桌面版场景包
 
-主窗口底部点 **场景 · 通用直播**。停止翻译后选择场景，程序自动保存选择。六个场景已随桌面版安装，也可以[单独下载全部 JSON 词表](https://github.com/iroerin/jp-live-translate/releases/download/v0.19.0/JP-Scene-Packs-v0.19.0.zip)。
+主窗口底部点 **场景 · 通用直播**。停止翻译后选择场景，程序自动保存选择。六个场景已随桌面版安装，也可以[单独下载全部 JSON 词表](https://github.com/iroerin/jp-live-translate/releases/download/v0.20.0/JP-Scene-Packs-v0.20.0.zip)。
 
 | 场景 | 用途 |
 | --- | --- |
@@ -76,14 +76,14 @@ Windows x64 桌面应用与 DeepSeek Harness 插件。桌面版可以直接听�
 
 ## 四档离线翻译与悬浮字幕
 
-先解压 [Windows x64 主程序](https://github.com/iroerin/jp-live-translate/releases/download/v0.19.0/JP-Live-Translate-v0.19.0-windows-x64.zip)。下面是四个可选下载入口，均不含权重。
+先解压 [Windows x64 主程序](https://github.com/iroerin/jp-live-translate/releases/download/v0.20.0/JP-Live-Translate-v0.20.0-windows-x64.zip)。下面是四个可选下载入口，均不含权重。
 
 | 档位 | 模型与翻译权重大小 | GitHub 下载入口 |
 | --- | --- | --- |
-| CPU 轻量 | OPUS-MT INT8，约 80 MB | [下载 OPUS](https://github.com/iroerin/jp-live-translate/releases/download/v0.19.0/JP-Model-CPU-Lite-OPUS.exe) |
-| CPU 高配 | [混元翻译 1.8B](https://huggingface.co/tencent/HY-MT1.5-1.8B-GGUF)，约 1.1 GB | [下载 HY-MT](https://github.com/iroerin/jp-live-translate/releases/download/v0.19.0/JP-Model-CPU-High-HY-MT.exe) |
-| GPU 轻量 | [Qwen3 4B Instruct](https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF)，约 2.3 GB | [下载 Qwen3](https://github.com/iroerin/jp-live-translate/releases/download/v0.19.0/JP-Model-GPU-Lite-Qwen3.exe) |
-| GPU 高配 | Sakura GalTransl 7B，约 4.3 GB | [下载 Sakura](https://github.com/iroerin/jp-live-translate/releases/download/v0.19.0/JP-Model-GPU-High-Sakura.exe) |
+| CPU 轻量 | OPUS-MT INT8，约 80 MB | [下载 OPUS](https://github.com/iroerin/jp-live-translate/releases/download/v0.20.0/JP-Model-CPU-Lite-OPUS.exe) |
+| CPU 高配 | [混元翻译 1.8B](https://huggingface.co/tencent/HY-MT1.5-1.8B-GGUF)，约 1.1 GB | [下载 HY-MT](https://github.com/iroerin/jp-live-translate/releases/download/v0.20.0/JP-Model-CPU-High-HY-MT.exe) |
+| GPU 轻量 | [Qwen3 4B Instruct](https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF)，约 2.3 GB | [下载 Qwen3](https://github.com/iroerin/jp-live-translate/releases/download/v0.20.0/JP-Model-GPU-Lite-Qwen3.exe) |
+| GPU 高配 | Sakura GalTransl 7B，约 4.3 GB | [下载 Sakura](https://github.com/iroerin/jp-live-translate/releases/download/v0.20.0/JP-Model-GPU-High-Sakura.exe) |
 
 点主窗口的「悬浮字幕设置」即可预览和调整样式。每组上方是译文，下方是对应的日文原文，最多显示 6 组。可分别设置两种文字的字号与颜色、背景色和不透明度，也可隐藏原文、设置自动显示或恢复默认。长句和屏幕放不下的多行会适当缩小。正常退出桌面版会保留设置。
 
@@ -114,8 +114,9 @@ GitHub 发布页也提供四个 JP-Model 开头的入口。先打开同一版本
 - 开唱后的前 30 秒优先识别。网易云最快在积累 6 秒有效唱段后开始核对，未命中时会换段重试。前奏清晰时可利用开唱前的音乐，立体声会尝试提取左右声道的差异，单声道会尝试保留重复出现的声音。原混音仍用于转写。伴奏命中后需由混音、唱词或报出的歌名进一步确认。30 秒是目标，受曲库、网络、混音和翻唱版本影响，不能保证每次命中。证据不足时保留候选并继续同传。
 - 联网识曲仅向所选服务发送混音与伴奏的指纹，不发送录音。额外的伴奏核对最多三轮，锁定歌曲后停止。仅本机模式不联网识曲。
 - 网易云 · 翻唱先尝试指纹。未命中时，程序在本机挑选最近的日文唱词，用网易云歌词检索找歌，每次最多两条，每条不超过 18 个字，间隔至少 20 秒。没有可用分句时会复用本机语音模型补听最近 5 秒。系统混音可能夹入其他应用的声音。该模式的识曲只使用网易云，不会调用 AI 猜歌，也不上传录音。翻译服务仍由你单独选择。
-- 唱词明确对上时直接跟词，优先采用本机核对结果。首选曲目的唱词只有少量识别误差时，界面会显示 2 秒复核倒计时。两条不同唱词都找到同一首，或混音和伴奏一致时，也可以自动确认歌名。同一候选再次返回会沿用已有进度。不同歌名同样吻合时，继续普通翻译并等待下一句。
-- 歌名确认后只定位一次。起点暂时无法确定时，按开唱时间估算并提示。可随时从候选换歌或手动校时。
+- 唱词明确对上时直接锁定。同一曲目的现场版、不同编曲版等会一起核对歌名，时间轴保留各自的版本。网易云模式下，首选有混音或唱词依据但还不够确定时，先按首选滚动，显示「试跟」和剩余秒数。单独的伴奏命中仍需其他线索。
+- 网易云翻唱模式试跟最长 24 秒，指纹模式最长 12 秒。试跟期间最多再查两次混音指纹，翻唱模式可在原有间隔后再查一次唱词。有更可靠的结果时最多自动纠正一次，确认或倒计时结束就锁定。重复出现同一个候选不会重置进度。
+- 试跟时可点「提前锁定或更换歌曲」选择当前曲目，网页端可直接点「锁定」。手动选歌、校时或从首句开始也会结束自动纠错。起点不明时按开唱时间估算。
 - 显示「已锁定」后，歌词按收到的音频时长滚动。轻唱、停顿、间奏、重复副歌和听错词都不会触发重新定位。直播变速、跳段或从中途开始听可能导致偏差，每点一次可提前或推迟 0.5 秒或 1 秒，可以连续点击。中间数字显示累计偏移。字幕出现太晚就点「提前」，太早就点「推迟」。「归零」恢复本次定位，「从首句」从第一句重新开始。
 - 认错歌时，在候选里换歌或换版本。也可以输入歌名点「查歌词」或导入 UTF-8 的 LRC。当前歌词会一直滚动到你选中新版本。锁定期间不再自动发指纹或检索唱词。
 - 完整演唱按曲库给出的时长结束。时长缺失或与歌词冲突时，依次参考 LRC 的长度、结尾空白时间戳，最后才按末句后 8 秒估算。只唱一段后开始持续说话，会提前回到杂谈。识别出结束语并有说话声时会更快切换。想立即结束可点「回到杂谈」，下一首仍会自动检测。
@@ -185,6 +186,8 @@ node tests/song-speed.mjs
 node tests/song-vocal.mjs
 node tests/song-recovery.mjs
 node tests/song-decision.mjs
+node tests/song-trial.mjs
+node tests/song-trial-desktop.mjs
 node tests/soft-voice.mjs
 powershell.exe -NoProfile -STA -File tests/timing-buttons.ps1
 powershell.exe -NoProfile -File tests/playback-layout.ps1

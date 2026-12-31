@@ -122,7 +122,7 @@ try{
   const weak=setup({findWords:async()=>[item,{title:'別の駅',lrc:'[00:00]'+q1+'\n[00:04]バスは出発しました'}]})
   feed(weak,1)
   await weak.query({},weak.clock)
-  assert.ok(!weak.info().synced && weak.info().results.length===2)
+  assert.ok(weak.info().synced && weak.info().reviewSeconds && weak.info().results.length===2)
   weak.clock=10000;weak.updateTags(singing)
   assert.ok(weak.transcript(q2,2))
   assert.ok(weak.info().synced)

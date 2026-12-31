@@ -87,6 +87,8 @@
 !/tests/timing-buttons.ps1
 !/tests/song-recovery.mjs
 !/tests/song-decision.mjs
+!/tests/song-trial.mjs
+!/tests/song-trial-desktop.mjs
 !/tests/playback-layout.ps1
 !/sound-events.js
 !/personal.js
