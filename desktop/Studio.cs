@@ -197,7 +197,7 @@ internal static partial class DesktopApp {
                 btn("Link2").IsEnabled=true;
                 step(1,"选择识曲方式","直播翻唱推荐用「网易云 · 翻唱」。未命中时每次最多发送两句日文短语。","识曲模式");
                 step(2,"等候匹配","开唱后并行核对混音与伴奏。前 30 秒优先查找，有把握时自动跟词。","查看歌回");
-                step(3,"换歌或校时","选错时可换候选或导入 LRC。时间有偏差时可提前或推迟 2 秒。","导入 LRC");
+                step(3,"换歌或校时","每点一次可提前或推迟 0.5 秒或 1 秒，连续点击累加。点「归零」恢复初始校时。","导入 LRC");
                 for(int i=1;i<=3;i++)btn("Link"+i).IsEnabled=systemSource && !quietScene && !installBusy;
                 txt("GuideTip").Text=quietScene?"学习和会议场景会暂停识曲。":!systemSource?"请在 Chrome 采集助手里调整歌回设置。":"识曲只发声音指纹，不发录音。伴奏、语速和网络状况都可能影响识别。";
             } else if(n==2) {

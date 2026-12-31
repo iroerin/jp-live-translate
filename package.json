@@ -1,6 +1,6 @@
 {
   "name": "@local/jp-live-translate",
-  "version": "0.17.0",
+  "version": "0.18.0",
   "private": true,
   "type": "module",
   "description": "Japanese live captions and Chinese translation for Windows and DeepSeek Harness.",

@@ -67,6 +67,23 @@ async function identifyNetEase({ rawdata }, signal) {
   return { ...song, provider: 'netease', position: null }
 }
 
+// Public title, author, duration and catalog identifiers only. Neither
+// recordings, fingerprints nor the text of these works ship with the app.
+export const vocalCatalog=[
+  {key:'rinne',title:'いますぐ輪廻',artist:'なきそ / 初音ミク',ids:['2730639960'],durationMs:122482,
+    aliases:/^(?:(?:今|いま)す[ぐく](?:輪廻|輪回|轮回|りんね)|いますぐリンネ|imasugurinne|即刻轮回|立刻轮回|立即轮回)$/iu},
+  {key:'igaku',title:'イガク',artist:'原口沙輔 / 重音テト',ids:['2132901814','3358688485'],durationMs:120352,
+    aliases:/^(?:イガク|いがく|医学|異学|igaku)$/iu},
+  {key:'hana',title:'花の唄',artist:'Aimer',ids:['514543467','1468768591'],durationMs:371496,soft:true,
+    aliases:/^(?:(?:花|はな|ハナ)(?:の|ノ)(?:唄|歌|うた|ウタ)|hananouta)$/iu},
+  {key:'first',title:'First Love',artist:'宇多田ヒカル',ids:['22786083','667192'],durationMs:257893,soft:true,
+    aliases:/^(?:(?:first|frist)love|(?:ファースト|ふぁーすと)(?:ラブ|ラヴ|らぶ|らゔ))$/iu},
+]
+export function vocalRecord(title) {
+  const key=short(title).normalize('NFKC').split(/\s*(?:feat(?:uring)?\.?|[(【\[（]|\/(?:医学|イガク)|[-–—]\s*(?:cover|instrumental))/iu)[0]
+  return vocalCatalog.find(item=>item.aliases.test(normalize(key)))
+}
+
 async function neteaseLines(song, signal) {
   const data = await netease('song/lyric', { id: song.id, tv: '-1', lv: '-1', rv: '-1', kv: '-1' }, signal)
   const lrc = data.lrc?.lyric
@@ -75,7 +92,36 @@ async function neteaseLines(song, signal) {
   return { ...song, lrc, translationLrc: typeof translated === 'string' && translated.length <= 100000 ? translated : '' }
 }
 
+// Prefer a complete original edition over remixes, short edits or a
+// translation-only adaptation with a similar name. Fall back to title
+// search if the catalog changes or the first edition has no timestamps.
+export async function vocalEdition(item,signal) {
+  if (!vocalCatalog.includes(item)) return []
+  for (const id of item.ids) {
+    signal.throwIfAborted()
+    const song={id,title:item.title,artist:item.artist,durationMs:item.durationMs}
+    try {
+      const row=await neteaseLines(song,signal)
+      if (!row) continue
+      const stamps=[...row.lrc.matchAll(/^\s*\[(\d{1,3}):([0-5]\d)(?:[.:]\d+)?\][^\r\n]*\p{L}/gmu)]
+      const end=Math.max(0,...stamps.map(m=>+m[1]*60 + +m[2]))
+      if (stamps.length>=5 && end>=item.durationMs/1000-39 && end<item.durationMs/1000+4) return [row]
+    } catch(e) {
+      if(signal.aborted || e.message==='HTTP 429')throw e
+    }
+  }
+  return []
+}
+
 export async function findNetEaseLyrics(title, artist, signal, hit) {
+  const preset=vocalRecord(title)
+  if(preset && (!preset.soft || !artist || artist.includes(preset.artist) || !!hit?.preferOriginal)) {
+    const rows=await vocalEdition(preset,signal)
+    if(rows.length)return rows
+    title=preset.title
+    artist=preset.artist.split(' / ')[0]
+    hit=null
+  }
   if (hit?.provider === 'netease' && /^[1-9]\d{0,14}$/.test(hit.id)) {
     const direct = await neteaseLines({ id: hit.id, title: short(title), artist: short(artist), durationMs: hit.durationMs }, signal)
     return direct ? [direct] : []
@@ -86,9 +132,11 @@ export async function findNetEaseLyrics(title, artist, signal, hit) {
     s: [short(title), short(artist)].filter(Boolean).join(' '), type: '1', limit: '4', offset: '0',
   }, signal)
   if (!result || (!Array.isArray(result.songs) && result.songCount !== 0)) throw Error('Invalid search result')
-  const rank = song => Number(normalize(song.title) === target) * 2 + Number(normalize(song.artist) === normalize(artist))
+  const rank = song => Number(normalize(song.title) === target) * 2 + Number(normalize(song.artist) === normalize(artist)) +
+    (preset && song.artist.includes(artist)?5:0)
   const songs = (result.songs || []).slice(0, 4).map(neteaseSong)
-    .filter(s => s && (normalize(s.title).includes(target) || target.includes(normalize(s.title))))
+    .filter(s => s && (normalize(s.title).includes(target) || target.includes(normalize(s.title))) &&
+      (!preset || (vocalRecord(s.title)===preset && Math.abs(s.durationMs-preset.durationMs)<7000 && !/中文版|中文填词|short|片段|伴奏/iu.test(s.title))))
     .sort((a,b) => rank(b) - rank(a)).slice(0, 3)
   const rows = await Promise.allSettled(songs.map(s => neteaseLines(s, signal)))
   signal.throwIfAborted()

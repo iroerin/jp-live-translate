@@ -297,7 +297,7 @@
     } else if (state?.soft) $('songStatus').textContent='轻声或间奏 · 保持歌回'
     $('songStatus').className = 'lyrics-status' + (state?.synced ? ' ready' : '')
     $('songPrivacy').textContent = mode === 'netease-cover'
-      ? '先核对混音和伴奏指纹。未命中时仅向网易云发送最多两条本机识别的短句，每条最多 18 字。可能混入其他声音。识曲不发录音，不调用 AI 猜歌。非官方接入。'
+      ? '核对混音和伴奏指纹，轻唱或快唱时按预设曲目编号查词并在本机核对。未命中时仅向网易云发送最多两条本机识别的短句，每条最多 18 字。可能混入其他声音。识曲不发录音，不调用 AI 猜歌。非官方接入。'
       : mode === 'netease'
       ? '检测到歌声或手动识曲时，向网易云音乐发送声音指纹，不上传原始音频。查词会用歌曲编号、歌名和歌手，也可能用主播报出的曲名。非官方接入。'
       : online
@@ -308,7 +308,9 @@
     $('songIdentify').disabled = !isSharing || !!state?.busy || songBusy
     $('songLoad').disabled = songBusy
     $('songTiming').hidden = !state?.synced
-    $('songOffset').textContent = state?.adjustment ? (state.adjustment > 0 ? '提前 ' : '推迟 ') + Math.abs(state.adjustment / 1000) + ' 秒' : ''
+    $('songOffset').textContent = state?.adjustment ? (state.adjustment > 0 ? '提前 ' : '推迟 ') + Math.abs(state.adjustment / 1000).toFixed(1) + ' 秒' : '校时 0.0 秒'
+    $('songQuick').hidden = !['netease','netease-cover'].includes(mode)
+    $('songQuick').disabled = !isSharing
     $('songSearch').hidden = !online
     $('songFind').disabled = !isSharing || !!state?.busy || songBusy
     const options = active && state?.results || []
@@ -356,8 +358,22 @@
     renderSong()
     if (isSharing) await songAction('mode', { mode })
   })
-  $('songAdvance').onclick = () => songAction('adjust', { delta: 2000 })
-  $('songDelay').onclick = () => songAction('adjust', { delta: -2000 })
+  let timingQueue=Promise.resolve()
+  for(const [id,delta] of [['songAdvanceOne',1000],['songAdvance',500],['songDelay',-500],['songDelayOne',-1000],['songReset',0]]){
+    $(id).onclick=()=>{
+      const sid=sessionId, playbackId=appState?.song?.playbackId
+      const step=()=>{
+        if(sid===sessionId && playbackId && playbackId===appState?.song?.playbackId)
+          return songAction('adjust',{delta,playbackId})
+      }
+      timingQueue=timingQueue.then(step,step)
+    }
+  }
+  $('songQuick').onchange=event=>{
+    const key=event.target.value
+    event.target.value=''
+    if(key)void songAction('chooseVocal',{key})
+  }
   $('songIdentify').onclick = () => songAction('identify')
   $('songStart').onclick = () => songAction('startSelected')
   $('songFinish').onclick = () => songAction('finish')

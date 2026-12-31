@@ -9,6 +9,50 @@ const laughter=/(?:[あアわワおオうウえエひヒんン][はハふフへ�
 const bare=text=>text.normalize('NFKC').replace(/[\s、。,.!?！？…〜~ーッっ「」【】『』()♪♫]+/gu,'')
 const interjection=/^(?:はい|うん|ええ|え|あ|ああ|お|いや|そう|へえ|何|なに|いい|ううん|ん|まじ|マジ|ほんと|やだ|やば|ほら|待って|だめ|行け|すごい)$/u
 
+// Apply to local analysis copies only. Track the loudest recent frame,
+// lower gain immediately for a loud attack, release gradually between
+// words. Keep silence, tiny background levels and isolated clicks quiet.
+export class VoiceLevel {
+  constructor(){this.reset()}
+  reset(){this.level=0;this.run=0;this.gain=1}
+  apply(frame) {
+    let power=0,peak=0,crossings=0,prev=0
+    for(const x of frame) {
+      power+=x*x;peak=Math.max(peak,Math.abs(x))
+      if(x*prev<0)crossings++
+      prev=x
+    }
+    const rms=Math.sqrt(power/Math.max(1,frame.length))
+    this.level=Math.max(rms,this.level*.94)
+    this.run=rms>=.00032 && peak<rms*13 ? this.run+1 : 0
+    // Unvoiced hiss or a steady broadband noise floor can masquerade
+    // as vowels after a gain jump. Do not raise these frames.
+    if(crossings>frame.length*.37 || this.level>=.029 || peak>.15 || rms<.00022 || this.run<2) {
+      if(peak>.15 || this.level>=.029)this.gain=1
+      return
+    }
+    const target=Math.max(1,Math.min(14,.030/this.level,.92/peak))
+    this.gain=Math.min(target,this.gain+(target-this.gain)*.68)
+    if(this.gain>1.01) for(let i=0;i<frame.length;i++)frame[i]*=this.gain
+  }
+}
+
+// Probes and classification use complete short clips, so a single
+// bounded gain preserves dynamics and avoids boosting quiet gaps.
+export function liftSoftClip(samples) {
+  let sum=0,peak=0,active=0
+  for(const x of samples) {
+    sum+=x*x
+    peak=Math.max(peak,Math.abs(x))
+    if(Math.abs(x)>.00045)active++
+  }
+  const rms=Math.sqrt(sum/Math.max(1,samples.length))
+  if(rms<.00035 || rms>=.032 || peak<.001 || active<samples.length*.04)return rms
+  const gain=Math.min(12,.032/rms,.93/peak)
+  if(gain>1) for(let i=0;i<samples.length;i++)samples[i]*=gain
+  return rms
+}
+
 export function soundShape(samples) {
   let peak=0,energy=0
   const bins=[]

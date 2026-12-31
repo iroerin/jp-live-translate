@@ -86,11 +86,21 @@
           <button id="songLoad" type="button" class="btn btn-quiet btn-compact">导入 LRC</button>
           <input type="file" id="songFiles" accept=".lrc,.txt" multiple hidden>
           <div id="songTiming" class="song-tools" hidden>
-            <button id="songAdvance" type="button" class="btn btn-quiet btn-compact">提前 2 秒</button>
-            <button id="songDelay" type="button" class="btn btn-quiet btn-compact">推迟 2 秒</button>
+            <button id="songAdvanceOne" type="button" class="btn btn-quiet btn-compact">提前 1 秒</button>
+            <button id="songAdvance" type="button" class="btn btn-quiet btn-compact">提前 0.5 秒</button>
+            <span id="songOffset" aria-live="polite"></span>
+            <button id="songDelay" type="button" class="btn btn-quiet btn-compact">推迟 0.5 秒</button>
+            <button id="songDelayOne" type="button" class="btn btn-quiet btn-compact">推迟 1 秒</button>
+            <button id="songReset" type="button" class="btn btn-quiet btn-compact">归零</button>
             <button id="songFinish" type="button" class="btn btn-quiet btn-compact">回到杂谈</button>
-            <span id="songOffset"></span>
           </div>
+          <select id="songQuick" aria-label="选原曲" hidden>
+            <option value="">选原曲</option>
+            <option value="rinne">いますぐ輪廻 · なきそ</option>
+            <option value="igaku">イガク · 原口沙輔</option>
+            <option value="hana">花の唄 · Aimer</option>
+            <option value="first">First Love · 宇多田ヒカル</option>
+          </select>
           <form id="songSearch" class="song-tools">
             <input id="songQuery" maxlength="120" placeholder="找歌或换歌，输入歌名" aria-label="歌名" autocomplete="off">
             <button class="btn btn-quiet btn-compact" type="submit" id="songFind">查歌词</button>

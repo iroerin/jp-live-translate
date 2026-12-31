@@ -75,6 +75,7 @@ mount({
 }, true)
 let needed = missing()
 const sound = new SystemAudio({post,snapshot,accept:acceptPcm,show: msg => { notice = msg; status() }})
+let timingQueue=Promise.resolve()
 const songAction = (action, extra={}) => post('/song',{action, sessionId:snapshot().capture.sessionId, ...extra})
 function status() {
   if (closing || process.stdout.writableNeedDrain) return
@@ -251,8 +252,18 @@ async function command(cmd) {
   }
   if (['startSelected','finish'].includes(cmd) && sound.session) await songAction(cmd)
   if (cmd === 'identify' && sound.session) await songAction('identify')
+  if (cmd.startsWith('vocal ') && sound.session) await songAction('chooseVocal',{key:cmd.slice(6)})
   if (cmd.startsWith('select ') && sound.session) await songAction('select',{index:Number(cmd.slice(7))})
-  if (cmd.startsWith('adjust ') && sound.session) await songAction('adjust',{delta:Number(cmd.slice(7))})
+  if (cmd.startsWith('adjust ') && sound.session && s.song.synced) {
+    const delta=Number(cmd.slice(7)), playbackId=s.song.playbackId, sid=s.capture.sessionId
+    const adjust=()=>{
+      const current=snapshot()
+      if(sid===current.capture.sessionId && playbackId===current.song.playbackId)
+        return songAction('adjust',{delta,playbackId})
+    }
+    timingQueue=timingQueue.then(adjust,adjust)
+    await timingQueue
+  }
   if (cmd === 'helper') {
     if (windows.size || shell === 'opening') return
     shell = 'opening'

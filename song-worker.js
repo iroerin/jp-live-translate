@@ -2,13 +2,14 @@
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
-import { backingClip } from './song-backing.js'
+import { liftSoftClip } from './sound-events.js'
+import { backingClip, pulseEvidence } from './song-backing.js'
 
 const require = createRequire(import.meta.url)
 const dir = fileURLToPath(new URL('./models/song-tags/', import.meta.url))
 let tagger
 
-function classify(pcm, holding) {
+function classify(pcm) {
   if (!tagger) {
     const { AudioTagging } = require('sherpa-onnx-node')
     tagger = new AudioTagging({
@@ -18,27 +19,17 @@ function classify(pcm, holding) {
   }
   const clip = pcm.subarray(-4 * 32000)
   const samples = new Float32Array(clip.length / 2)
-  let energy=0, peak=0
-  for (let i=0; i<samples.length; i++) {
-    const value=clip.readInt16LE(i*2)/32768
-    samples[i]=value
-    energy+=value*value
-    peak=Math.max(peak,Math.abs(value))
-  }
-  const rms=Math.sqrt(energy/samples.length)
-  // Apply limited gain only to the local tagging copy after song entry.
-  // Preserve the original ASR and fingerprint samples. Never boost silence.
-  if (holding && rms>.0009 && rms<.045) {
-    const gain=Math.min(6,.045/rms,.94/peak)
-    if(gain>1) for(let i=0;i<samples.length;i++) samples[i]*=gain
-  }
+  for(let i=0;i<samples.length;i++)samples[i]=clip.readInt16LE(i*2)/32768
+  // Normalize the analysis copy even before the first note. Keep the
+  // original level for speech/quiet hysteresis and never modify playback.
+  const rms=liftSoftClip(samples)
   const stream = tagger.createStream()
   stream.acceptWaveform({ sampleRate: 16000, samples })
   const tags = tagger.compute(stream, 48)
   const score = (...ids) => Math.max(0, ...tags.filter(t => ids.includes(t.index)).map(t => t.prob))
   // Keep rhythm and speech-like vocal evidence separate from speech. The
   // extra classes are part of the same inference, not a second model.
-  return { rms, rhythmic:score(30,35,36), beat:score(158,162,163,164,165,168,239,240,241,243,244,245,274),
+  return { rms, pulse:score(137)>.36 && rms>.001 ? pulseEvidence(samples) : 0, rhythmic:score(30,35,36), beat:score(158,162,163,164,165,168,239,240,241,243,244,245,274),
     laughter:score(16,17,18,19,20,21), singing: score(27, 28, 32, 33, 34, 35, 36, 37, 254, 255), music: score(137), speech: score(0, 1, 2, 3) }
 }
 
@@ -73,6 +64,7 @@ async function neteaseFingerprint(pcm) {
     const value = pcm.readInt16LE(start + (i / 3) * 2) / 32768
     channel[i] = channel[i + 1] = channel[i + 2] = value
   }
+  liftSoftClip(channel)
   const rawdata = await Encode({ sampleRate: 48000, getChannelData: () => channel }, 0, seconds, 0)
   if (typeof rawdata !== 'string' || rawdata.length < 64 || rawdata.length > 65536) return null
   return { provider: 'netease', rawdata }
@@ -80,7 +72,7 @@ async function neteaseFingerprint(pcm) {
 
 process.on('message', async ({ pcm, signature, force, provider, holding, compare, side, lead }) => {
   try {
-    const tags = force ? null : classify(pcm, holding)
+    const tags = force ? null : classify(pcm)
     let print = null, encoderFailed = false
     if (signature) {
       try { print = provider === 'netease' ? await neteaseFingerprint(pcm) : fingerprint(pcm) }

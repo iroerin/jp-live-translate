@@ -11,6 +11,7 @@ import { CompactTranslator, hasCompact } from './compact.js'
 import { SoundEvents } from './sound-events.js'
 import { SpeechContext } from './speech-context.js'
 import { Recognition } from './recognition.js'
+import { vocalEdition } from './song-catalog.js'
 import { SongSession, songModes } from './song-session.js'
 import { ENGINES, LLAMA_ENGINES, ENGINE_LABELS, ENGINE_SHORT, SakuraService, DshTranslator, translateBing, untilCancelled } from './translator.js'
 import { normalizeCaptionText, normalizeJapaneseSource, splitCaptionBeats } from './captioning.js'
@@ -172,7 +173,21 @@ export function mount(ctx, desktop = false) {
   const compact = new CompactTranslator(bump)
   // A stable line is published only once. Hold consecutive short lines for
   // readability, with a finite catch-up window so latency cannot accumulate.
-  function visible() {
+  const timedCues=new WeakMap()
+  function visible(compact=false) {
+    // The locked track already has a clock. A chat hold timer would add
+    // 0.8-1.15 s of lag and even show future lines after a backwards seek.
+    if (song.current) {
+      const past=[], timed=[]
+      for(const entry of entries){
+        const cue=timedCues.get(entry)
+        if(cue?.run!==song.playbackId){ if(!compact && !entry.draft) past.push(entry); continue }
+        if(cue.filler && (cue.index!==song.index || !song.betweenLines)) continue
+        if(cue.index<=song.index && entry.status!=='translating') timed.push(entry)
+      }
+      timed.sort((a,b)=>timedCues.get(a).index-timedCues.get(b).index)
+      return compact ? timed : past.concat(timed)
+    }
     if (settings.captionMode === 'live') return entries
     const now = Date.now()
     let next = 0
@@ -305,6 +320,7 @@ export function mount(ctx, desktop = false) {
   let songSuppressing = false
   let readingBilingual = false
   const song = new SongSession({
+    lookupEdition:vocalEdition,
     readSong:(pcm,signal)=>asr.readSong(pcm,signal),
     onLaugh() {
       if (sounds.process('',{event:'Laughter'}).kind==='laugh') laughOnce()
@@ -318,7 +334,8 @@ export function mount(ctx, desktop = false) {
       if (disposed || !capture.active || !text) return
       lastSpeech = Date.now()
       clearDrafts()
-      onFinal({id:-1,songTitle:'歌声转写'},text)
+      const timed=song.current ? {run:song.playbackId,index:song.index,filler:true} : null
+      onFinal({id:-1,songTitle:'歌声转写',timed},text)
     },
     assistEnabled:()=>!!cloud?.config?.songAssist,
     suggest:(lines,signal)=>cloud?.suggest(lines,signal),
@@ -343,7 +360,12 @@ export function mount(ctx, desktop = false) {
       if (disposed || !capture.active) return
       lastSpeech = Date.now()
       clearDrafts()
-      onFinal({ id: -1, songTitle: track.title, chinese: line.chinese }, line.text)
+      const run=song.playbackId, index=song.index
+      if (entries.some(entry=>{
+        const cue=timedCues.get(entry)
+        return !cue?.filler && cue?.run===run && cue.index===index
+      })) { bump();return }
+      onFinal({ id: -1, songTitle: track.title, chinese: line.chinese, timed:{run,index} }, line.text)
     },
   })
   const asr = new Recognition({
@@ -379,7 +401,7 @@ export function mount(ctx, desktop = false) {
   }
 
   function publicState(brief = false) {
-    const shown = visible()
+    const shown = visible(brief)
     return {
       revision, now: Date.now(), api: API,
       helperUrl: `${origin}${API}/helper`,
@@ -412,7 +434,7 @@ export function mount(ctx, desktop = false) {
   }
 
   function latestLyric() {
-    const confirmed = visible()
+    const confirmed = visible(true)
     if (!confirmed.length) return null
     const latest = confirmed.at(-1)
     // A live draft owns the lyric window even while its provisional translation is pending.
@@ -782,6 +804,7 @@ export function mount(ctx, desktop = false) {
       learningEpoch.set(entry,personal.generation)
     if (msg.songTitle) {
       entry.songTitle = msg.songTitle
+      if (msg.timed) timedCues.set(entry,msg.timed)
       if (msg.chinese && settings.translate) {
         Object.assign(entry, shapeTranslation(msg.chinese), { status: 'done', engine: 'lyrics' })
         bumpEntry(entry)
@@ -838,7 +861,7 @@ export function mount(ctx, desktop = false) {
     const method = req.method || 'GET'
 
     if (method === 'GET' && route === '/state') { sendJson(res, 200, publicState(new URL(req.url, origin).searchParams.has('compact'))); return }
-    if (method === 'GET' && route === '/health') { sendJson(res, 200, { ok: true, version: '0.17.0', api: API, origin, asr: asr.phase, capture: capture.active, lyrics: lyrics.phase }); return }
+    if (method === 'GET' && route === '/health') { sendJson(res, 200, { ok: true, version: '0.18.0', api: API, origin, asr: asr.phase, capture: capture.active, lyrics: lyrics.phase }); return }
     if (method === 'GET' && route === '/icon.svg') { sendFile(res, join(HERE, 'icon.svg'), 'image/svg+xml'); return }
     if (method === 'GET' && route === '/helper') { sendFile(res, join(HERE, 'helper.html'), 'text/html; charset=utf-8'); return }
     if (method === 'GET' && route === '/audio-worklet.js') { sendFile(res, join(HERE, 'audio-worklet.js'), 'application/javascript; charset=utf-8'); return }
@@ -920,6 +943,7 @@ export function mount(ctx, desktop = false) {
           case 'mode': song.setMode(body.mode); break
           case 'import': song.load(body.files); break
           case 'identify': song.requestMatch(); break
+          case 'chooseVocal': await song.chooseVocal(body.key); break
           case 'startSelected': song.startSelected(); break
           case 'finish': song.finish(); break
           case 'search': await song.search(cleanText(body.title, 120)); break
@@ -928,8 +952,8 @@ export function mount(ctx, desktop = false) {
             song.select(body.index)
             break
           case 'adjust':
-            if (![2000, -2000].includes(body.delta)) throw new Error('无效的时间调整。')
-            song.adjust(body.delta)
+            if (![0,500,-500,1000,-1000,2000,-2000].includes(body.delta)) throw new Error('无效的时间调整。')
+            song.adjust(body.delta,body.playbackId)
             break
           default: throw new Error('无效的歌回操作。')
         }

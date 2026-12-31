@@ -13,7 +13,7 @@ Windows x64 桌面应用与 DeepSeek Harness 插件。桌面版可以直接听�
 
 ## 桌面版场景包
 
-主窗口底部点 **场景 · 通用直播**。停止翻译后选择场景，程序自动保存选择。六个场景已随桌面版安装，也可以[单独下载全部 JSON 词表](https://github.com/iroerin/jp-live-translate/releases/download/v0.17.0/JP-Scene-Packs-v0.17.0.zip)。
+主窗口底部点 **场景 · 通用直播**。停止翻译后选择场景，程序自动保存选择。六个场景已随桌面版安装，也可以[单独下载全部 JSON 词表](https://github.com/iroerin/jp-live-translate/releases/download/v0.18.0/JP-Scene-Packs-v0.18.0.zip)。
 
 | 场景 | 用途 |
 | --- | --- |
@@ -76,14 +76,14 @@ Windows x64 桌面应用与 DeepSeek Harness 插件。桌面版可以直接听�
 
 ## 四档离线翻译与悬浮字幕
 
-先解压 [Windows x64 主程序](https://github.com/iroerin/jp-live-translate/releases/download/v0.17.0/JP-Live-Translate-v0.17.0-windows-x64.zip)。下面是四个可选下载入口，均不含权重。
+先解压 [Windows x64 主程序](https://github.com/iroerin/jp-live-translate/releases/download/v0.18.0/JP-Live-Translate-v0.18.0-windows-x64.zip)。下面是四个可选下载入口，均不含权重。
 
 | 档位 | 模型与翻译权重大小 | GitHub 下载入口 |
 | --- | --- | --- |
-| CPU 轻量 | OPUS-MT INT8，约 80 MB | [下载 OPUS](https://github.com/iroerin/jp-live-translate/releases/download/v0.17.0/JP-Model-CPU-Lite-OPUS.exe) |
-| CPU 高配 | [混元翻译 1.8B](https://huggingface.co/tencent/HY-MT1.5-1.8B-GGUF)，约 1.1 GB | [下载 HY-MT](https://github.com/iroerin/jp-live-translate/releases/download/v0.17.0/JP-Model-CPU-High-HY-MT.exe) |
-| GPU 轻量 | [Qwen3 4B Instruct](https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF)，约 2.3 GB | [下载 Qwen3](https://github.com/iroerin/jp-live-translate/releases/download/v0.17.0/JP-Model-GPU-Lite-Qwen3.exe) |
-| GPU 高配 | Sakura GalTransl 7B，约 4.3 GB | [下载 Sakura](https://github.com/iroerin/jp-live-translate/releases/download/v0.17.0/JP-Model-GPU-High-Sakura.exe) |
+| CPU 轻量 | OPUS-MT INT8，约 80 MB | [下载 OPUS](https://github.com/iroerin/jp-live-translate/releases/download/v0.18.0/JP-Model-CPU-Lite-OPUS.exe) |
+| CPU 高配 | [混元翻译 1.8B](https://huggingface.co/tencent/HY-MT1.5-1.8B-GGUF)，约 1.1 GB | [下载 HY-MT](https://github.com/iroerin/jp-live-translate/releases/download/v0.18.0/JP-Model-CPU-High-HY-MT.exe) |
+| GPU 轻量 | [Qwen3 4B Instruct](https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF)，约 2.3 GB | [下载 Qwen3](https://github.com/iroerin/jp-live-translate/releases/download/v0.18.0/JP-Model-GPU-Lite-Qwen3.exe) |
+| GPU 高配 | Sakura GalTransl 7B，约 4.3 GB | [下载 Sakura](https://github.com/iroerin/jp-live-translate/releases/download/v0.18.0/JP-Model-GPU-High-Sakura.exe) |
 
 点主窗口的「悬浮字幕设置」即可预览和调整样式。每组上方是译文，下方是对应的日文原文，最多显示 6 组。可分别设置两种文字的字号与颜色、背景色和不透明度，也可隐藏原文、设置自动显示或恢复默认。长句和屏幕放不下的多行会适当缩小。正常退出桌面版会保留设置。
 
@@ -109,12 +109,14 @@ GitHub 发布页也提供四个 JP-Model 开头的入口。先打开同一版本
 
 主窗口在「歌回辅助」右侧点开菜单，直播翻唱推荐选「网易云 · 翻唱」。新安装默认只在本机检测歌声。正常退出会记住选择。联网模式在检测到连续歌声后自动识曲，也可以点「识曲一次」。未命中会换一段重试，期间照常翻译。
 
-- 快速唱念、电子伴奏和弱歌声会结合连续多个声音片段来判断。遇到明确报出的「いますぐ輪廻」或「イガク」，联网模式会在检测到开唱后用规范曲名查询所选曲库。报曲和指纹不一致时先保留候选，用后续声音与本机识别结果核对。一般聊天中的「医学」不会作为报曲发送。只有此前已允许的联网识曲模式才会联系相应曲库。
+- 开唱前就对很轻的人声做有限增益，不改电脑播放音量。普通分句长时间没有出字时，遇到弱人声会尝试在本机补听。前奏和长间奏有说话声时可继续显示同传。纯器乐或静音期间可能没有字幕。
+- 快速唱念会结合节奏和连续人声判断。识别结果与时间轴分句不一致时，在本机最多合并四个相邻片段核对。等待候选时继续普通翻译。认错或漏检时，在网易云模式点「选原曲」可直接使用「いますぐ輪廻」「イガク」「花の唄」或「First Love」。仍可搜索其它曲目，或从候选中纠正版本。
+- 网易云翻唱模式遇到快唱、弱唱或多次未命中时，会向网易云发送预设歌曲的编号查词，结果仅在本次采集期间保存在内存。需要本机识别结果支持才会自动选中预设曲目。该核对不会上传录音或合并后的长句。仅本机模式不访问曲库。
 - 开唱后的前 30 秒优先识别。网易云最快在积累 6 秒有效唱段后开始核对，未命中时会换段重试。前奏清晰时可利用开唱前的音乐，立体声会尝试提取左右声道的差异，单声道会尝试保留重复出现的声音。原混音仍用于转写。伴奏命中后需结合唱词或报出的歌名确认。30 秒是目标，受曲库、网络、混音和翻唱版本影响，不能保证每次命中。证据不足时保留候选并继续同传。
 - 联网识曲仅向所选服务发送混音与伴奏的指纹，不发送录音。额外的伴奏核对最多三轮，锁定歌曲后停止。仅本机模式不联网识曲。
 - 网易云 · 翻唱先尝试指纹。未命中时，程序在本机挑选最近的日文唱词，用网易云歌词检索找歌，每次最多两条，每条不超过 18 个字，间隔至少 20 秒。没有可用分句时会复用本机语音模型补听最近 5 秒。系统混音可能夹入其他应用的声音。该模式的识曲只使用网易云，不会调用 AI 猜歌，也不上传录音。翻译服务仍由你单独选择。
 - 匹配度高时会自动选歌。证据相近的不同曲目保留为候选，期间继续同传。可以直接选中正确歌曲。程序用最近几句和本机短时缓冲确定一次起点。已确认曲目仍对不上时，会按检测到的开唱时间估算，并在界面提示。
-- 显示「已锁定」后，歌词按收到的音频时长滚动。轻唱、停顿、间奏、重复副歌和听错词都不会触发重新定位。直播变速、跳段或从中途开始听可能导致偏差，可用「提前 2 秒」「推迟 2 秒」手动调整，或点「从首句跟词」重新开始。
+- 显示「已锁定」后，歌词按收到的音频时长滚动。轻唱、停顿、间奏、重复副歌和听错词都不会触发重新定位。直播变速、跳段或从中途开始听可能导致偏差，每点一次可提前或推迟 0.5 秒或 1 秒，可以连续点击。中间数字显示累计偏移。字幕出现太晚就点「提前」，太早就点「推迟」。「归零」恢复本次定位，「从首句」从第一句重新开始。
 - 认错歌时，在候选里换歌或换版本。也可以输入歌名点「查歌词」或导入 UTF-8 的 LRC。当前歌词会一直滚动到你选中新版本。锁定期间不再自动发指纹或检索唱词。
 - 完整演唱按曲库给出的时长结束。时长缺失或与歌词冲突时，依次参考 LRC 的长度、结尾空白时间戳，最后才按末句后 8 秒估算。只唱一段后开始持续说话，会提前回到杂谈。识别出结束语并有说话声时会更快切换。想立即结束可点「回到杂谈」，下一首仍会自动检测。
 - 网易云 · 指纹接收本机生成的 6 秒音频指纹。命中后优先按歌曲编号查找日文和中文时间轴。
@@ -181,6 +183,9 @@ node tests/song-position.mjs
 node tests/song-lock.mjs
 node tests/song-speed.mjs
 node tests/song-vocal.mjs
+node tests/song-recovery.mjs
+node tests/soft-voice.mjs
+powershell.exe -NoProfile -STA -File tests/timing-buttons.ps1
 powershell.exe -NoProfile -File tests/playback-layout.ps1
 node tests/api-test.mjs
 node tests/pressure-test.mjs

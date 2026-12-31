@@ -5,6 +5,47 @@ const window=Float32Array.from({length:SIZE},(_,i)=>Math.sin(Math.PI*(i+.5)/SIZE
 const cos=Float64Array.from({length:HOP},(_,i)=>Math.cos(2*Math.PI*i/SIZE))
 const sin=Float64Array.from({length:HOP},(_,i)=>Math.sin(2*Math.PI*i/SIZE))
 
+// Periodicity of energy *changes* in a four-second window. Look for
+// overlapping regular onsets in the mix, not waveform pitch. This is a
+// local cue for speech-like singing, never a fingerprint or a genre label.
+export function pulseEvidence(samples) {
+  const frames=Math.floor(samples.length/160)
+  if (frames<300) return 0
+  const onset=new Float32Array(frames)
+  let last=0,lastHi=0,previous=0,total=0,activity=0
+  for(let n=0;n<frames;n++){
+    let a=0,b=0
+    for(let i=n*160;i<(n+1)*160;i++){
+      const x=samples[i]
+      a+=x*x
+      b+=(x-previous)**2
+      previous=x
+    }
+    const band=Math.log1p(a*150), hi=Math.log1p(b*220)
+    const d=n ? Math.min(3,Math.max(0,band-last)+Math.max(0,hi-lastHi)*.7) : 0
+    if(d>.17)activity++
+    onset[n]=d;total+=d
+    last=band;lastHi=hi
+  }
+  if(activity<12 || total/frames<.025) return 0
+  for(let i=0;i<frames;i++)onset[i]-=total/frames
+  const corr=new Float32Array(153)
+  for(let lag=21;lag<corr.length;lag++) {
+    let dot=0,a=0,b=0
+    for(let j=lag;j<frames;j++){
+      const x=onset[j],y=onset[j-lag]
+      dot+=x*y;a+=x*x;b+=y*y
+    }
+    corr[lag]=dot/Math.sqrt(a*b+1e-8)
+  }
+  let peak=0
+  for(let lag=23;lag<=74;lag++){
+    const twice=2*lag
+    peak=Math.max(peak,.6*corr[lag]+.4*Math.max(corr[twice-1],corr[twice],corr[twice+1]))
+  }
+  return peak
+}
+
 function transform(re,im,inverse=false) {
   for (let i=1,j=0;i<SIZE;i++) {
     let bit=HOP

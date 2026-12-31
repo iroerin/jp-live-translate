@@ -11,7 +11,7 @@
  * - Messages are JSON lines on stdin/stdout. Audio is base64 mono PCM16 16 kHz.
  */
 import { createRequire } from 'node:module'
-import { filterSound, soundShape } from './sound-events.js'
+import { filterSound, soundShape, VoiceLevel, liftSoftClip } from './sound-events.js'
 import { existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -227,7 +227,9 @@ try {
     preRoll = kept
   }
 
+  const level=new VoiceLevel()
   const acceptFrame = (frame) => {
+    level.apply(frame)
     detector.acceptWaveform(frame)
     const speech = Boolean(detector.isDetected())
     // We implement the utterance state machine ourselves; free native queue entries.
@@ -299,6 +301,7 @@ try {
       acceptFrame(padded)
     }
     if (inUtterance && frames.length) finalize(frames.length, false)
+    level.reset()
     detector.reset()
     resetUtteranceState()
     emit({ type: 'flushed', utterance: utteranceId })
@@ -306,6 +309,7 @@ try {
 
   const reset = () => {
     pending = new Float32Array(0)
+    level.reset()
     detector.reset()
     detector.clear()
     resetUtteranceState()
@@ -337,6 +341,7 @@ try {
             const samples = new Float32Array(pcm.length/2)
             for (let i=0;i<samples.length;i++) samples[i]=pcm.readInt16LE(i*2)/32768
             const info={}
+            liftSoftClip(samples)
             const probe=filterSound(decode(finalRecognizer,samples,info),info)
             text=probe.kind==='speech'?probe.text.slice(0,100):''
           }

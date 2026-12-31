@@ -69,6 +69,7 @@ button:focus-visible, a:focus-visible { outline:2px solid var(--accent); outline
 .sub-style input[type=color] { cursor:pointer; }
 .song-bar { margin-bottom:2px; }
 .song-track { color:var(--accent-2); margin-left:6px; overflow-wrap:anywhere; }
+#songOffset { min-width:88px; text-align:center; color:#80e4cf; font-variant-numeric:tabular-nums; }
 .song-tools { display:flex; flex-wrap:wrap; align-items:center; gap:8px; font-size:12px; color:#b3c4e5; min-width:0; }
 .song-bar #songOptions > .song-tools { margin-top:10px; }
 .song-bar .btn { height:32px; padding:0 12px; font-size:12px; border-radius:10px; max-width:100%; }

@@ -70,6 +70,70 @@ function similarity(heard, ref) {
   return Math.max(dice,1-row[ref.length]/Math.max(heard.length,ref.length))
 }
 
+// Dense vocals can split one ASR observation across several short cues,
+// or split a single line into several observations. Combine only adjacent
+// material locally. Joined text never enters the network search path.
+export function verifyBursts(tracks,heard,now,expected=null) {
+  const samples=heard.slice(-8).filter(s=>s.at<=now && now-s.at<15000)
+  if (!samples.length || !tracks.length) return null
+  const phrases=[]
+  for(let end=samples.length-1;end>=0;end--) {
+    const at=samples[end].at
+    if(now-at>9500)break
+    let text=''
+    for(let j=end;j>=Math.max(0,end-3);j--){
+      const s=samples[j]
+      if (j<end && (at-s.at>5800 || samples[j+1].at-s.at<350 ||
+          samples[j+1].at-s.at>(samples[j+1].duration||1600)+1300)) break
+      const piece=soundText(s.text)
+      if(!piece || (text && (text.startsWith(piece)||piece.endsWith(text))))break
+      text=piece+text
+      if(text.length>48)break
+      if(text.length>=9 && new Set(text).size>=6)
+        phrases.push({text,at,span:Math.min(6800,at-s.at+(s.duration||1700)),pieces:end-j+1})
+    }
+    if(phrases.length>=6)break
+  }
+  if(!phrases.length)return null
+  const picks=[]
+  for(const track of tracks.slice(0,5)){
+    const lines=track.lines
+    for(let i=0;i<lines.length;i++){
+      let key=''
+      const first=lines[i].at
+      for(let j=i;j<Math.min(i+4,lines.length);j++){
+        if(lines[j].at-first>5800 || (j>i && lines[j].at-lines[j-1].at>3100))break
+        key+=lines[j].key
+        if(key.length>53)break
+        if(key.length<9 || new Set(key).size<6)continue
+        const end=lines[j+1]?.at??(lines[j].at+4500)
+        for(const s of phrases){
+          const n=Math.min(s.text.length,key.length)
+          if(Math.abs(key.length-s.text.length)>Math.min(6,n*.32))continue
+          const score=similarity(s.text,key)
+          if(score<(n>=14 ? .80 : n>=11 ? .87 : .94))continue
+          const lag=Math.max(350,Math.min(s.span,end-first-120))
+          const start=s.at-first-lag
+          if(now-start>=track.durationMs)continue
+          const proximity=Number.isFinite(expected)?Math.min(Math.abs(expected-start),30000):0
+          const rank=score+Math.min(.09,n/240)-(now-s.at)/35000-Math.min(.05,proximity/500000)
+          picks.push({track,start,index:i,rank,score,at:s.at,span:s.span,joined:j>i||s.pieces>1})
+        }
+      }
+    }
+  }
+  picks.sort((a,b)=>b.rank-a.rank)
+  const best=picks[0]
+  if(!best)return null
+  for(const other of picks.slice(1)){
+    if(best.rank-other.rank>.065)break
+    if(soundText(other.track.title)!==soundText(best.track.title))return null
+    if(Math.abs(other.start-best.start)>7000 && (!Number.isFinite(expected) ||
+        Math.abs(expected-best.start)+3000>=Math.abs(expected-other.start)))return null
+  }
+  return best
+}
+
 // Match the same reference in chronological order. A repetition of a short
 // phrase, or two rival titles with identical evidence, must not start playback.
 export function verifyCover(tracks, heard, now, {trusted=false, automatic=false, expected=null, pickRepeat=false}={}) {

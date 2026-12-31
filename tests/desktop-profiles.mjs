@@ -156,6 +156,26 @@ try {
   await sendJson('/lyrics/settings',{lines:2})
   assert.deepEqual(JSON.parse(await get('/lyrics/live')).latest.pairs,live.latest.pairs.slice(-2))
   assert.equal(JSON.stringify(profile),saved)
+  const nudges=[-500,-500,-1000,-500,500,500,-500,1000,-1000]
+  let offset=10000
+  for (const delta of nudges) {
+    const adjusted=await action('adjust',{delta,playbackId:initial.playbackId})
+    offset+=delta
+    assert.equal(adjusted.adjustment,offset)
+    assert.equal(adjusted.lineNumber,1+Math.floor(offset/2000))
+    const now=JSON.parse(await get('/lyrics/live')).latest
+    assert.equal(now.primary,recent[adjusted.lineNumber-1].translation)
+    assert.equal(now.pairs.length,2)
+    assert.equal(now.pairs[0].primary,recent[adjusted.lineNumber-2].translation)
+  }
+  assert.equal((await action('adjust',{delta:0})).adjustment,0)
+  assert.equal(JSON.parse(await get('/lyrics/live')).latest.primary,recent[0].translation)
+  assert.equal((await action('adjust',{delta:-500})).lineNumber,0)
+  assert.equal(JSON.parse(await get('/lyrics/live')).latest,null)
+  assert.equal((await action('adjust',{delta:500})).lineNumber,1)
+  assert.equal((await action('adjust',{delta:1000,playbackId:initial.playbackId+1})).adjustment,0)
+  assert.equal((await sendJson('/song',{action:'adjust',sessionId,delta:123})).status,400)
+  console.log('Half-second, one-second, reverse, immediate overlay and stale correction isolation PASS')
   const again=await action('startSelected')
   assert.ok(again.synced && again.elapsed===0 && again.lineNumber===1 && again.duration===18)
   await action('import',{files:[{title:'別のテスト',lrc}]})
@@ -194,6 +214,25 @@ try {
   data({action:'cloudClear'})
   await wait(s=>!s.cloudReady && s.translation==='compact')
   assert.equal(last.song,'netease-cover')
+  // Low-level speech through the actual local translator and overlay.
+  const weak=Buffer.from(pcm)
+  let total=0
+  for(let i=0;i<weak.length;i+=2)total+=(weak.readInt16LE(i)/32768)**2
+  const gain=.0012/Math.sqrt(total/(weak.length/2))
+  for(let i=0;i<weak.length;i+=2)weak.writeInt16LE(Math.round(weak.readInt16LE(i)*gain),i)
+  sessionId+='soft'
+  await sendJson('/capture/register',{sessionId,songMode:'local'})
+  await wait(s=>s.asr==='ready' && s.active)
+  for(let i=0;i<weak.length;i+=16000){
+    const response=await fetch(api+'/audio',{method:'POST',headers:{'x-jp-session':sessionId,'x-jp-sample-rate':'16000'},body:weak.subarray(i,i+16000)})
+    assert.equal(response.status,200);await response.body.cancel();await pause(100)
+  }
+  await wait(s=>s.text && s.sub && s.translation==='compact' && s.text!=='测试。')
+  const overlay=JSON.parse(await get('/lyrics/live'))
+  assert.ok(overlay.latest.primary && overlay.latest.secondary)
+  assert.ok(JSON.parse(await get('/state')).entries.some(e=>e.engine==='compact' && e.translation))
+  await sendJson('/capture/stop',{sessionId})
+  console.log('Quiet native speech to local translation and bilingual overlay PASS')
   console.log('Desktop settings, profile switching, API through private pipe, six bilingual pairs and mock translation PASS')
 }finally{
   child.stdin.end('quit\n');await closed
