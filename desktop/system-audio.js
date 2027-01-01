@@ -1,20 +1,36 @@
 // Only the native launcher's stdin can start this worker. The HTTP service
 // intentionally has no endpoint that can turn on system capture.
-import { spawn } from 'node:child_process'
+import { spawn, execFile } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { randomUUID } from 'node:crypto'
 const tapExe = fileURLToPath(new URL('../runtime/wasapi/SystemAudio.exe', import.meta.url))
+
+export function listAudioDevices() {
+  return new Promise((resolve,reject)=>{
+    execFile(tapExe,['--list-devices'],{windowsHide:true,timeout:5000},(error,stdout)=>{
+      if(error){reject(Error('无法读取播放设备列表。'));return}
+      try{
+        const list=JSON.parse(String(stdout).trim())
+        if(!Array.isArray(list))throw Error()
+        resolve(list.filter(row=>row&&typeof row.id==='string'&&typeof row.name==='string')
+          .map(row=>({id:row.id,name:row.name,isDefault:row.isDefault===true})))
+      }catch{reject(Error('播放设备列表格式无效。'))}
+    })
+  })
+}
 
 export class SystemAudio {
   constructor({ post, snapshot, accept, show }) {
     Object.assign(this, { post, snapshot, accept, show })
     this.session = ''
     this.serial = 0
+    this.deviceId = ''
   }
   async start(options) {
     if (this.session || this.snapshot().capture.active) return
     const sid = this.session = randomUUID()
     this.options = options
+    this.deviceId = typeof options?.deviceId==='string' ? options.deviceId.trim().slice(0,300) : ''
     this.failed = 0
     try {
       await this.post('/capture/register', {sessionId:sid, label:'系统播放声', ...options})
@@ -27,7 +43,9 @@ export class SystemAudio {
   }
   open(sid) {
     if (!sid || this.session !== sid) return
-    const child = this.child = spawn(tapExe,['--capture-ms'],{
+    const args = ['--capture-ms']
+    if (this.deviceId) args.push('--device', this.deviceId)
+    const child = this.child = spawn(tapExe,args,{
       windowsHide:true,stdio:['pipe','pipe','pipe'],
     })
     this.ready = false
@@ -41,7 +59,7 @@ export class SystemAudio {
       try { child.kill() } catch {}
       if (Date.now() - started > 16000) this.failed = 0
       if (++this.failed > 3) {
-        this.show('无法读取默认播放设备，请接好耳机或扬声器再试。')
+        this.show(this.deviceId?'无法读取所选播放设备，请检查连接或改用其他设备。':'无法读取默认播放设备，请接好耳机或扬声器再试。')
         void this.stop()
         return
       }

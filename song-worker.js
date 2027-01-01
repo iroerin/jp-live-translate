@@ -37,25 +37,6 @@ function classify(pcm) {
     beat:score(158,162,163,164,165,168,239,240,241,243,244,245,274),laughter:score(16,17,18,19,20,21) }
 }
 
-function fingerprint(pcm) {
-  const { recognizeBytes } = require('shazamio-core')
-  const wav = Buffer.alloc(pcm.length + 44)
-  wav.write('RIFF'); wav.writeUInt32LE(wav.length - 8, 4); wav.write('WAVEfmt ', 8)
-  wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22)
-  wav.writeUInt32LE(16000, 24); wav.writeUInt32LE(32000, 28)
-  wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34)
-  wav.write('data', 36); wav.writeUInt32LE(pcm.length, 40)
-  pcm.copy(wav, 44)
-  const signatures = recognizeBytes(wav, 0, 12)
-  try {
-    const first = signatures[0]
-    if (!first || first.samplems < 4000 || first.uri.length < 120) return null
-    return { uri: first.uri, samplems: Math.floor(first.samplems) }
-  } finally {
-    for (const item of signatures) item.free()
-  }
-}
-
 // The encoder expects a mono AudioBuffer at 48 kHz. Use the newest six
 // seconds of the existing 16 kHz ring, without recording a second stream.
 async function neteaseFingerprint(pcm) {
@@ -74,12 +55,12 @@ async function neteaseFingerprint(pcm) {
   return { provider: 'netease', rawdata }
 }
 
-process.on('message', async ({ pcm, signature, force, provider, holding, compare, side, lead }) => {
+process.on('message', async ({ pcm, signature, force, holding, compare, side, lead }) => {
   try {
     const tags = force ? null : classify(pcm)
     let print = null, encoderFailed = false
     if (signature) {
-      try { print = provider === 'netease' ? await neteaseFingerprint(pcm) : fingerprint(pcm) }
+      try { print = await neteaseFingerprint(pcm) }
       catch (err) { encoderFailed = !/too short/i.test(String(err)) }
     }
     let backing=null
@@ -87,8 +68,8 @@ process.on('message', async ({ pcm, signature, force, provider, holding, compare
       try {
         const second=backingClip(pcm,side,lead)
         if (second) {
-          const extra=provider==='netease' ? await neteaseFingerprint(second.pcm) : fingerprint(second.pcm)
-          if (extra && (extra.rawdata || extra.uri)!==(print?.rawdata || print?.uri))
+          const extra=await neteaseFingerprint(second.pcm)
+          if (extra && extra.rawdata!==print?.rawdata)
             backing={print:extra,kind:second.kind}
         }
       } catch {} // An optional fingerprint cannot break the primary path.

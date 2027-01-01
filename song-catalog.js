@@ -26,7 +26,7 @@ async function request(url, options, signal, limit) {
 }
 
 // No cookies, login, arbitrary hosts or playback URLs. This integration
-// uses three anonymous endpoints and may stop working if the service changes.
+// uses anonymous NetEase endpoints and may stop working if the service changes.
 async function netease(path, fields, signal, limit = 512 * 1024) {
   const host = path === 'search/get/web' ? 'music.163.com' : 'interface.music.163.com'
   const answer = await request('https://' + host + '/api/' + path, {
@@ -210,39 +210,5 @@ export async function findByPhrases(phrases, signal, onFirstPage) {
 
 export async function identify(print, signal) {
   if (print?.provider === 'netease') return identifyNetEase(print, signal)
-  if (!print?.uri?.startsWith('data:audio/vnd.shazam.sig;base64,') ||
-      print.uri.length > 100000 || !Number.isFinite(print.samplems)) return null
-  const id = () => randomUUID().toUpperCase()
-  const url = 'https://amp.shazam.com/discovery/v5/ja/JP/iphone/-/tag/' + id() + '/' + id()
-    + '?sync=true&webv3=true&sampling=true&connected=&shazamapiversion=v3&sharehub=true&hubv5minorversion=v5.1&hidelb=true&video=v3'
-  const answer = await request(url, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ timezone: 'UTC', timestamp: Date.now(), signature: { uri: print.uri, samplems: print.samplems } }),
-  }, signal, 512 * 1024)
-  if(!answer || answer.error || answer.errors?.length) throw Error('Identification service unavailable')
-  const first = answer.matches?.[0]
-  const title = short(answer.track?.title)
-  if (!title || !first) return null
-  // A changed tempo invalidates timing, not a positive identification.
-  const reliable = Math.abs(Number(first.timeskew || 0)) <= 0.06
-  const position = reliable && Number.isFinite(first.offset) ? Math.round(first.offset * 1000 + print.samplems) : null
-  return { title, artist: short(answer.track.subtitle), position }
-}
-
-export async function findLyrics(title, artist, signal) {
-  const query = new URLSearchParams({ track_name: short(title) })
-  if (artist) query.set('artist_name', short(artist))
-  const data = await request('https://lrclib.net/api/search?' + query, {}, signal, 1800000)
-  if (!Array.isArray(data)) return []
-  const target = normalize(title)
-  const singer = normalize(artist)
-  return data.map(item => ({
-    title: short(item.trackName), artist: short(item.artistName),
-    durationMs: Number.isFinite(item.duration) ? item.duration * 1000 : undefined,
-    lrc: typeof item.syncedLyrics === 'string' ? item.syncedLyrics.slice(0, 64000) : '',
-  })).filter(item => item.title && item.lrc && (!singer || (normalize(item.title) === target &&
-    normalize(item.artist) === singer)))
-    .sort((a, b) => Number(normalize(b.title) === target) - Number(normalize(a.title) === target) ||
-      Number(/[ぁ-んァ-ヶ]/.test(b.lrc)) - Number(/[ぁ-んァ-ヶ]/.test(a.lrc)))
-    .slice(0, 8)
+  return null
 }

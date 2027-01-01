@@ -33,8 +33,7 @@ const chat={music:.2,speech:.98,singing:.01}
 let ai=0
 const setup = (opts={})=>{
   const emitted=[]
-  const s=new SongSession({changed(){},display:(_,line)=>emitted.push(line),assistEnabled:()=>true,
-    suggest:async()=>{ai++;throw Error('Unexpected AI request')},recognize:async()=>null,...opts})
+  const s=new SongSession({changed(){},display:(_,line)=>emitted.push(line),recognize:async()=>null,...opts})
   s.setMode('netease-cover')
   s.updateTags(singing)
   s.emitted=emitted
@@ -157,13 +156,11 @@ try{
   await manual.query({},0,true)
   assert.equal(manual.info().wordAttempts,0)
   manual.setMode('off')
-  for (const mode of ['local','auto','netease']){
-    const safe=setup({assistEnabled:()=>false,findWords:async()=>{throw Error('Unexpected lyrics search')}})
-    safe.setMode(mode);feed(safe)
-    if(safe.online)await safe.query({},safe.clock)
-    assert.equal(safe.info().wordAttempts,0)
-    safe.setMode('off')
-  }
+  const safe=setup({findWords:async()=>{throw Error('Unexpected lyrics search')}})
+  safe.setMode('local');feed(safe)
+  await safe.query({},safe.clock)
+  assert.equal(safe.info().wordAttempts,0)
+  safe.setMode('off')
   for(const action of ['chat','stop','switch']){
     let release,token
     const late=setup({findWords:async(q,sig)=>{token=sig;return new Promise(resolve=>{release=resolve})}})
@@ -171,7 +168,7 @@ try{
     const work=late.query({},late.clock)
     await sleep(0)
     if(action==='chat'){late.updateTags(chat);late.updateTags(chat)}
-    else late.setMode(action==='switch'?'netease':'off')
+    else late.setMode(action==='switch'?'local':'off')
     assert.ok(token.aborted)
     release([item]);await work
     assert.ok(!late.info().synced && !late.info().busy && !late.emitted.length)

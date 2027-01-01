@@ -2,6 +2,7 @@
 import { createServer } from 'node:http'
 import { createInterface } from 'node:readline'
 import { existsSync } from 'node:fs'
+import { writeFile } from 'node:fs/promises'
 import { SystemAudio } from './system-audio.js'
 import { hasCompact } from '../compact.js'
 import { PersonalStyle } from '../personal.js'
@@ -12,8 +13,10 @@ import { DEFAULT_SAKURA_MODEL, DEFAULT_SAKURA_ENGINE, CPU_SAKURA_ENGINE, CONTEXT
 import { missing, install } from './models.js'
 import { available, installPack, packs } from './offline.js'
 import { Cloud, cloudSettings } from './cloud.js'
+import { downloadSettings } from './download.js'
 import { randomUUID } from 'node:crypto'
 import {probeWindowsSpeech} from '../windows-speech.js'
+import { exportSubtitles } from '../subtitle-export.js'
 const windowsReady=await probeWindowsSpeech()
 let needed=missing()
 const songReady=()=>!needed.some(([p])=>p.startsWith('song-tags/') || p.startsWith('sensevoice-onnx/'))
@@ -25,6 +28,12 @@ let sentScenes=0,sceneSave=0,sceneError=false,chooserData,chooserSeq=0,applySpea
 let sentProfile=0,personalEdit=0,personalNote=''
 let offline=available(), probeStatus='', probeSeq=0, download
 let receivedPreferences=false, lastNotice="", noticeTime=0
+let downloadPrefs={hfMirror:false,downloadProxy:'',githubMirror:''}
+let audioDeviceId=String(process.env.JP_TRANSLATE_AUDIO_DEVICE||'').trim().slice(0,300)
+function applyDownload(input={}) {
+  const next=downloadSettings({hfMirror:input.hfMirror===true,downloadProxy:input.downloadProxy||'',githubMirror:input.githubMirror||''},process.env)
+  downloadPrefs={hfMirror:next.hfMirror,hfEndpoint:next.hfEndpoint,downloadProxy:next.downloadProxy,githubMirror:next.githubMirror}
+}
 
 const api = '/api/jp-live-translate'
 let route, dispose, snapshot, closing = false, installing = false, progress = '', notice = '', last = ''
@@ -39,7 +48,11 @@ async function refreshRelations(){
   }finally{if(!closing)status()}
 }
 let shell = 'idle', detachTimer, launchTimer, acceptPcm, toggling = false
-let songMode = 'local', autoOverlay = true, queuedLyrics, deviceMode = 'system'
+let songMode = 'local', autoOverlay = true, deviceMode = 'system'
+function normalizeSongMode(value) {
+  if (value === 'auto' || value === 'netease') return 'netease-cover'
+  return songModes.includes(value) ? value : ''
+}
 let compactInstalled = hasCompact()
 const windows = new Set()
 function attach(res) {
@@ -101,13 +114,15 @@ function status() {
   const detail = {
     windowsReady,localSpeech,songReady:songReady(),speechBackend:s.asr.backend,
     contextLines:s.settings.contextLines??CONTEXT_DEFAULT,
+    audioDeviceId,
+    downloadConfig:downloadPrefs,
     personalRevision:personal.revision, personalEdit, personalNote,
     sceneId:scenes.id,sceneTitle:scenes.title,sceneMessage:scenes.message,sceneError,sceneBusy:scenes.busy,
     sceneRevision:scenes.revision,sceneSave,liveSong:songMode,chooserSeq,receivedPreferences,
     sceneHint:scenes.quiet?scenes.hint(e?.source):'',
     shell, base: origin, active: s.capture.active, asr: s.asr.phase, ready: asrOK, missing: needed.filter(([name])=>!offline.length || !name.startsWith('opus-ja-zh/')).length,
     installed: localInstalled || offline.includes('sakura'), compact:compactInstalled, packs:offline,
-    cloudReady:cloud.enabled, apiModel:cloud.config?.model||'', assist:!!cloud.config?.songAssist, probeStatus, probeSeq,
+    cloudReady:cloud.enabled, apiModel:cloud.config?.model||'', probeStatus, probeSeq,
     captionStyle:{fontSize:s.lyrics.fontSize,sourceSize:s.lyrics.sourceSize,fontColor:s.lyrics.fontColor,
       sourceColor:s.lyrics.sourceColor,backgroundColor:s.lyrics.backgroundColor,backgroundOpacity:s.lyrics.backgroundOpacity,
       clickThrough:s.lyrics.clickThrough,autoOverlay},
@@ -123,6 +138,7 @@ function status() {
     mode: s.settings.captionMode, overlay: s.lyrics.running, song: s.capture.active ? s.song.mode : scenes.songDisabled?'off':songMode, synced: s.song.synced,
     title: s.song.title, artist: s.song.artist, message: s.song.message, level: s.capture.level,
     text: (!s.settings.translate || e?.sound ? e?.source : e?.translation) || '',
+    finalCount: s.finalCount || 0,
     sub: s.settings.translate && e?.translation ? e.source : '', draft: !!e?.draft, pendingText:!e && s.settings.translate && s.translation.pending>0,
     error: s.asr.phase === 'error' ? s.asr.message : s.lyrics.phase === 'error' ? s.lyrics.message :
       s.settings.engine === 'compact' && s.translation.compact.phase === 'error' ? s.translation.compact.message :
@@ -158,7 +174,6 @@ async function applyCaptions(args) {
 }
 
 async function sceneMode() {
-  if(scenes.songDisabled)queuedLyrics=null
   const s=snapshot()
   if(scenes.meeting && !['compact','hy','qwen','sakura'].includes(s.settings.engine))
     await command('engine '+(offline[0]||'source'))
@@ -174,11 +189,10 @@ async function command(cmd) {
     if (toggling) return
     toggling = true
     try {
-      if (sound.session) { await sound.stop(); queuedLyrics = null; return }
+      if (sound.session) { await sound.stop(); return }
       if (s.capture.active) { notice = '请在 Chrome 中停止标签页共享。'; return }
       if (deviceMode === 'system') {
-        await sound.start({songMode, autoOverlay})
-        if (queuedLyrics && !scenes.songDisabled && songMode !== 'off') await songAction('import', { files: queuedLyrics })
+        await sound.start({songMode, autoOverlay, deviceId:audioDeviceId})
         return
       }
       cmd = 'helper'
@@ -197,16 +211,31 @@ async function command(cmd) {
       await post('/settings',{contextLines:value})
   }
   if (cmd === 'input' && !s.capture.active) deviceMode = deviceMode === 'system' ? 'chrome' : 'system'
+  if (cmd.startsWith('audioDevice ') && !s.capture.active) audioDeviceId=cmd.slice(12).trim().slice(0,300)
   if (cmd.startsWith('lines ')) await post('/lyrics/settings',{lines:Number(cmd.slice(6))})
   if (cmd==='sourceLine') await post('/lyrics/settings',{showSource:!s.lyrics.showSource})
   if (cmd === 'autoOverlay') autoOverlay = !autoOverlay
   if (cmd === 'through') await post('/lyrics/settings',{clickThrough:!s.lyrics.clickThrough})
+  if (cmd.startsWith('export ')) {
+    const parts=cmd.slice(7).split(' ')
+    const format=parts[0]
+    if(!['txt','srt'].includes(format) || !parts[1] || parts[1].length>16384) throw Error('导出格式或文件名无效。')
+    const path=Buffer.from(parts[1],'base64').toString('utf8')
+    if(!path || path.length>2048 || path.includes('\u0000')) throw Error('导出路径无效。')
+    const response=await fetch(origin+api+'/state?full=1',{signal:AbortSignal.timeout(6000)})
+    if(!response.ok) throw Error('无法读取本场字幕。')
+    const state=await response.json()
+    const result=exportSubtitles(state.entries,format)
+    if(!result.count) throw Error('本场还没有可导出的双语定稿字幕。')
+    await writeFile(path,result.text,'utf8')
+    notice=`已导出 ${result.count} 条双语字幕（${format.toUpperCase()}）。`
+    status(); return
+  }
   if (cmd.startsWith('opacity ')) await post('/lyrics/settings',{backgroundOpacity:Number(cmd.slice(8))})
   if (!scenes.songDisabled && cmd.startsWith('song ')) {
     const mode = cmd.slice(5)
     if (songModes.includes(mode)) {
       songMode = mode
-      if (mode === 'off') queuedLyrics = null
       if (sound.session) await songAction('mode',{mode})
     }
   }
@@ -217,9 +246,14 @@ async function command(cmd) {
       if(args.captionMode==='live'||args.captionMode==='final')await post('/settings',{captionMode:args.captionMode})
       personal.restore(args.personal)
       scenes.restore(args.scenes,process.env.JP_INITIAL_SCENE)
-      if(songModes.includes(args.song))songMode=args.song
+      const preferredSong=normalizeSongMode(args.song)
+      if(preferredSong)songMode=preferredSong
       await sceneMode()
       if(args.api)cloud.set(cloudSettings(args.api))
+      if(args.download){
+        try{applyDownload(args.download)}
+        catch(e){downloadPrefs={hfMirror:false,downloadProxy:'',githubMirror:''};notice=String(e.message).slice(0,155)}
+      }
       await applyCaptions(args)
       if(Number.isInteger(args.contextLines)&&args.contextLines>=CONTEXT_MIN&&args.contextLines<=CONTEXT_MAX)
         await command('context '+args.contextLines)
@@ -277,14 +311,11 @@ async function command(cmd) {
       cloud.set(null)
       if(s.settings.engine==='cloud') await command('engine '+(compactInstalled?'compact':'source'))
       notice='已清除在线模型配置。'
-    } else if (!scenes.songDisabled && args.action === 'import') {
-      if (songMode === 'off') {
-        songMode='local'
-        if (sound.session) await songAction('mode',{mode:songMode})
-      }
-      queuedLyrics = args.files
-      if (sound.session) await songAction('import',{files:queuedLyrics})
-      else notice='已选择歌词，开始翻译后自动对词。'
+    } else if (args.action==='download'){
+      applyDownload(args)
+      notice='下载设置已保存。'
+    } else if (args.action==='audioDevice'){
+      if(!s.capture.active) audioDeviceId=typeof args.id==='string'?args.id.trim().slice(0,300):''
     } else if (sound.session && args.action === 'search') await songAction('search',{title:args.title})
   }
   if (['startSelected','finish'].includes(cmd) && sound.session) await songAction(cmd)
@@ -324,7 +355,7 @@ async function command(cmd) {
     progress='正在连接下载源…'
     status()
     try{
-      await installPack(id,line=>{progress=line;status()},AbortSignal.any([abort.signal,download.signal]))
+      await installPack(id,line=>{progress=line;status()},AbortSignal.any([abort.signal,download.signal]),undefined,downloadPrefs)
       await post('/settings',{engine:id,translate:true})
       notice='模型已就绪 · '+packs[id].label
     }catch(e){notice=download.signal.aborted?'已暂停下载。再次下载可续传大文件。':String(e.message).slice(0,145)}
@@ -333,7 +364,7 @@ async function command(cmd) {
   if (cmd === 'install' && !s.capture.active) {
     installing = true; download=new AbortController()
     try {
-      await install(line => { progress = line; status() }, AbortSignal.any([abort.signal,download.signal]))
+      await install(line => { progress = line; status() }, AbortSignal.any([abort.signal,download.signal]),undefined,true,downloadPrefs)
       compactInstalled = hasCompact()
       if (compactInstalled && !s.settings.translate) await post('/settings',{engine:'compact', translate:true})
       notice = '模型已就绪，点开始翻译即可。'

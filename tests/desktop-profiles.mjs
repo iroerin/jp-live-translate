@@ -6,6 +6,7 @@ import {setTimeout as pause} from 'node:timers/promises'
 import {createServer} from 'node:http'
 import {readFileSync} from 'node:fs'
 import {resolve} from 'node:path'
+import {pathToFileURL} from 'node:url'
 import assert from 'node:assert/strict'
 const root=resolve(process.env.JP_APP_ROOT||'.')
 const key='fixture-only-x170'
@@ -16,7 +17,8 @@ const mock=createServer((req,res)=>{
   res.end(JSON.stringify({choices:[{message:{content:'测试。'}}]}))
 })
 mock.listen(0,'127.0.0.1');await once(mock,'listening')
-const child=spawn(resolve(root,'runtime/node.exe'),['--max-old-space-size=144','desktop/host.js'],{
+const fixture=pathToFileURL(resolve(root,'tests/netease-mock.mjs')).href
+const child=spawn(resolve(root,'runtime/node.exe'),['--max-old-space-size=144','--import',fixture,'desktop/host.js'],{
   cwd:root,windowsHide:true,env:{...process.env,JP_TRANSLATE_TEST_OFFSCREEN:'1'},stdio:['pipe','pipe','inherit']})
 const closed=once(child,'exit')
 let last,profile
@@ -36,8 +38,10 @@ try {
   const conf={url:'http://127.0.0.1:'+mock.address().port+'/v1',model:'fixture',key}
   const captionStyle={fontSize:38,sourceSize:20,fontColor:'#FFE89C',sourceColor:'#82F0D4',
     backgroundColor:'#142439',backgroundOpacity:48,clickThrough:true,autoOverlay:false}
-  data({action:'preferences',song:'netease-cover',lines:5,showSource:false,engine:'compact',api:conf,captionStyle})
+  // "auto" is a retired mode and must migrate to NetEase cover, not "off".
+  data({action:'preferences',song:'auto',lines:5,showSource:false,engine:'compact',api:conf,captionStyle})
   await wait(s=>s.lines===5 && !s.showSource && s.song==='netease-cover' && s.cloudReady)
+  assert.equal(last.song,'netease-cover')
   assert.deepEqual(last.captionStyle,captionStyle)
   assert.ok(!last.autoOverlay && last.through && last.opacity===48)
   data({action:'captions',lines:4,showSource:false,captionStyle:{...captionStyle,fontSize:50,autoOverlay:true,clickThrough:false}})
@@ -65,8 +69,10 @@ try {
   assert.ok(!hidden.includes('保密的指定译法') && !hidden.includes('この一言です') && !hidden.includes('personalRevision'))
   await personal('forget',{source:'この一言です'})
   assert.equal(profile.rows.length,0)
-  send('song auto');await wait(s=>s.song==='auto')
-  send('song netease');await wait(s=>s.song==='netease')
+  send('song auto');await pause(160);assert.equal(last.song,'netease-cover')
+  send('song netease');await pause(160);assert.equal(last.song,'netease-cover')
+  send('song off');await wait(s=>s.song==='off')
+  send('song local');await wait(s=>s.song==='local')
   send('song netease-cover');await wait(s=>s.song==='netease-cover' && s.wordAttempts===0)
   for (const v of [0,7,-1,1.5,'3'])assert.equal((await sendJson('/lyrics/settings',{lines:v})).status,400)
   for(const n of [1,2,3,4,5,6]){
@@ -131,14 +137,12 @@ try {
     assert.equal(res.status,200)
     return (await res.json()).song
   }
-  const lrc=Array.from({length:6},(_,i)=>{
-    const t='[00:'+String(i*2).padStart(2,'0')+']'
-    return t+'次は第'+(i+1)+'番です\n'+t+'下一站是第'+(i+1)+'站。'
-  }).join('\n')
   assert.equal((await action('mode',{mode:'netease-cover'})).mode,'netease-cover')
-  await action('import',{files:[{title:'テスト案内',lrc}]})
+  const found=await action('search',{title:'テスト案内'})
+  assert.equal(found.results.length,1)
+  assert.equal(found.results[0].title,'テスト案内')
+  const initial=await action('select',{index:0})
   const requests=touched
-  const initial=await action('startSelected')
   assert.ok(initial.synced && initial.lineNumber===1 && initial.lineCount===6)
   for (let i=1;i<=5;i++) {
     const updated=await action('adjust',{delta:2000})
@@ -178,7 +182,8 @@ try {
   console.log('Half-second, one-second, reverse, immediate overlay and stale correction isolation PASS')
   const again=await action('startSelected')
   assert.ok(again.synced && again.elapsed===0 && again.lineNumber===1 && again.duration===18)
-  await action('import',{files:[{title:'別のテスト',lrc}]})
+  const second=await action('search',{title:'別のテスト'})
+  assert.equal(second.results.length,1)
   const swapped=await action('select',{index:0})
   assert.ok(swapped.synced && swapped.title==='別のテスト')
   await pause(1350)
@@ -238,3 +243,29 @@ try {
   child.stdin.end('quit\n');await closed
   mock.closeAllConnections();mock.close()
 }
+
+// A second host process starts with the other retired value ("netease").
+// Compare-with-whitelist behavior is intentional: profiles with old values
+// enable NetEase cover instead of silently turning song assistance off.
+async function migrates(legacy) {
+  const probe=spawn(resolve(root,'runtime/node.exe'),['--max-old-space-size=144','desktop/host.js'],{
+    cwd:root,windowsHide:true,env:{...process.env,JP_TRANSLATE_TEST_OFFSCREEN:'1'},stdio:['pipe','pipe','inherit']})
+  const exited=once(probe,'exit')
+  let state
+  const lines=createInterface({input:probe.stdout})
+  lines.on('line',line=>{state=JSON.parse(line)})
+  const until=async fn=>{
+    for(let i=0;i<175;i++){if(state&&fn(state))return;await pause(50)}
+    throw Error('Legacy song preference timed out: '+legacy+' / '+state?.song)
+  }
+  try {
+    await until(s=>s.ready)
+    probe.stdin.write('data '+Buffer.from(JSON.stringify({action:'preferences',song:legacy,lines:2,showSource:true,engine:'compact'})).toString('base64')+'\n')
+    await until(s=>s.receivedPreferences && s.song==='netease-cover')
+    assert.equal(state.song,'netease-cover')
+  } finally {
+    probe.stdin.end('quit\n');await exited
+  }
+}
+await migrates('netease')
+console.log('Retired song preferences auto and netease migrate to netease-cover PASS')

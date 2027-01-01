@@ -13,7 +13,7 @@ const callbacks = { changed() {}, display() {} }
 const prints = []
 const encoder = new SongSession({ ...callbacks, recognize: async print => { prints.push(print); return null } })
 try {
-  encoder.setMode('netease')
+  encoder.setMode('netease-cover')
   for (let n = 0; n < 12; n++) {
     encoder.requestMatch()
     encoder.feed(randomBytes(32000*8))
@@ -50,7 +50,7 @@ if (existsSync(new URL('../models/song-tags/model.int8.onnx', import.meta.url)))
     lookup:async()=>[{title:song.name,lrc,translationLrc:zh}],
   })
   try {
-    auto.setMode('netease')
+    auto.setMode('netease-cover')
     auto.updateTags({speech:.06,singing:.8,music:.64})
     auto.transcript('ここは東京駅です',1)
     auto.feed(randomBytes(8*32000))
@@ -102,7 +102,7 @@ try {
   assert.equal(track.durationMs,30000)
   assert.deepEqual(track.lines.map(l=>l.chinese),['这里是东京站','我在等电车','下一站是品川'])
   assert.equal(parseLrc({...result,translationLrc:'[00:01]不对应'}).bilingual,false)
-  s.setMode('netease')
+  s.setMode('netease-cover')
   s.updateTags({speech:.04,singing:.8,music:.5})
   s.clock=8000
   s.transcript('ここは東京駅です',1)
@@ -120,14 +120,14 @@ try {
   }
   assert.ok(!s.info().synced && !s.singing)
   s.setMode('off')
-  s.setMode('netease')
+  s.setMode('netease-cover')
   await s.query(print,s.clock,true)
   assert.ok(s.info().synced && !s.info().locating && !s.info().canStart)
   assert.equal(s.info().title,song.name)
   assert.ok(s.transcript('ここは東京駅です',1))
   assert.ok(s.info().synced)
   s.setMode('off')
-  s.setMode('netease')
+  s.setMode('netease-cover')
   await s.search(song.name)
   assert.equal(s.info().results.length,1)
   assert.deepEqual(calls.slice(-2),['/api/search/get/web','/api/song/lyric'])

@@ -55,8 +55,8 @@
   let lyricsPendingOpacity = null
   let lyricsSaveTimer = null
   let lyricsSaving = false
-  let imported = []
   let songBusy = false
+  let songFindOpen = false
   let lastSongs = ''
   const ENGINE_SHORT = { cloud:'在线 API',hy:'混元',qwen:'Qwen3',compact:'本地轻量', lyrics: '双语歌词', sakura: 'Sakura 本地', dsh: 'DSH 模型', bing: 'Bing' }
   const ENGINE_CHIP = { cloud:'在线 API',hy:'CPU 高配',qwen:'GPU 轻量',compact:'轻量 · 本地', sakura: 'Sakura · 本地', dsh: 'DSH 当前模型', bing: 'Bing · 在线', auto: '自动选择' }
@@ -129,7 +129,9 @@
     document.querySelector('#stopBtn span').textContent = '停止翻译'
     document.querySelector('#liveHint').textContent = '保持播放即可，主窗口可以最小化'
     $('autoOverlayRow').hidden = false
-    if(['local','off','auto','netease','netease-cover'].includes(appState.defaultSong)) $('songMode').value=appState.defaultSong
+    let defaultSong=appState.defaultSong
+    if(defaultSong==='auto'||defaultSong==='netease')defaultSong='netease-cover'
+    if(['local','off','netease-cover'].includes(defaultSong)) $('songMode').value=defaultSong
     if (!appState.localInstalled && !appState.translation?.compact?.installed) {
       document.querySelector('.privacy-row span:last-child').textContent = '本地翻译留在本机。在线翻译会将待译文字发给所选服务商。'
     }
@@ -277,7 +279,7 @@
     const supported = !!appState?.song
     const state = isSharing && appState?.capture?.sessionId === sessionId ? appState.song : null
     const active = mode !== 'off' && supported
-    const online = ['auto','netease','netease-cover'].includes(mode)
+    const online = mode === 'netease-cover'
     $('songMode').disabled = !supported || songBusy || starting
     $('songOptions').hidden = !active
     $('songTrack').textContent = active && state?.title ? (state.tentative ? '候选 · ' : '')+[state.title, state.artist].filter(Boolean).join(' · ') : ''
@@ -285,8 +287,7 @@
       ? (appState ? '当前主程序仍是旧版，正常重开 DeepSeek 后即可使用歌回辅助。' : '正在连接…')
       : !active ? '说话时用普通同传，唱歌时可跟随歌词'
       : state?.message || (state?.singing ? '检测到歌声，继续按整句翻译' :
-        (imported.length ? '已选 ' + imported.length + ' 份歌词，等待匹配唱词' :
-          isSharing ? (online ? '正在本机检测歌声' : '导入日文或双语 LRC 后自动匹配唱词') : '开始采集后自动启用'))
+        isSharing ? (online ? '正在本机检测歌声' : '正在本机检测歌声并翻译唱词') : '开始采集后自动启用')
     if (state?.synced) {
       const format=s=>Math.floor(s/60)+':'+String(s%60).padStart(2,'0')
       const locked=state.stage?.startsWith('已锁定 · ') ? state.stage : state.soft?'轻声跟随':'已锁定'
@@ -300,19 +301,17 @@
     } else if (state?.soft) $('songStatus').textContent='轻声或间奏 · 保持歌回'
     $('songStatus').className = 'lyrics-status' + (state?.synced ? ' ready' : '')
     $('songPrivacy').textContent = mode === 'netease-cover'
-      ? '核对混音和伴奏指纹。未命中时仅向网易云发送最多两条本机识别的短句，每条最多 18 字。可能混入其他声音。识曲不发录音，不调用 AI 猜歌。非官方接入。'
-      : mode === 'netease'
-      ? '检测到歌声或手动识曲时，向网易云音乐发送声音指纹，不上传原始音频。查词会用歌曲编号、歌名和歌手，也可能用主播报出的曲名。非官方接入。'
-      : online
-      ? '检测到歌声或点「识曲一次」后，只向 Shazam 发送音频指纹，不上传原始音频。用歌名和歌手向 LRCLIB 查词。歌词按上方引擎翻译。'
-      : '按唱词在导入的歌词里匹配，不发送指纹、不联网查歌。日文歌词按上方引擎翻译。'
+      ? '核对混音和伴奏指纹。未命中时仅向网易云音乐发送最多两条本机识别的日文短句，每条最多 18 字。可能混入其他声音。识曲不发原始录音，非官方接入。'
+      : '只在本机检测歌声并跟随唱词，不发送指纹、不联网识曲。日文唱词按上方引擎翻译。'
     $('songIdentify').hidden = !online || !!state?.synced
     $('songStart').hidden = !state?.canStart && !state?.synced
     $('songIdentify').disabled = !isSharing || !!state?.busy || songBusy
-    $('songLoad').disabled = songBusy
+    $('songToggleFind').hidden = !online
+    $('songToggleFind').disabled = songBusy
+    $('songToggleFind').setAttribute('aria-expanded', songFindOpen ? 'true' : 'false')
     $('songTiming').hidden = !state?.synced
     $('songOffset').textContent = state?.adjustment ? (state.adjustment > 0 ? '提前 ' : '推迟 ') + Math.abs(state.adjustment / 1000).toFixed(1) + ' 秒' : '校时 0.0 秒'
-    $('songSearch').hidden = !online
+    $('songSearch').hidden = !online || !songFindOpen
     $('songFind').disabled = !isSharing || !!state?.busy || songBusy
     const options = active && state?.results || []
     const key = JSON.stringify([options,state?.currentIndex,!!state?.reviewSeconds])
@@ -326,7 +325,7 @@
         btn.className = 'btn btn-quiet btn-compact'
         btn.disabled = state.currentIndex===index && !state.reviewSeconds
         btn.textContent = (btn.disabled ? '当前 · ' : state.currentIndex===index ? '锁定 · ' : state.synced ? '换歌 · ' : '选择 · ') + [track.title, track.artist].filter(Boolean).join(' · ')
-        btn.onclick = () => songAction('select', { index })
+        btn.onclick = () => { songFindOpen = false; $('songQuery').value = ''; renderSong(); songAction('select', { index }) }
         $('songResults').appendChild(btn)
       })
     }
@@ -355,7 +354,8 @@
   $('songMode').addEventListener('change', async () => {
     songError()
     const mode = $('songMode').value
-    if (mode === 'off') { imported = []; $('songQuery').value = '' }
+    songFindOpen = false
+    if (mode === 'off') $('songQuery').value = ''
     renderSong()
     if (isSharing) await songAction('mode', { mode })
   })
@@ -371,27 +371,21 @@
     }
   }
   $('songIdentify').onclick = () => songAction('identify')
-  $('songStart').onclick = () => songAction('startSelected')
+  $('songStart').onclick = () => {
+    songFindOpen = false
+    $('songQuery').value = ''
+    renderSong()
+    songAction('startSelected')
+  }
   $('songFinish').onclick = () => songAction('finish')
   $('songSearch').onsubmit = event => {
     event.preventDefault()
     if (isSharing && !songBusy) void songAction('search', { title: $('songQuery').value.trim() })
   }
-  $('songLoad').onclick = () => $('songFiles').click()
-  $('songFiles').onchange = async () => {
-    const files = Array.from($('songFiles').files || [])
-    $('songFiles').value = ''
-    if (!files.length) return
-    if (files.length > 16 || files.some(f => f.size > 100000) || files.reduce((n, f) => n + f.size, 0) > 750000) {
-      songError('一次最多选择 16 份歌词，每份不超过 100 KB，合计不超过 750 KB。')
-      return
-    }
-    try {
-      imported = await Promise.all(files.map(async f => ({ title: f.name, lrc: await f.text() })))
-      songError()
-      if (isSharing) await songAction('import', { files: imported })
-      renderSong()
-    } catch { songError('未能读取歌词，请使用 UTF-8 编码的 LRC 文件。') }
+  $('songToggleFind').onclick = () => {
+    songFindOpen = !songFindOpen
+    renderSong()
+    if (songFindOpen) $('songQuery').focus()
   }
 
   function setLyricsNotice(text) {
@@ -786,7 +780,6 @@
       const result = await postJson('/capture/register', { sessionId: sid, label: captureLabel, resume: true, songMode: $('songMode').value, autoOverlay: !!appState?.desktop && $('autoOverlay').checked })
       if (result?.ok && sid === sessionId) {
         registrationLost = false
-        if (imported.length && $('songMode').value !== 'off') await songAction('import', { files: imported })
         return true
       }
     } catch (error) {
@@ -866,7 +859,8 @@
     showLive(false)
     if (message) setSetupNotice('local', message)
     lastHistorySignature = ''
-    imported = []; if (!appState?.desktop) $('songMode').value = 'off'; $('songQuery').value = ''; songError()
+    songFindOpen = false
+    if (!appState?.desktop) $('songMode').value = 'off'; $('songQuery').value = ''; songError()
     renderEngine(); renderSong(); renderSubtitles()
   }
 
@@ -887,7 +881,7 @@
       const media = await navigator.mediaDevices.getDisplayMedia({
         video: { displaySurface: 'browser', frameRate: { ideal: 1 } },
         audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, suppressLocalAudioPlayback: false },
-        preferCurrentTab: false, selfBrowserSurface: 'exclude', surfaceSwitching: 'include', systemAudio: appState?.desktop || ['auto','netease','netease-cover'].includes($('songMode').value) ? 'exclude' : 'include',
+        preferCurrentTab: false, selfBrowserSurface: 'exclude', surfaceSwitching: 'include', systemAudio: appState?.desktop || $('songMode').value === 'netease-cover' ? 'exclude' : 'include',
         ...(appState?.desktop ? { monitorTypeSurfaces: 'exclude' } : {}),
       })
       const surface = media.getVideoTracks()[0]?.getSettings?.().displaySurface
@@ -944,7 +938,6 @@
       if (audioTrack.readyState === 'ended') { onTrackEnded(); return }
       resumeAudio()
       showLive(true)
-      if (imported.length && $('songMode').value !== 'off') void songAction('import', { files: imported })
       renderSong()
       updatePipButton()
       startMeter()

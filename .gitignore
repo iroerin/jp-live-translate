@@ -19,6 +19,7 @@
 !/icon.svg
 !/local-resources.js
 !/lyrics-overlay.ps1
+!/subtitle-export.js
 !/recognition.js
 !/translator.js
 !/translation-quality.js
@@ -51,7 +52,6 @@
 !/desktop/notices/onnxruntime.txt
 !/desktop/notices/onnxruntime-third-party.txt
 !/desktop/notices/sherpa-onnx.txt
-!/desktop/notices/shazamio-core.txt
 !/tests/
 /tests/*
 !/tests/standalone-check.mjs
@@ -80,6 +80,7 @@
 !/tests/desktop-profiles.mjs
 !/tests/overlay-test.ps1
 !/tests/netease-test.mjs
+!/tests/netease-mock.mjs
 !/tests/cover-search.mjs
 !/tests/song-position.mjs
 !/tests/song-lock.mjs
@@ -121,9 +122,17 @@
 !/desktop/WindowsSpeech.cs
 !/tests/windows-speech.mjs
 !/desktop/UpdateService.cs
+!/desktop/download.js
+!/desktop/Overlay.cs
+!/desktop/overlay.xaml
 !/tests/update-test.ps1
 !/tests/roster-network-test.mjs
 !/tests/context-test.mjs
 !/tests/live-captions.mjs
 !/tests/translation-quality.mjs
+!/tests/download-test.mjs
+!/tests/audio-test.mjs
+!/tests/export-test.mjs
+!/tests/overlay-native-test.mjs
 !/desktop/notices/ncm-audio-recognize.txt
+!/desktop/notices/undici.txt

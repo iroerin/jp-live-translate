@@ -6,6 +6,7 @@ import { mkdir, unlink, link } from 'node:fs/promises'
 import { pipeline } from 'node:stream/promises'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { CONNECT_TIMEOUT_MS, DOWNLOAD_TIMEOUT_MS, createDownloader } from './download.js'
 
 const project = fileURLToPath(new URL('../', import.meta.url))
 const sense = 'https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/2365baeacb507f821a0c8120fcee3d484dba7a07/'
@@ -30,7 +31,7 @@ export const manifest = [
 ]
 export const missing = (root = project) => manifest.filter(([name]) => !existsSync(join(root, 'models', name)))
 
-export async function install(status, abort, root = project, compact = true) {
+export async function install(status, abort, root = project, compact = true, options = {}) {
   const wanted = missing(root).filter(([p])=>compact || !p.startsWith('opus-ja-zh/'))
   // Avoid mixing the owner's custom tokenizer/model with a partial download.
   for (const group of ['reazon-ja/', 'opus-ja-zh/']) {
@@ -46,35 +47,55 @@ export async function install(status, abort, root = project, compact = true) {
       if (sha.digest('hex') !== hash) throw new Error('现有 ' + group + ' 文件版本不同，请先备份并移走该文件夹后重试。')
     }
   }
+  const downloader = createDownloader(options)
   let i = 0
-  for (const [name, url, expected] of wanted) {
-    const path = join(root, 'models', name)
-    const temp = path + '.' + randomUUID() + '.part'
-    const label = (++i) + '/' + wanted.length + '  ' + name
-    status(label)
-    await mkdir(dirname(path), { recursive: true })
-    try {
-      const signal = AbortSignal.any([abort, AbortSignal.timeout(900000)])
-      const res = await fetch(url, { signal, credentials: 'omit' })
-      if (!res.ok || !res.url.startsWith('https://')) throw new Error('HTTP ' + res.status)
-      const sha = createHash('sha256')
-      let bytes = 0, previous = 0
-      await pipeline(res.body, async function * (stream) {
-        for await (const chunk of stream) {
-          bytes += chunk.length
-          if (bytes > 255000000) throw new Error('文件超出预期大小')
-          sha.update(chunk)
-          if (Date.now() - previous > 480) {
-            status(label + '  ·  ' + Math.ceil(bytes / 1048576) + ' MB')
-            previous = Date.now()
+  try {
+    for (const [name, url, expected] of wanted) {
+      const path = join(root, 'models', name)
+      const label = (++i) + '/' + wanted.length + '  ' + name
+      const candidates = downloader.candidates(url)
+      let lastError = null
+      await mkdir(dirname(path), { recursive: true })
+      for (let index = 0; index < candidates.length; index++) {
+        const temp = path + '.' + randomUUID() + '.part'
+        status(label + (index ? '  ·  切换镜像' : ''))
+        try {
+          const total = AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS)
+          const connect = new AbortController()
+          const timer = setTimeout(() => connect.abort(), CONNECT_TIMEOUT_MS)
+          const signal = AbortSignal.any([abort, total, connect.signal])
+          let res
+          try {
+            res = await downloader.fetch(candidates[index], { signal, credentials: 'omit' })
+          } finally { clearTimeout(timer) }
+          if (!res.ok || !res.url.startsWith('https://')) {
+            await res.body?.cancel().catch(() => {})
+            throw new Error('HTTP ' + res.status)
           }
-          yield chunk
-        }
-      }, createWriteStream(temp, { flags: 'wx' }), { signal })
-      if (sha.digest('hex') !== expected) throw new Error('文件校验不通过')
-      await link(temp, path)
-    } catch (error) {
-      throw new Error(name + '  ·  ' + error.message.slice(0, 90))
-    } finally { await unlink(temp).catch(() => {}) }
-  }
+          const sha = createHash('sha256')
+          let bytes = 0, previous = 0
+          await pipeline(res.body, async function * (stream) {
+            for await (const chunk of stream) {
+              bytes += chunk.length
+              if (bytes > 255000000) throw new Error('文件超出预期大小')
+              sha.update(chunk)
+              if (Date.now() - previous > 480) {
+                status(label + '  ·  ' + Math.ceil(bytes / 1048576) + ' MB')
+                previous = Date.now()
+              }
+              yield chunk
+            }
+          }, createWriteStream(temp, { flags: 'wx' }), { signal })
+          if (sha.digest('hex') !== expected) throw new Error('文件校验不通过')
+          await link(temp, path)
+          lastError = null
+          break
+        } catch (error) {
+          lastError = error
+          if (abort.aborted) throw new Error(name + '  ·  已取消')
+        } finally { await unlink(temp).catch(() => {}) }
+      }
+      if (lastError) throw new Error(name + '  ·  ' + String(lastError.message || lastError).slice(0, 90))
+    }
+  } finally { await downloader.close() }
 }

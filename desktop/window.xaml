@@ -266,7 +266,7 @@
             <Button x:Name="SongMode" Style="{StaticResource PickerButton}" Content="本机检测"/>
             <Button x:Name="StartSong" Style="{StaticResource Quiet}" Content="从首句跟词" Visibility="Collapsed"/>
             <Button x:Name="Identify" Style="{StaticResource Quiet}" Content="识曲一次"/>
-            <Button x:Name="Import" Style="{StaticResource Quiet}" Content="导入 LRC"/>
+            <Button x:Name="ToggleFind" Style="{StaticResource Quiet}" Content="手动搜歌" Visibility="Collapsed" ToolTip="展开或收起按歌名查歌词"/>
           </StackPanel>
           <TextBlock x:Name="Detail" VerticalAlignment="Center" FontSize="13" Foreground="#AAF0DC" FontWeight="DemiBold" Text="歌回辅助" TextTrimming="CharacterEllipsis"/>
         </DockPanel>
@@ -306,12 +306,15 @@
       </StackPanel>
     </Border>
     <Grid Grid.Row="8">
-      <Button x:Name="Folder" Style="{StaticResource Quiet}" HorizontalAlignment="Left" Margin="-8,0,0,0">
-        <StackPanel Orientation="Horizontal">
-          <TextBlock Text="&#xE8B7;" FontFamily="Segoe MDL2 Assets" FontSize="13" Margin="0,2,7,0"/>
-          <TextBlock Text="模型文件夹"/>
-        </StackPanel>
-      </Button>
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
+        <Button x:Name="Folder" Style="{StaticResource Quiet}" Margin="-8,0,0,0">
+          <StackPanel Orientation="Horizontal">
+            <TextBlock Text="&#xE8B7;" FontFamily="Segoe MDL2 Assets" FontSize="13" Margin="0,2,7,0"/>
+            <TextBlock Text="模型文件夹"/>
+          </StackPanel>
+        </Button>
+        <Button x:Name="Export" Content="导出字幕" Style="{StaticResource Quiet}" Foreground="#80E4CF" IsEnabled="False" ToolTip="将本场定稿字幕导出为双语 TXT 或 SRT"/>
+      </StackPanel>
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
         <Button x:Name="Scenes" Content="场景 · 通用直播" Style="{StaticResource Quiet}" Foreground="#80E4CF" ToolTip="选择场景包、更新主播名单或导入自定义词表"/>
         <Button x:Name="Personal" Content="个人学习 · 关" Foreground="#B3C5FF" Style="{StaticResource Quiet}" ToolTip="跨场学习和修正常用译法"/>

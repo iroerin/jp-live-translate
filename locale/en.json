@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Japanese Live Translate",
-    "description": "Japanese captions with Simplified Chinese translation for a selected Chrome tab. Includes live drafts, final captions, a floating window and optional timed lyrics.",
-    "detail": "Speech recognition runs locally. Stable captions show finalized lines by default. Choose lightweight local translation, Sakura, the current DSH model or Bing. Local translation can switch to CPU or pause under memory pressure. Import timed LRC files or opt in to online song matching in the capture helper. Choose NetEase Cloud Music, or Shazam with LRCLIB. Matching sends fingerprints. Timed text lookup uses song IDs, titles or artists. In NetEase cover mode, up to two short Japanese phrases may be sent to NetEase after a fingerprint miss. The overlay can show Japanese below each translation. Bilingual lines use the supplied translation directly."
+    "description": "Japanese captions with Simplified Chinese translation from Windows system playback or a Chrome / Edge tab. Includes live drafts, final captions, a floating window and optional NetEase cover song assistance.",
+    "detail": "Speech recognition runs locally. Stable captions show finalized lines by default. Choose lightweight local translation, local LLM speech translation or an online API. Local translation can switch to CPU or pause under memory pressure. Song assistance in the capture helper is off by default. Choose local-only singing captions or opt in to NetEase cover mode for online matching and lyric lookup. Matching sends a locally generated audio fingerprint; after a miss, up to two short Japanese phrases may be sent to NetEase. The overlay can show Japanese below each translation. Bilingual lyrics use the supplied translation directly."
   }
 }

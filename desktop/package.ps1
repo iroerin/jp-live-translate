@@ -27,17 +27,15 @@ function Copy-ReleaseFile([string]$relative) {
 }
 $files = @($exe, 'package.json','index.js','asr-worker.js','recognition.js','local-resources.js',
     'audio-worklet.js','song-worker.js','song-backing.js','song-catalog.js','song-session.js','song-lines.js','cover-match.js','sound-events.js','speech-context.js','personal.js','translator.js',
-    'captioning.js','translation-quality.js','lyrics-overlay.ps1','helper.js','helper.html','helper.css','icon.svg','README.md',
-    'desktop\host.js','desktop\scenes.js','desktop\rosters.js','desktop\models.js',
+    'captioning.js','translation-quality.js','subtitle-export.js','lyrics-overlay.ps1','helper.js','helper.html','helper.css','icon.svg','README.md',
+    'desktop\host.js','desktop\scenes.js','desktop\rosters.js','desktop\models.js','desktop\download.js',
     'packs\live.json','packs\niji.json','packs\holo.json','packs\vtuber.json','packs\vspo.json','packs\study.json','packs\meeting.json','desktop\system-audio.js','desktop\cloud.js','desktop\offline.js','desktop\unpack.py','compact.js','compact-worker.py',
     'runtime\WindowsSpeech.exe','windows-speech.js','runtime\wasapi\SystemAudio.exe','runtime\wasapi\NAudio.Core.dll','runtime\wasapi\NAudio.Wasapi.dll',
     'runtime\netease\afp.wasm','runtime\netease\sandbox.bundle.cjs','desktop\notices\ncm-audio-recognize.txt',
     'desktop\notices\naudio.txt','desktop\notices\ctranslate2.txt','desktop\notices\sentencepiece.txt',
     "desktop\$help",'runtime\node.exe','runtime\ResourceWatch.exe',
     'desktop\notices\node.txt','desktop\notices\onnxruntime.txt','desktop\notices\sherpa-onnx.txt',
-    'desktop\notices\shazamio-core.txt','desktop\notices\onnxruntime-third-party.txt',
-    'node_modules\shazamio-core\package.json','node_modules\shazamio-core\node\shazamio-core.js',
-    'node_modules\shazamio-core\node\shazamio-core_bg.wasm')
+    'desktop\notices\onnxruntime-third-party.txt','desktop\notices\undici.txt')
 foreach ($file in $files) { Copy-ReleaseFile $file }
 foreach ($module in @('sherpa-onnx-node','sherpa-onnx-win-x64')) {
     $dir = "node_modules\$module"
@@ -45,6 +43,12 @@ foreach ($module in @('sherpa-onnx-node','sherpa-onnx-win-x64')) {
         $_.Name -eq 'package.json' -or $_.Extension -in '.js','.dll','.node'
     } | ForEach-Object { Copy-ReleaseFile "$dir\$($_.Name)" }
 }
+$undici = 'node_modules\undici'
+Copy-ReleaseFile "$undici\package.json"
+Copy-ReleaseFile "$undici\index.js"
+Get-ChildItem -LiteralPath "$undici\lib" -Recurse -File | Where-Object {
+    $_.Extension -in '.js','.json','.md' -or $_.Name -eq 'LICENSE'
+} | ForEach-Object { Copy-ReleaseFile $_.FullName.Substring($root.Length + 1) }
 # Restrict the embedded Python runtime to the signed upstream archive and
 # package files recorded in the four pinned wheels. Skip tests, caches and tools.
 Add-Type -AssemblyName System.IO.Compression.FileSystem

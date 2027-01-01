@@ -70,11 +70,9 @@
         </div>
         <div class="translation-select">
           <select id="songMode" class="engine-select caption-mode-select" aria-label="歌回辅助模式">
-            <option value="off">关闭 · 普通同传</option>
-            <option value="local">本机检测 · 可导入 LRC</option>
-            <option value="netease-cover">网易云 · 翻唱（指纹＋唱词）</option>
-            <option value="netease">网易云 · 指纹</option>
-            <option value="auto">Shazam · LRCLIB 查词</option>
+            <option value="netease-cover">网易云 · 翻唱（推荐）</option>
+            <option value="local">仅本机 · 不识曲</option>
+            <option value="off">歌回关闭</option>
           </select>
         </div>
       </div>
@@ -83,8 +81,6 @@
         <div class="song-tools">
           <button id="songIdentify" type="button" class="btn btn-quiet btn-compact">识曲一次</button>
           <button id="songStart" type="button" class="btn btn-quiet btn-compact" hidden>从首句跟词</button>
-          <button id="songLoad" type="button" class="btn btn-quiet btn-compact">导入 LRC</button>
-          <input type="file" id="songFiles" accept=".lrc,.txt" multiple hidden>
           <div id="songTiming" class="song-tools" hidden>
             <button id="songAdvanceOne" type="button" class="btn btn-quiet btn-compact">提前 1 秒</button>
             <button id="songAdvance" type="button" class="btn btn-quiet btn-compact">提前 0.5 秒</button>
@@ -94,7 +90,8 @@
             <button id="songReset" type="button" class="btn btn-quiet btn-compact">归零</button>
             <button id="songFinish" type="button" class="btn btn-quiet btn-compact">回到杂谈</button>
           </div>
-          <form id="songSearch" class="song-tools">
+          <button id="songToggleFind" type="button" class="btn btn-quiet btn-compact" aria-expanded="false" aria-controls="songSearch">手动搜歌</button>
+          <form id="songSearch" class="song-tools" hidden>
             <input id="songQuery" maxlength="120" placeholder="找歌或换歌，输入歌名" aria-label="歌名" autocomplete="off">
             <button class="btn btn-quiet btn-compact" type="submit" id="songFind">查歌词</button>
           </form>

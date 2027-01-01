@@ -8,20 +8,17 @@ importers:
 
   .:
     dependencies:
-      shazamio-core:
-        specifier: 1.3.1
-        version: 1.3.1
       sherpa-onnx-node:
         specifier: 1.13.8
         version: 1.13.8
       sherpa-onnx-win-x64:
         specifier: 1.13.8
         version: 1.13.8
+      undici:
+        specifier: 8.14.1
+        version: 8.14.1
 
 packages:
-
-  shazamio-core@1.3.1:
-    resolution: {integrity: sha512-wzYxaL+Tzj4hv5UO1kCbJSjnL02rfcPqxtklf2vg1ykwE1U/FXpB83SRTS4/0OU2uTcVcvQN+xTqzwZQl4CIMg==}
 
   sherpa-onnx-darwin-arm64@1.13.8:
     resolution: {integrity: sha512-FPNgJMgnWVl/KhRTIhG3KL3A4Om63Rn4YKXc9/uHY7SzLcvqLJLc/h7UBWJwduXvv7K18t5NpxHR6XgXn4sjWw==}
@@ -56,9 +53,11 @@ packages:
     cpu: [x64]
     os: [win32]
 
-snapshots:
+  undici@8.14.1:
+    resolution: {integrity: sha512-mZ8eZekRw1Cv94xAigmXNwZJqvLz8VSt4w61TYkf61twqjTMog818vNzOIbnnuUeyWE5VrKQHG3607WVwRHEGQ==}
+    engines: {node: '>=22.19.0'}
 
-  shazamio-core@1.3.1: {}
+snapshots:
 
   sherpa-onnx-darwin-arm64@1.13.8:
     optional: true
@@ -85,3 +84,5 @@ snapshots:
     optional: true
 
   sherpa-onnx-win-x64@1.13.8: {}
+
+  undici@8.14.1: {}

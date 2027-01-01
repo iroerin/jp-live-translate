@@ -145,10 +145,12 @@ assert.ok(late.requests.length>0)
 late.s.finish()
 await late.advance(10,chat)
 assert.ok(!late.s.current && !late.s.singing && !late.s.backingTask)
-const privacy=scenario({mode:'netease',back:()=>unrelated})
+const privacy=scenario({mode:'netease-cover',back:()=>unrelated})
 await before(privacy)
 await privacy.advance(28,song,i=>{if (i%3===0) privacy.s.transcript(long,1)})
-assert.equal(privacy.asked.length,0)
+// The only online mode is NetEase cover: after a fingerprint miss it may send
+// one bounded lyric lookup, and must not lock onto an unrelated backing hit.
+assert.equal(privacy.asked.length,1)
 assert.ok(!privacy.s.current)
 privacy.s.setMode('off')
 
@@ -177,7 +179,7 @@ if (existsSync(new URL('../models/song-tags/model.int8.onnx',import.meta.url))) 
   const ids=[]
   const real=new SongSession({changed(){},display(){},recognize:async p=>{ids.push(p.rawdata);return null}})
   try {
-    real.setMode('netease')
+  real.setMode('netease-cover')
     real.updateTags(song)
     real.feed(mix.subarray(0,96000),false,side.subarray(0,96000))
     real.updateTags(song)

@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Markup;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -16,7 +17,7 @@ using System.Runtime.InteropServices;
 
 [assembly:System.Reflection.AssemblyTitle("日语同传")]
 [assembly:System.Reflection.AssemblyProduct("JP Live Translate")]
-[assembly:System.Reflection.AssemblyVersion("1.0.0.0")]
+[assembly:System.Reflection.AssemblyVersion("1.0.1.0")]
 
 internal static partial class DesktopApp {
     static readonly string root = AppDomain.CurrentDomain.BaseDirectory;
@@ -26,6 +27,7 @@ internal static partial class DesktopApp {
     static Process service;
     static bool closing, rendering, hasSakura, light, active, online;
     static bool windowsReady;
+    static bool findOpen, findAvailable, lastActive, lastSynced;
     static int contextLines=3;
     static ContextMenu openPicker;
     static string pickerClosedTarget="";
@@ -33,12 +35,23 @@ internal static partial class DesktopApp {
     static string lastResults = "";
     static Application app;
     static string lastError = "";
+    const int HOTKEY_THROUGH=1, HOTKEY_OVERLAY=2;
+    const uint MOD_CONTROL=0x0002, MOD_SHIFT=0x0004, MOD_NOREPEAT=0x4000;
+    const string ACTIVATION_EVENT=@"Local\JP-Live-Translate-Show";
+    static HwndSource hotkeySource;
+    static IntPtr hotkeyHwnd=IntPtr.Zero;
+    static EventWaitHandle activationEvent;
+    static Thread activationThread;
+    static System.Windows.Forms.NotifyIcon tray;
+    static System.Windows.Forms.ToolStripMenuItem trayCaptureItem;
     static string file(string path) { return Path.Combine(root, path); }
     static T field<T>(string name) where T:class { return (T)view.FindName(name); }
     static void label(string name, string text) { field<TextBlock>(name).Text = text; }
     static Button button(string name) { return field<Button>(name); }
     static Brush paint(string color) { return (Brush)new BrushConverter().ConvertFromString(color); }
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int key, ref int flag, int size);
+    [DllImport("user32.dll", SetLastError=true)] static extern bool RegisterHotKey(IntPtr hwnd, int id, uint modifiers, uint vk);
+    [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr hwnd, int id);
 
     static string trackTime(int seconds) {
         return (seconds/60).ToString("00")+":"+(seconds%60).ToString("00");
@@ -50,7 +63,7 @@ internal static partial class DesktopApp {
         Func<string,bool> yes = key => d.ContainsKey(key) && Object.Equals(d[key], true);
         active = yes("active");
         bool covers = text("song") == "netease-cover";
-        online = covers || text("song") == "auto" || text("song") == "netease";
+        online = covers;
         hasSakura = yes("installed");
         light = yes("compact");
         bool native = yes("native"), system = text("deviceMode") == "system";
@@ -61,6 +74,11 @@ internal static partial class DesktopApp {
         refreshModels(d);
         refreshPersonal(d);
         refreshScenes(d);
+        bool songSynced=yes("synced");
+        findAvailable = covers && system && !quietScene && yes("songReady");
+        if (!findAvailable) findOpen=false;
+        if ((lastActive && !active) || (!lastSynced && songSynced)) findOpen=false;
+        lastActive=active;lastSynced=songSynced;
         string engine = text("translation") == "compact" ? "CPU 轻量 · OPUS" : text("translation") == "source" ? "仅日文" : text("translation") == "bing" ? "Bing 在线翻译" :
             text("translation") == "cloud" ? "在线 API · " + trimModel(text("apiModel")) :
             modelLabel(text("translation")) + (text("local") == "ready" ? " · " + text("device").ToUpperInvariant() :
@@ -96,9 +114,16 @@ internal static partial class DesktopApp {
         button("Input").Content = system ? "音源 · 系统播放声" : "音源 · Chrome 标签页";
         button("Translate").Content = modelLabel(text("translation"));
         button("Translate").IsEnabled = button("Models").IsEnabled = !downloading;
+        if(trayCaptureItem!=null)trayCaptureItem.Text=active?"停止翻译":"开始翻译";
         button("CaptionPanel").IsEnabled=!downloading;
         button("Overlay").Content=yes("overlay")?"收起字幕":"显示字幕";
         button("Clear").IsEnabled = hasText && !downloading;
+        int finalCount=0;
+        if(d.ContainsKey("finalCount"))int.TryParse(text("finalCount"),out finalCount);
+        button("Export").IsEnabled = finalCount>0 && !downloading;
+        button("Export").ToolTip = finalCount>0
+            ? "导出本场 "+finalCount+" 条双语定稿字幕为 TXT 或 SRT"
+            : "本场还没有可导出的双语定稿字幕";
         button("Input").IsEnabled = !active && !downloading && !yes("tabWindow");
         button("Capture").IsEnabled = ready && !downloading && (native || !active && !yes("tabWindow")) && text("shell") != "opening";
         button("Capture").Content = native ? "停止翻译" : active || yes("tabWindow") ? "请在标签页操作" :
@@ -106,12 +131,14 @@ internal static partial class DesktopApp {
         button("Capture").Background = paint(native ? "#B54C67" : "#69E3C7");
         button("Capture").Foreground = paint(native ? "#FFFFFF" : "#082D2A");
         button("Mode").IsEnabled = button("Overlay").IsEnabled = !downloading && ready;
-        button("SongMode").Content = (covers ? "网易云 · 翻唱" : text("song") == "netease" ? "网易云 · 指纹" : online ? "Shazam 识曲" : text("song") == "off" ? "歌回关闭" : "仅本机 · 不识曲");
+        button("SongMode").Content = covers ? "网易云 · 翻唱" : text("song") == "off" ? "歌回关闭" : "仅本机 · 不识曲";
         button("Identify").IsEnabled = button("Find").IsEnabled = online && native && !yes("songBusy");
-        button("SongMode").IsEnabled = button("Import").IsEnabled = system && !downloading;
+        button("SongMode").IsEnabled = system && !downloading;
         button("Identify").Visibility = online && system && !yes("synced") ? Visibility.Visible : Visibility.Collapsed;
         button("StartSong").Visibility = native && yes("canStart") ? Visibility.Visible : Visibility.Collapsed;
-        field<DockPanel>("FindRow").Visibility = online && system ? Visibility.Visible : Visibility.Collapsed;
+        button("ToggleFind").Visibility = findAvailable ? Visibility.Visible : Visibility.Collapsed;
+        button("ToggleFind").IsEnabled = findAvailable && !yes("songBusy") && !downloading;
+        field<DockPanel>("FindRow").Visibility = findAvailable && findOpen ? Visibility.Visible : Visibility.Collapsed;
         field<StackPanel>("Timing").Visibility = yes("synced") && native ? Visibility.Visible : Visibility.Collapsed;
         int offset=Convert.ToInt32(d["adjustment"]);
         label("Offset",(offset==0?"校时 ":offset>0?"提前 ":"推迟 ")+(Math.Abs(offset)/1000.0).ToString("0.0",System.Globalization.CultureInfo.InvariantCulture)+" 秒");
@@ -158,16 +185,15 @@ internal static partial class DesktopApp {
         field<TextBlock>("Headline").ToolTip = text("title");
         string help = !ready ? "下载语音和本地翻译模型后即可使用，已有文件会保留。" :
             !system ? "标签页模式请在 Chrome 分享页面调整歌回与字幕设置。" :
-            covers ? "开唱后自动核对混音和伴奏，认错时可搜索歌名或从候选中换歌。未命中时最多用两句日文向网易云找歌。" :
-            online ? "开唱后自动匹配音频指纹。直播翻唱可切换「网易云 · 翻唱」，也可以按歌名查词。" :
-            text("song")=="off" ? "已关闭歌声检测。可以切回本机检测，或开启联网识曲。" :
-            "当前只检测歌声和翻译唱词。点「仅本机 · 不识曲」可选网易云翻唱识别。";
+            covers ? "开唱后自动核对混音和伴奏；认错时可点「手动搜歌」按歌名查词，或从候选中换歌。未命中时最多用两句日文向网易云找歌。" :
+            text("song")=="off" ? "已关闭歌回辅助。可切换「网易云 · 翻唱」或「仅本机 · 不识曲」。" :
+            "当前只检测歌声和翻译唱词。需要识曲时可切换「网易云 · 翻唱」。";
         if (active && text("song") != "off" && text("message").Length > 0) help = text("message");
-        button("SongMode").Visibility=button("Import").Visibility=quietScene||!yes("songReady")?Visibility.Collapsed:Visibility.Visible;
+        button("SongMode").Visibility=quietScene||!yes("songReady")?Visibility.Collapsed:Visibility.Visible;
         if(!yes("songReady") && ready){
             detail=usingWindows?"Windows 日语识别":"日语识别";
             help="直接听取已选音源。需要歌回辅助时，请先下载所需模型。";
-            button("Identify").Visibility=field<DockPanel>("FindRow").Visibility=Visibility.Collapsed;
+            button("Identify").Visibility=Visibility.Collapsed;
         }
         if(quietScene){
             detail=meetingScene?"日企会议  ·  仅本机":"学习提示";
@@ -261,16 +287,59 @@ internal static partial class DesktopApp {
         item.Click += (s,e) => send(cmd);m.Items.Add(item);
     }
     static void onlineChoice(ContextMenu m, string label, string mode, string description) {
-        var item = new MenuItem{Header=label,Tag=mode=="netease-cover"?"指纹 + 唱词":mode=="netease"?"仅指纹":"LRCLIB",IsChecked=songOption==mode,Padding=new Thickness(10,6,12,6)};
+        var item = new MenuItem{Header=label,Tag="网易云音乐",IsChecked=songOption==mode,Padding=new Thickness(10,6,12,6)};
         item.Click += (s,e) => {
             if (songOption==mode) return;
             string privacy=description+"\n\n歌曲识别不上传原始音频。系统播放声可能混入其他应用。此选择会保存在本机。";
-            if (MessageBox.Show(window,privacy,"开启联网识曲",MessageBoxButton.OKCancel,MessageBoxImage.Information)==MessageBoxResult.OK)
+            if (MessageBox.Show(window,privacy,"开启网易云 · 翻唱",MessageBoxButton.OKCancel,MessageBoxImage.Information)==MessageBoxResult.OK)
                 send("song "+mode);
         };
         m.Items.Add(item);
     }
+    static ContextMenu songMenu() {
+        var m = picker("SongMode");
+        onlineChoice(m,"网易云 · 翻唱（推荐）","netease-cover",
+            "开唱后，将本机生成的混音和伴奏指纹，以及未命中时最多两条本机识别的日文短句（每条最多 18 个字），发送到网易云音乐用于识曲与查词。此为非官方接入。");
+        choice(m,"仅本机 · 不识曲","song local",true,"离线转写");
+        choice(m,"歌回关闭","song off",true);
+        return stylePicker(m);
+    }
+    static void submitSearch() {
+        sendData(new {action="search",title=field<TextBox>("Query").Text});
+    }
+    static void toggleFind() {
+        if(!findAvailable) return;
+        findOpen=!findOpen;
+        field<DockPanel>("FindRow").Visibility=findOpen?Visibility.Visible:Visibility.Collapsed;
+        if(findOpen){
+            var query=field<TextBox>("Query");
+            query.Focus();
+            Keyboard.Focus(query);
+        }
+    }
+    static void exportSubtitles() {
+        if(!button("Export").IsEnabled) return;
+        var dlg=new Microsoft.Win32.SaveFileDialog {
+            Title="导出本场字幕",
+            Filter="纯文本双语字幕 (*.txt)|*.txt|SRT 双语字幕 (*.srt)|*.srt",
+            FilterIndex=1, AddExtension=false, OverwritePrompt=false,
+            FileName="日语同传-"+DateTime.Now.ToString("yyyyMMdd-HHmm")
+        };
+        if(dlg.ShowDialog(window)!=true) return;
+        // AddExtension/DefaultExt on WPF's SaveFileDialog appends .txt even
+        // when the user picked the SRT filter. Decide from the chosen filter,
+        // while still respecting an explicitly typed .txt or .srt extension.
+        string selected=dlg.FilterIndex==2?"srt":"txt";
+        string ext=Path.GetExtension(dlg.FileName).ToLowerInvariant();
+        bool explicitExtension=ext==".txt"||ext==".srt";
+        string format=explicitExtension?ext.Substring(1):selected;
+        string path=explicitExtension?dlg.FileName:dlg.FileName+"."+format;
+        if(File.Exists(path) && MessageBox.Show(window,"文件已存在：\n"+path+"\n\n是否覆盖？","导出本场字幕",
+            MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes) return;
+        send("export "+format+" "+Convert.ToBase64String(Encoding.UTF8.GetBytes(path)));
+    }
     static void wire() {
+        button("Export").Click += (s,e) => exportSubtitles();
         button("Context").Click+=(s,e)=>togglePicker("Context",contextMenu);
         button("Scenes").Click+=(s,e)=>showScenes();
         button("Presenter").Click+=(s,e)=>chooseSpeaker();
@@ -290,40 +359,20 @@ internal static partial class DesktopApp {
         button("DelayOne").Click += (s,e) => send("adjust -1000");
         button("ResetTiming").Click += (s,e) => send("adjust 0");
         button("Translate").Click += (s,e) => modelMenu();
-        button("SongMode").Click += (s,e) => togglePicker("SongMode",() => {
-            var m = picker("SongMode");
-            choice(m,"本机检测歌声", "song local",true,"离线转写");
-            onlineChoice(m,"网易云 · 翻唱","netease-cover",
-                "开唱后向网易云音乐发送混音和伴奏指纹。未命中时，每次最多发送两条本机识别的日文短句，每条最多 18 个字。查词使用歌曲编号、歌名、歌手或报出的曲名。此模式不调用 AI 猜歌，识曲仅使用网易云。非官方接入。");
-            onlineChoice(m,"网易云 · 指纹","netease",
-                "检测到歌声或手动识曲时，将本机生成的混音和伴奏指纹发送到网易云音乐。查词会使用歌曲编号、歌名、歌手或主播报出的曲名。此为非官方接入。");
-            onlineChoice(m,"Shazam 识曲","auto",
-                "检测到歌声或手动识曲时，向 Shazam 发送混音和伴奏指纹。用识别出的歌名、歌手或主播明确报出的曲名向 LRCLIB 查词。");
-            choice(m,"关闭歌回辅助", "song off",true);
-            return stylePicker(m);
-        });
-        button("Find").Click += (s,e) => sendData(new {action="search",title=field<TextBox>("Query").Text});
+        button("SongMode").Click += (s,e) => togglePicker("SongMode",songMenu);
+        button("ToggleFind").Click += (s,e) => toggleFind();
+        button("Find").Click += (s,e) => submitSearch();
+        field<TextBox>("Query").KeyDown += (s,e) => {
+            if(e.Key==Key.Enter){e.Handled=true;submitSearch();}
+        };
         field<ComboBox>("Results").SelectionChanged += (s,e) => {
             int i = field<ComboBox>("Results").SelectedIndex;
             if (!rendering && i > 0) {
                 field<ComboBox>("Results").SelectedIndex=0;
+                findOpen=false;
+                field<DockPanel>("FindRow").Visibility=Visibility.Collapsed;
                 send("select "+(i-1));
             }
-        };
-        button("Import").Click += (s,e) => {
-            var dlg = new Microsoft.Win32.OpenFileDialog {Filter="LRC 歌词|*.lrc;*.txt",Multiselect=true};
-            if (dlg.ShowDialog(window)!=true) return;
-            try {
-                var files = new List<object>();
-                long total=0;
-                foreach (string path in dlg.FileNames) {
-                    long size = new FileInfo(path).Length;
-                    total += size;
-                    if (size>100000 || total>750000 || files.Count>=16) throw new Exception("一次最多 16 份歌词，单份 100 KB，合计 750 KB。");
-                    files.Add(new {title=Path.GetFileName(path),lrc=File.ReadAllText(path,new UTF8Encoding(false,true))});
-                }
-                sendData(new {action="import",files=files});
-            } catch(Exception ex){MessageBox.Show(window,ex.Message,"歌词导入");}
         };
         button("Mode").Click += (s,e) => send("mode");
         button("Clear").Click += (s,e) => send("clear");
@@ -364,6 +413,27 @@ internal static partial class DesktopApp {
         render(domestic.Result);
         if (!online || songOption!="netease-cover" || !button("SongMode").Content.ToString().Contains("翻唱"))
             throw new Exception("Domestic provider unavailable");
+        if (normalizeSong("auto")!="netease-cover" || normalizeSong("netease")!="netease-cover"
+            || normalizeSong("off")!="off" || normalizeSong("local")!="local"
+            || normalizeSong("netease-cover")!="netease-cover" || normalizeSong("unknown")!="local")
+            throw new Exception("Legacy song preference migration failed");
+        var songList=songMenu();
+        string[] songLabels={"网易云 · 翻唱（推荐）","仅本机 · 不识曲","歌回关闭"};
+        if(songList.Items.Count!=3) throw new Exception("Song menu must contain exactly three modes");
+        for(int i=0;i<songLabels.Length;i++)
+            if(((MenuItem)songList.Items[i]).Header.ToString()!=songLabels[i])
+                throw new Exception("Song menu label mismatch: "+((MenuItem)songList.Items[i]).Header);
+        if(!button("ToggleFind").IsEnabled || button("ToggleFind").Visibility!=Visibility.Visible
+            || field<DockPanel>("FindRow").Visibility!=Visibility.Collapsed
+            || button("ToggleFind").FocusVisualStyle!=null || button("Find").FocusVisualStyle!=null)
+            throw new Exception("Manual song search must start collapsed and available");
+        button("ToggleFind").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(!findOpen || field<DockPanel>("FindRow").Visibility!=Visibility.Visible)
+            throw new Exception("Manual song search did not expand");
+        button("ToggleFind").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(findOpen || field<DockPanel>("FindRow").Visibility!=Visibility.Collapsed)
+            throw new Exception("Manual song search did not collapse");
+        button("ToggleFind").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Action<string> capture=suffix=>{
             view.Measure(new Size(682,652)); view.Arrange(new Rect(0,0,682,652)); view.UpdateLayout();
             var pixels=checkBitmap(682,652); pixels.Render(view);
@@ -391,6 +461,8 @@ internal static partial class DesktopApp {
         songCheck["results"]=new [] {new {title="夜空のポスト",artist="示例"},new {title="紙の翼",artist=""}};
         songCheck["reviewSeconds"]=24;
         render(json.Serialize(songCheck));
+        if(findOpen || field<DockPanel>("FindRow").Visibility!=Visibility.Collapsed)
+            throw new Exception("Manual song search did not fold after a song was selected");
         if(!field<TextBlock>("Detail").Text.Contains("试跟  24 秒") || !button("ResetTiming").IsEnabled)
             throw new Exception("Trial follow display failed");
         capture(".trial.png");
@@ -412,7 +484,11 @@ internal static partial class DesktopApp {
         render(json.Serialize(songCheck)); capture(".next.png");
         if(field<TextBlock>("Offset").Text!="推迟 1.0 秒" || !field<TextBlock>("Detail").Text.Contains("16 / 48"))
             throw new Exception("Song line progression or nudge failed");
+        button("ToggleFind").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(!findOpen) throw new Exception("Manual song search could not reopen");
         render(domestic.Result);
+        if(findOpen || field<DockPanel>("FindRow").Visibility!=Visibility.Collapsed)
+            throw new Exception("Manual song search did not fold when translation stopped");
         if(view.FindName("Speech")!=null)throw new Exception("Unexpected speech selector");
         var modelList=makeModelMenu();
         modelList.Measure(new Size(380,460));modelList.Arrange(new Rect(0,0,modelList.DesiredSize.Width,modelList.DesiredSize.Height));modelList.UpdateLayout();
@@ -451,6 +527,30 @@ internal static partial class DesktopApp {
         checkPersonalControl();
         checkScenes(output);
         ViewerSetup.check(output);
+        // Focus can only be verified by a real presentation source. The
+        // off-screen probe window is shown after all screenshot checks so it
+        // cannot affect their layout or rendered pixels.
+        var probeWindow=new Window{Content=view,Width=742,Height=724,Left=-20000,Top=-20000,
+            ShowInTaskbar=false,WindowStyle=WindowStyle.None,WindowStartupLocation=WindowStartupLocation.Manual};
+        window=probeWindow;
+        try {
+            var probeState=json.Deserialize<Dictionary<string,object>>(domestic.Result);
+            probeState["song"]="netease-cover";probeState["songReady"]=true;probeState["deviceMode"]="system";
+            probeState["quietScene"]=false;probeState["active"]=true;probeState["synced"]=false;
+            render(json.Serialize(probeState));
+            probeState["active"]=false;render(json.Serialize(probeState));
+            probeWindow.Show();
+            probeWindow.Activate();
+            if(!findAvailable) throw new Exception("Manual song search unavailable for focus check");
+            findOpen=false;
+            field<DockPanel>("FindRow").Visibility=Visibility.Collapsed;
+            button("ToggleFind").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(!field<TextBox>("Query").IsKeyboardFocused)
+                throw new Exception("Manual song search did not focus the query box");
+        } finally {
+            probeWindow.Close();
+            window=null;
+        }
     }
     [DllImport("user32.dll")] static extern bool IsIconic(IntPtr handle);
     [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr handle, int cmd);
@@ -469,14 +569,109 @@ internal static partial class DesktopApp {
             }
         }
     }
-    [STAThread] static int Main(string[] args) {
-        bool testing = args.Length == 2 && args[0] == "--check";
-        Mutex instance = null;
+    static bool signalExisting() {
         try {
+            using(var activation=new EventWaitHandle(false,EventResetMode.AutoReset,ACTIVATION_EVENT)) {
+                activation.Set();
+                return true;
+            }
+        } catch { return false; }
+    }
+    static void startActivationListener() {
+        // Process.MainWindowHandle is zero while a WPF window is hidden in the
+        // tray, so a second launch tells the running instance to restore it.
+        activationEvent=new EventWaitHandle(false,EventResetMode.AutoReset,ACTIVATION_EVENT);
+        activationThread=new Thread(()=>{
+            try {
+                while(activationEvent.WaitOne()) {
+                    if(closing)break;
+                    var dispatcher=window==null?null:window.Dispatcher;
+                    if(dispatcher!=null)dispatcher.BeginInvoke(new Action(restoreWindow));
+                }
+            } catch { }
+        });
+        activationThread.IsBackground=true;
+        activationThread.Start();
+    }
+    static IntPtr hotkeyWindowProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled) {
+        if(msg==0x0312) {
+            int id=wParam.ToInt32();
+            if(id==HOTKEY_THROUGH) { send("through"); handled=true; }
+            else if(id==HOTKEY_OVERLAY) { send("overlay"); handled=true; }
+        }
+        return IntPtr.Zero;
+    }
+    static void registerHotkeys(IntPtr hwnd) {
+        hotkeyHwnd=hwnd;
+        hotkeySource=HwndSource.FromHwnd(hwnd);
+        if(hotkeySource!=null)hotkeySource.AddHook(hotkeyWindowProc);
+        if(!RegisterHotKey(hwnd,HOTKEY_THROUGH,MOD_CONTROL|MOD_SHIFT|MOD_NOREPEAT,0x54))
+            lastError="无法注册 Ctrl+Shift+T 全局热键，可能已被其他程序占用。";
+        if(!RegisterHotKey(hwnd,HOTKEY_OVERLAY,MOD_CONTROL|MOD_SHIFT|MOD_NOREPEAT,0x48))
+            lastError="无法注册 Ctrl+Shift+H 全局热键，可能已被其他程序占用。";
+    }
+    static void unregisterHotkeys() {
+        if(hotkeySource!=null) { hotkeySource.RemoveHook(hotkeyWindowProc); hotkeySource=null; }
+        if(hotkeyHwnd!=IntPtr.Zero) {
+            UnregisterHotKey(hotkeyHwnd,HOTKEY_THROUGH);
+            UnregisterHotKey(hotkeyHwnd,HOTKEY_OVERLAY);
+            hotkeyHwnd=IntPtr.Zero;
+        }
+    }
+    static void restoreWindow() {
+        if(window==null)return;
+        window.Show();
+        if(window.WindowState==WindowState.Minimized)window.WindowState=WindowState.Normal;
+        window.Activate();
+    }
+    static void setupTray() {
+        try {
+            var icon=System.Drawing.Icon.ExtractAssociatedIcon(Process.GetCurrentProcess().MainModule.FileName);
+            tray=new System.Windows.Forms.NotifyIcon();
+            tray.Icon=icon;
+            tray.Text="日语同传";
+            var menu=new System.Windows.Forms.ContextMenuStrip();
+            var showItem=new System.Windows.Forms.ToolStripMenuItem("显示主窗口");
+            showItem.Click+=(s,e)=>restoreWindow();
+            trayCaptureItem=new System.Windows.Forms.ToolStripMenuItem("开始翻译");
+            trayCaptureItem.Click+=(s,e)=>send("capture");
+            var overlayItem=new System.Windows.Forms.ToolStripMenuItem("显示 / 隐藏悬浮字幕");
+            overlayItem.Click+=(s,e)=>send("overlay");
+            var throughItem=new System.Windows.Forms.ToolStripMenuItem("切换鼠标穿透");
+            throughItem.Click+=(s,e)=>send("through");
+            var exitItem=new System.Windows.Forms.ToolStripMenuItem("退出");
+            exitItem.Click+=(s,e)=>{ if(window!=null)window.Close(); };
+            menu.Items.Add(showItem);
+            menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
+            menu.Items.Add(trayCaptureItem);
+            menu.Items.Add(overlayItem);
+            menu.Items.Add(throughItem);
+            menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
+            menu.Items.Add(exitItem);
+            tray.ContextMenuStrip=menu;
+            tray.DoubleClick+=(s,e)=>restoreWindow();
+            tray.Visible=true;
+        } catch(Exception ex) { lastError=ex.Message; }
+    }
+    [STAThread] static int Main(string[] args) {
+        Mutex instance = null;
+        bool testing = false;
+        try {
+            if(args.Length==2 && args[0]=="--overlay-check") return OverlayWindow.RunCheck(args[1]);
+            if(args.Length>=2 && args[0]=="--overlay") {
+                try {
+                    var overlay=new OverlayWindow(args[1]);
+                    var overlayApp=new Application{ShutdownMode=ShutdownMode.OnMainWindowClose};
+                    overlayApp.MainWindow=overlay;
+                    overlayApp.Run(overlay);
+                    return 0;
+                } catch(Exception ex) { try { Console.Error.WriteLine(ex.ToString()); Console.Error.Flush(); } catch {} return 1; }
+            }
+            testing = args.Length == 2 && args[0] == "--check";
             if (!testing) {
                 bool first;
                 instance = new Mutex(false, @"Local\JP-Live-Translate-Desktop", out first);
-                if (!first) { activateExisting(); return 0; }
+                if (!first) { if(!signalExisting())activateExisting(); return 0; }
             }
             using (var stream = typeof(DesktopApp).Assembly.GetManifestResourceStream("Window.xaml"))
                 view = (Grid)XamlReader.Load(stream);
@@ -487,6 +682,7 @@ internal static partial class DesktopApp {
             window = new Window { Title="日语同传", Content=view, Width=742, Height=724, MinHeight=655,
                 MinWidth=665, WindowStartupLocation=WindowStartupLocation.CenterScreen, Background=paint("#0B111B") };
             app.MainWindow = window;
+            startActivationListener();
             bool announced=false;
             window.ContentRendered+=(s,e)=>{
                 if(!announced){
@@ -496,8 +692,12 @@ internal static partial class DesktopApp {
             };
             window.SourceInitialized += (s,e) => {
                 int on=1;
-                try { DwmSetWindowAttribute(new WindowInteropHelper(window).Handle,20,ref on,4); } catch { }
+                IntPtr hwnd=new WindowInteropHelper(window).Handle;
+                try { DwmSetWindowAttribute(hwnd,20,ref on,4); } catch { }
+                registerHotkeys(hwnd);
             };
+            window.StateChanged+=(s,e)=>{ if(window.WindowState==WindowState.Minimized)window.Hide(); };
+            setupTray();
             service.OutputDataReceived += (s,e) => {
                 if (closing) return;
                 window.Dispatcher.BeginInvoke(new Action(() => {
@@ -515,13 +715,23 @@ internal static partial class DesktopApp {
                 welcome=!File.Exists(configFile) && !(args.Length==2 && args[0]=="--pack");
                 send("main"); restorePreferences();
             };
-            window.Closed += (s,e)=> { savePreferences(false); };
+            window.Closed += (s,e)=> {
+                closing=true;
+                if(activationEvent!=null) { try { activationEvent.Set(); } catch { } }
+                savePreferences(false);
+                unregisterHotkeys();
+                if(tray!=null) { tray.Visible=false; tray.Dispose(); tray=null; }
+            };
             app.Run(window);
             return 0;
         } catch(Exception ex) {
             if (testing) File.WriteAllText(args[1]+".log", ex.ToString());
             else MessageBox.Show("日语同传启动失败。请解压完整程序并检查运行文件。\n"+ex.Message,"日语同传");
             return 1;
-        } finally { close(); if (instance != null) instance.Dispose(); }
+        } finally {
+            close();
+            if(activationEvent!=null) { try { activationEvent.Dispose(); } catch { } activationEvent=null; }
+            if (instance != null) instance.Dispose();
+        }
     }
 }

@@ -46,6 +46,19 @@
           <StackPanel x:Name="GpuRows"/>
           <TextBlock Text="标注大小仅计翻译权重。首次下载还会补齐语音模型及必要的运行库，已安装的文件可复用。GPU 模式需要兼容 CUDA 12.4 的驱动。" TextWrapping="Wrap" LineHeight="20" Margin="0,7,0,0" Foreground="#93A8CE"/>
           <TextBlock x:Name="PackInfo" TextWrapping="Wrap" LineHeight="19" Margin="0,9,0,0" Foreground="#94E3DB"/>
+          <Border Background="#111B2E" CornerRadius="10" Padding="14,12" Margin="0,16,0,0">
+            <StackPanel>
+              <TextBlock Text="下载网络" FontSize="14" FontWeight="DemiBold" Foreground="#EDF2FF"/>
+              <TextBlock Text="Hugging Face 直连失败或超时会自动切换国内镜像；所有模型与运行库仍核对固定的 SHA-256，并保留断点续传与已有文件。" TextWrapping="Wrap" LineHeight="19" Margin="0,6,0,2" Foreground="#93A8CE"/>
+              <CheckBox x:Name="HfMirror" Content="优先使用 hf-mirror.com 下载 Hugging Face 模型" Foreground="#DEEAFF" Margin="0,9,0,3"/>
+              <TextBlock Text="下载代理（可选，仅作用于模型与运行库下载）" Style="{StaticResource Label}"/>
+              <TextBox x:Name="DownloadProxy" MaxLength="300" ToolTip="例如 http://127.0.0.1:7890；支持 HTTP/HTTPS 代理，不支持在地址中填写账号或参数。"/>
+              <TextBlock Text="GitHub 下载镜像前缀（可选）" Style="{StaticResource Label}"/>
+              <TextBox x:Name="GithubMirror" MaxLength="300" ToolTip="例如 https://你的镜像前缀/；用于 silero_vad.onnx 与 llama.cpp 运行库，下载地址仍必须是 HTTPS。"/>
+              <TextBlock x:Name="DownloadNote" Text="设置保存在本机；修改后请保存。在线 API 请求不会使用此代理。" TextWrapping="Wrap" LineHeight="19" Margin="0,8,0,6" Foreground="#94E3DB"/>
+              <Button x:Name="SaveDownload" Content="保存下载设置" HorizontalAlignment="Left"/>
+            </StackPanel>
+          </Border>
         </StackPanel>
         <StackPanel x:Name="OnlineView" Visibility="Collapsed">
           <TextBlock Text="选择服务商，填写该平台提供的密钥和模型 ID。使用时会发送待翻译文字，可能按量收费。" TextWrapping="Wrap" LineHeight="20" Foreground="#99AFD5"/>
@@ -57,8 +70,6 @@
           <TextBox x:Name="ModelId" MaxLength="180"/>
           <TextBlock x:Name="KeyLabel" Text="API Key" Style="{StaticResource Label}"/>
           <PasswordBox x:Name="Secret" MaxLength="2048" Padding="10,7" FontSize="13" Foreground="#F2F4FF" Background="#151F36" CaretBrush="White" BorderBrush="#394B71"/>
-          <CheckBox x:Name="Assist" Content="翻唱辅助   ·   指纹未命中时，用 AI 猜歌名" Foreground="#DEEAFF" Margin="0,16,0,5"/>
-          <TextBlock Text="仅在联网识曲时，向此 API 发送最多 3 句唱词。匹配到歌词后先在本机核对。" TextWrapping="Wrap" LineHeight="19" Foreground="#96A9CB"/>
           <TextBlock x:Name="ApiNote" Text="保存时用当前 Windows 用户身份加密。密钥不会放入程序目录。" TextWrapping="Wrap" LineHeight="19" Margin="0,10,0,5" Foreground="#82E1D4"/>
           <WrapPanel Margin="0,6,0,0">
             <Button x:Name="Test" Content="测试连接" ToolTip="发送一句固定的测试日语，可能产生少量费用。"/>

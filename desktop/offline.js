@@ -9,6 +9,7 @@ import {execFile} from 'node:child_process'
 import {promisify} from 'node:util'
 import {setTimeout as sleep} from 'node:timers/promises'
 import {install,missing} from './models.js'
+import {createDownloader} from './download.js'
 
 const root=fileURLToPath(new URL('../',import.meta.url))
 const gh='https://github.com/ggml-org/llama.cpp/releases/download/b11541/'
@@ -43,7 +44,7 @@ async function digest(file) {
   for await(const chunk of createReadStream(file))sha.update(chunk)
   return sha.digest('hex')
 }
-export async function verified(url,path,size,sha,status,signal) {
+export async function verified(url,path,size,sha,status,signal,options={}) {
   const name=path.split(/[\\/]/).at(-1)
   await mkdir(dirname(path),{recursive:true})
   if(existsSync(path)) {
@@ -60,54 +61,63 @@ export async function verified(url,path,size,sha,status,signal) {
   }
   const disk=await statfs(dirname(path))
   if(disk.bavail*disk.bsize<size-offset+536870912) throw Error('剩余空间不足，请先清理磁盘。')
-  while(offset<size) {
-    signal.throwIfAborted()
-    const end=Math.min(size-1,offset+32*1024*1024-1)
-    const chunkAbort=new AbortController()
-    let watchdog
-    const touch=()=>{clearTimeout(watchdog);watchdog=setTimeout(()=>chunkAbort.abort(),30000)}
-    try {
-      touch()
-      const timeout=AbortSignal.any([signal,chunkAbort.signal])
-      const r=await fetch(url,{headers:{Range:'bytes='+offset+'-'+end,'Accept-Encoding':'identity'},signal:timeout,credentials:'omit'})
-      if(!r.url.startsWith('https://')||!(r.status===206&&r.headers.get('content-range')==='bytes '+offset+'-'+end+'/'+size ||
-        r.status===200&&offset===0&&Number(r.headers.get('content-length'))===size)){
-        await r.body?.cancel()
-        throw Error('HTTP '+r.status+'，分段下载不可用')
-      }
-      const limit=r.status===206?end+1:size
-      await pipeline(r.body,async function*(stream){
-        for await(const buf of stream){
-          touch()
-          if(offset+buf.length>limit)throw Error('分段长度异常')
-          offset+=buf.length
-          if(Date.now()-last>450){last=Date.now();status(name+'  '+(offset*100/size).toFixed(1)+'%')}
-          yield buf
-        }
-      },createWriteStream(part,{flags:offset?'a':existsSync(part)?'a':'wx'}),{signal:timeout})
-      if(offset!==limit)throw Error('下载中断')
-      failures=0
-    }catch(e){
+  const downloader=createDownloader(options)
+  try {
+    const candidates=downloader.candidates(url)
+    let endpoint=0
+    while(offset<size) {
       signal.throwIfAborted()
-      offset=existsSync(part)?(await stat(part)).size:0
-      if(++failures>=4)throw Error(name+' 下载失败，已保留进度。'+e.message.slice(0,65))
-      status('网络中断，正在续传 '+name)
-      await sleep(1000*failures,null,{signal})
-    }finally{clearTimeout(watchdog)}
+      const end=Math.min(size-1,offset+32*1024*1024-1)
+      const chunkAbort=new AbortController()
+      let watchdog
+      const touch=()=>{clearTimeout(watchdog);watchdog=setTimeout(()=>chunkAbort.abort(),30000)}
+      try {
+        touch()
+        const timeout=AbortSignal.any([signal,chunkAbort.signal])
+        const r=await downloader.fetch(candidates[endpoint],{headers:{Range:'bytes='+offset+'-'+end,'Accept-Encoding':'identity'},signal:timeout,credentials:'omit'})
+        if(!r.url.startsWith('https://')||!(r.status===206&&r.headers.get('content-range')==='bytes '+offset+'-'+end+'/'+size ||
+          r.status===200&&offset===0&&Number(r.headers.get('content-length'))===size)){
+          await r.body?.cancel()
+          throw Error('HTTP '+r.status+'，分段下载不可用')
+        }
+        const limit=r.status===206?end+1:size
+        await pipeline(r.body,async function*(stream){
+          for await(const buf of stream){
+            touch()
+            if(offset+buf.length>limit)throw Error('分段长度异常')
+            offset+=buf.length
+            if(Date.now()-last>450){last=Date.now();status(name+'  '+(offset*100/size).toFixed(1)+'%')}
+            yield buf
+          }
+        },createWriteStream(part,{flags:offset?'a':existsSync(part)?'a':'wx'}),{signal:timeout})
+        if(offset!==limit)throw Error('下载中断')
+        failures=0
+      }catch(e){
+        signal.throwIfAborted()
+        offset=existsSync(part)?(await stat(part)).size:0
+        failures++
+        if(candidates.length>1)endpoint=(endpoint+1)%candidates.length
+        if(failures>=4)throw Error(name+' 下载失败，已保留进度。'+e.message.slice(0,65))
+        status(candidates.length>1?'网络中断，正在切换镜像续传 '+name:'网络中断，正在续传 '+name)
+        await sleep(1000*failures,null,{signal})
+      }finally{clearTimeout(watchdog)}
+    }
+    status('正在校验 '+name)
+    if(await digest(part)!==sha){await truncate(part,0);throw Error(name+' 校验不符，已丢弃异常内容，请重试。')}
+    signal.throwIfAborted()
+    await link(part,path)
+    await unlink(part)
+  } finally {
+    await downloader.close()
   }
-  status('正在校验 '+name)
-  if(await digest(part)!==sha){await truncate(part,0);throw Error(name+' 校验不符，已丢弃异常内容，请重试。')}
-  signal.throwIfAborted()
-  await link(part,path)
-  await unlink(part)
 }
-export async function getRuntime(device,status,signal,base=root) {
+export async function getRuntime(device,status,signal,base=root,options={}) {
   const dir=join(base,'runtime','llama',device)
   for(const k of runtimeKeys({device})){
     const [name,size,sha,probe]=runtimes[k]
     if(existsSync(join(dir,probe)) && (k==='cudart'||existsSync(join(dir,'llama-server.exe'))))continue
     const archive=join(base,'runtime','downloads',name)
-    await verified(gh+name,archive,size,sha,status,signal)
+    await verified(gh+name,archive,size,sha,status,signal,options)
     status('解压并安装 '+name)
     try {
       await promisify(execFile)(join(base,'runtime','compact','python.exe'),['-I','-B','-X','utf8',
@@ -117,17 +127,17 @@ export async function getRuntime(device,status,signal,base=root) {
     await unlink(archive).catch(()=>{})
   }
 }
-export async function getWeights(id,status,signal,base=root) {
+export async function getWeights(id,status,signal,base=root,options={}) {
   const p=packs[id]
   if(!p?.file) throw Error('未知模型')
-  await verified('https://huggingface.co/'+p.source+'/'+p.file,join(base,'models','llm',p.file),p.size,p.sha,status,signal)
+  await verified('https://huggingface.co/'+p.source+'/'+p.file,join(base,'models','llm',p.file),p.size,p.sha,status,signal,options)
 }
-export async function installPack(id,status,signal,base=root) {
+export async function installPack(id,status,signal,base=root,options={}) {
   if(!Object.hasOwn(packs,id)) throw Error('未知模型')
-  await install(status,signal,base,id==='compact')
+  await install(status,signal,base,id==='compact',options)
   if(id!=='compact') {
-    await getRuntime(packs[id].device,status,signal,base)
-    await getWeights(id,status,signal,base)
+    await getRuntime(packs[id].device,status,signal,base,options)
+    await getWeights(id,status,signal,base,options)
   }
   status('就绪 · '+packs[id].label)
 }

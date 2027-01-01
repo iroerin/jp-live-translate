@@ -534,7 +534,7 @@ window.__ModuleLoader__.load({
                 })
               ) : h('div', { className: 'jplt-empty' }, t('noSubtitles')),
               h('div', { className: 'jplt-foot' },
-                h('span', null, data?.song?.mode === 'netease-cover' ? t('privacyCover') : ['auto','netease'].includes(data?.song?.mode) ? t('privacySong') : t(privacyKey)),
+                h('span', null, data?.song?.mode === 'netease-cover' ? t('privacyCover') : t(privacyKey)),
                 footerLinks
               )
             )

@@ -15,15 +15,16 @@ import { SongSession, songModes } from './song-session.js'
 import { ENGINES, LLAMA_ENGINES, ENGINE_LABELS, ENGINE_SHORT, CONTEXT_MIN, CONTEXT_MAX, CONTEXT_DEFAULT, SakuraService, DshTranslator, translateBing, untilCancelled } from './translator.js'
 import { normalizeCaptionText, normalizeJapaneseSource, splitCaptionBeats } from './captioning.js'
 import { checkedTranslation, liveReply, straySyllable } from './translation-quality.js'
+import { exportableEntries } from './subtitle-export.js'
 
 export const inject = ['webServer']
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const API = '/api/jp-live-translate'
-const MAX_ITEMS = 40
+const MAX_ITEMS = 500
 const MAX_BODY = 256 * 1024
 const CAPTION_MODES = ['live', 'final']
-const VERSION = '1.0.0'
+const VERSION = '1.0.1'
 // These limits fit the widest subtitle surfaces without soft-wrapping a beat:
 // the desktop lyrics use 30px type, the helper 28px, the DSH panel 14px/320px.
 const CAPTION_MAX = 22
@@ -46,10 +47,15 @@ function usefulDraft(before,text){
 }
 const MAX_CAPTURE_GAP_MS = 35000
 const DEMO_WAV = join(HERE, 'tests', 'ja-sample.wav')
+const LYRICS_EXE = process.env.JP_TRANSLATE_OVERLAY_EXE || join(HERE, '日语同传.exe')
+const LYRICS_NATIVE = process.platform === 'win32' && existsSync(LYRICS_EXE)
 const LYRICS_SCRIPT = join(HERE, 'lyrics-overlay.ps1')
 const LYRICS_POWERSHELL = process.env.JP_TRANSLATE_POWERSHELL
   || (process.platform === 'win32' ? join(process.env.SystemRoot || process.env.WINDIR || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe') : '')
-const LYRICS_SUPPORTED = Boolean(LYRICS_POWERSHELL && existsSync(LYRICS_POWERSHELL) && existsSync(LYRICS_SCRIPT))
+// The native WPF overlay is the product implementation. The old PowerShell
+// window remains a compatibility fallback for unpacked/older desktop builds.
+const LYRICS_LEGACY = Boolean(LYRICS_POWERSHELL && existsSync(LYRICS_POWERSHELL) && existsSync(LYRICS_SCRIPT))
+const LYRICS_SUPPORTED = LYRICS_NATIVE || LYRICS_LEGACY
 
 function sendJson(res, status, value) {
   if (res.writableEnded || res.destroyed) return
@@ -119,13 +125,16 @@ function shapeTranslation(value) {
 function cleanSession(value) {
   return typeof value === 'string' && /^[A-Za-z0-9_-]{8,80}$/.test(value) ? value : ''
 }
-function chromePath() {
+export function chromePath() {
   const env = process.env
   const candidates = [
     env.JP_TRANSLATE_CHROME,
     env.PROGRAMFILES && join(env.PROGRAMFILES, 'Google', 'Chrome', 'Application', 'chrome.exe'),
     env['PROGRAMFILES(X86)'] && join(env['PROGRAMFILES(X86)'], 'Google', 'Chrome', 'Application', 'chrome.exe'),
     env.LOCALAPPDATA && join(env.LOCALAPPDATA, 'Google', 'Chrome', 'Application', 'chrome.exe'),
+    env['PROGRAMFILES(X86)'] && join(env['PROGRAMFILES(X86)'], 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
+    env.PROGRAMFILES && join(env.PROGRAMFILES, 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
+    env.LOCALAPPDATA && join(env.LOCALAPPDATA, 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
     '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser',
     '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   ].filter(Boolean)
@@ -259,10 +268,11 @@ export function mount(ctx, desktop = false) {
       this.phase = 'starting'; this.message = ''; this.lastError = ''; this.stderr = ''; this.stdoutBuffer = ''; this.hwnd = ''; this.pid = 0
       let child
       try {
-        child = spawn(LYRICS_POWERSHELL, [
-          '-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-STA',
-          '-File', LYRICS_SCRIPT, '-Origin', origin,
-        ], { env: { ...process.env }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
+        const program = LYRICS_NATIVE ? LYRICS_EXE : LYRICS_POWERSHELL
+        const args = LYRICS_NATIVE
+          ? ['--overlay', origin]
+          : ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-STA', '-File', LYRICS_SCRIPT, '-Origin', origin]
+        child = spawn(program, args, { env: { ...process.env }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
       } catch (error) {
         this.phase = 'error'; this.lastError = cleanText(error.message || String(error), 400)
         this.message = '无法启动悬浮字幕窗口。'; bump(); return false
@@ -372,8 +382,6 @@ export function mount(ctx, desktop = false) {
       const timed=song.playing ? {run:song.playbackId,index:song.index,filler:true} : null
       onFinal({id:-1,songTitle:'歌声转写',timed},text)
     },
-    assistEnabled:()=>!!cloud?.config?.songAssist,
-    suggest:(lines,signal)=>cloud?.suggest(lines,signal),
     changed() {
       const suppress = Boolean(song.playing || song.singing)
       if (suppress !== songSuppressing) {
@@ -444,8 +452,10 @@ export function mount(ctx, desktop = false) {
     asr.start()
   }
 
-  function publicState(brief = false) {
-    const shown = brief ? displayRows() : visible(false)
+  function publicState(brief = false, full = false) {
+    // `full` is for exporting the session record: caption pacing hides newly
+    // finalized lines from the display queue for a moment, but they are final.
+    const shown = full ? entries : brief ? displayRows() : visible(false)
     return {
       revision, now: Date.now(), api: API,
       helperUrl: `${origin}${API}/helper`,
@@ -475,6 +485,7 @@ export function mount(ctx, desktop = false) {
         history: translationHistory.length, contextLines: settings.contextLines, skipped, pending: translationQueue.length + (activeAbort ? 1 : 0),
       },
       entries: brief ? shown.slice(-1) : shown,
+      finalCount: exportableEntries(entries).length,
       liveCaption: !brief && settings.captionMode==='live' && settings.translate
         ? displayRows().at(-1) || null : undefined,
     }
@@ -891,6 +902,15 @@ export function mount(ctx, desktop = false) {
       entries.push(entry)
       trimEntries()
     }
+    // A finalized caption keeps its position in the broadcast timeline. Prefer
+    // the ASR utterance bounds, then fall back to the caption's wall-clock span.
+    // Draft timing is deliberately not exported; only this finalized value is.
+    const finalNow = Date.now()
+    const startAbs = Number.isFinite(msg?.startedAt) ? msg.startedAt : (entry.createdAt || finalNow)
+    const endAbs = Number.isFinite(msg?.endedAt) ? msg.endedAt : finalNow
+    const origin = capture.startedAt || startAbs
+    entry.startedAtMs = Math.max(0, Math.round(startAbs - origin))
+    entry.endedAtMs = Math.max(entry.startedAtMs, Math.round(endAbs - origin))
     if (msg.contextAnswer && settings.translate) {
       Object.assign(entry,shapeTranslation(msg.contextAnswer),{status:'done',engine:'context'})
       bumpEntry(entry);bump()
@@ -958,7 +978,10 @@ export function mount(ctx, desktop = false) {
     if (route.length > 1 && route.endsWith('/')) route = route.slice(0, -1)
     const method = req.method || 'GET'
 
-    if (method === 'GET' && route === '/state') { sendJson(res, 200, publicState(new URL(req.url, origin).searchParams.has('compact'))); return }
+    if (method === 'GET' && route === '/state') {
+      const query = new URL(req.url, origin).searchParams
+      sendJson(res, 200, publicState(query.has('compact'), query.has('full'))); return
+    }
     if (method === 'GET' && route === '/health') { sendJson(res, 200, { ok: true, version: VERSION, api: API, origin, asr: asr.phase, capture: capture.active, lyrics: lyrics.phase }); return }
     if (method === 'GET' && route === '/icon.svg') { sendFile(res, join(HERE, 'icon.svg'), 'image/svg+xml'); return }
     if (method === 'GET' && route === '/helper') { sendFile(res, join(HERE, 'helper.html'), 'text/html; charset=utf-8'); return }
@@ -1040,7 +1063,6 @@ export function mount(ctx, desktop = false) {
       try {
         switch (body.action) {
           case 'mode': song.setMode(body.mode); break
-          case 'import': song.load(body.files); break
           case 'identify': song.requestMatch(); break
           case 'startSelected': song.startSelected(); break
           case 'finish': song.finish(); break

@@ -3,6 +3,7 @@ using System;
 using System.IO;
 using System.Threading;
 using System.Diagnostics;
+using System.Text;
 using NAudio.CoreAudioApi;
 using NAudio.Wave;
 
@@ -78,19 +79,70 @@ class SystemAudio {
             width<2 || width>4 || (floats && width!=4)) throw new Exception("Unsupported render format");
         length=accumulated=0;integral=difference=0;
     }
+    static string Quote(string value) {
+        var text=new StringBuilder("\"");
+        foreach(char c in value ?? "") {
+            if(c=='\\'||c=='\"') { text.Append('\\').Append(c); }
+            else if(c=='\b') text.Append("\\b");
+            else if(c=='\f') text.Append("\\f");
+            else if(c=='\n') text.Append("\\n");
+            else if(c=='\r') text.Append("\\r");
+            else if(c=='\t') text.Append("\\t");
+            else if(c<32) text.Append("\\u").Append(((int)c).ToString("x4"));
+            else text.Append(c);
+        }
+        return text.Append('\"').ToString();
+    }
+    static int ListDevices(MMDeviceEnumerator devices) {
+        string defaultId="";
+        try {
+            using(var current=devices.GetDefaultAudioEndpoint(DataFlow.Render,Role.Multimedia)) defaultId=current.ID;
+        } catch {}
+        var list=devices.EnumerateAudioEndPoints(DataFlow.Render,DeviceState.Active);
+        var json=new StringBuilder("[");
+        bool first=true;
+        foreach(var device in list) {
+            using(device) {
+                if(!first) json.Append(',');
+                first=false;
+                json.Append("{\"id\":").Append(Quote(device.ID))
+                    .Append(",\"name\":").Append(Quote(device.FriendlyName))
+                    .Append(",\"isDefault\":").Append(device.ID==defaultId?"true":"false").Append('}');
+            }
+        }
+        // Redirected stdout uses the console code page by default on .NET
+        // Framework, which corrupts Chinese/Japanese device names. Emit UTF-8
+        // bytes explicitly so the Node caller's UTF-8 decoder is exact.
+        var bytes=new UTF8Encoding(false).GetBytes(json.Append(']').ToString()+"\n");
+        using(var stdout=Console.OpenStandardOutput()) stdout.Write(bytes,0,bytes.Length);
+        return 0;
+    }
     static int Main(string[] args) {
-        bool probe = args.Length==1 && args[0]=="--probe";
-        withSide=args.Length==1 && args[0]=="--capture-ms";
-        if (!probe && !withSide && (args.Length!=1 || args[0]!="--capture")) return 2;
-        if (!probe) {
+        bool probe=false, list=false, capture=false;
+        string deviceId=null;
+        for(int i=0;i<args.Length;i++) {
+            switch(args[i]) {
+                case "--probe": probe=true; break;
+                case "--list-devices": list=true; break;
+                case "--capture": capture=true; break;
+                case "--capture-ms": capture=true; withSide=true; break;
+                case "--device":
+                    if(i+1>=args.Length || string.IsNullOrWhiteSpace(args[i+1])) return 2;
+                    deviceId=args[++i]; break;
+                default: return 2;
+            }
+        }
+        if((list?1:0)+(probe?1:0)+(capture?1:0)!=1) return 2;
+        if (!probe && !list) {
             output=Console.OpenStandardOutput();
             var thread=new Thread(() => {try {Console.ReadLine();} finally {exit=true;stop.Set();}});
             thread.IsBackground=true;
             thread.Start();
         }
         try {
-            using (var devices=new MMDeviceEnumerator())
-            using (var endpoint=devices.GetDefaultAudioEndpoint(DataFlow.Render,Role.Multimedia))
+            using (var devices=new MMDeviceEnumerator()) {
+            if(list) return ListDevices(devices);
+            using (var endpoint=deviceId==null ? devices.GetDefaultAudioEndpoint(DataFlow.Render,Role.Multimedia) : devices.GetDevice(deviceId))
             using (var audio=new WasapiLoopbackCapture(endpoint)) {
                 Configure(audio.WaveFormat);
                 if(probe) {
@@ -115,7 +167,7 @@ class SystemAudio {
                             output.Flush();
                         }
                     }
-                    if(++check>=24) {
+                    if(++check>=24 && deviceId==null) {
                         check=0;
                         using(var current=devices.GetDefaultAudioEndpoint(DataFlow.Render,Role.Multimedia)) {
                             if(current.ID!=endpoint.ID) {reset=true;break;}
@@ -124,6 +176,7 @@ class SystemAudio {
                 }
                 audio.StopRecording();
                 return exit ? 0 : 3;
+            }
             }
         } catch (Exception e) {
             Console.Error.WriteLine(e.GetType().Name+" "+e.HResult);

@@ -16,7 +16,6 @@ internal static partial class DesktopApp {
         public string url {get;set;}
         public string model {get;set;}
         public string key {get;set;}
-        public bool songAssist {get;set;}
     }
     public sealed class Options {
         public PersonalData personal {get;set;}
@@ -32,7 +31,10 @@ internal static partial class DesktopApp {
         public int contextLines {get;set;}
         public bool updateCheck {get;set;}
         public bool autoUpdate {get;set;}
-        public Options(){profiles=new Dictionary<string,ApiProfile>();lines=2;showSource=true;song="local";engine="compact";contextLines=3;updateCheck=true;autoUpdate=false;}
+        public bool hfMirror {get;set;}
+        public string downloadProxy {get;set;}
+        public string githubMirror {get;set;}
+        public Options(){profiles=new Dictionary<string,ApiProfile>();lines=2;showSource=true;song="local";engine="compact";contextLines=3;updateCheck=true;autoUpdate=false;downloadProxy="";githubMirror="";}
     }
     static readonly string configFile=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
           "JP-Live-Translate","settings-v1.dat");
@@ -40,6 +42,10 @@ internal static partial class DesktopApp {
     static bool canWrite=false, showOriginal=true, installBusy, cloudReady, systemSource=true;
     static int rows=2, lastProbe, waitingForProbe;
     static string chosen="compact", songOption="local", cloudModel="";
+    static string normalizeSong(string value) {
+        if(value=="auto"||value=="netease")return "netease-cover";
+        return value=="off"||value=="local"||value=="netease-cover"?value:"local";
+    }
     static HashSet<string> installed=new HashSet<string>();
     static Grid panel;
     static Window dialog;
@@ -111,12 +117,16 @@ internal static partial class DesktopApp {
             if(options==null || options.profiles==null) throw new InvalidDataException();
             if(options.contextLines<2 || options.contextLines>6) options.contextLines=3;
             if(options.autoUpdate) options.updateCheck=true;
+            if(options.downloadProxy==null) options.downloadProxy="";
+            if(options.githubMirror==null) options.githubMirror="";
+            options.song=normalizeSong(options.song);
             ApiProfile selected;
             options.profiles.TryGetValue(options.provider??"",out selected);
             canWrite=true;
             sendObject(new{action="preferences",lines=Math.Min(6,Math.Max(1,options.lines)),contextLines=options.contextLines,
                   showSource=options.showSource,captionStyle=options.captionStyle,song=options.song,engine=options.engine,
-                  captionMode=options.captionMode,api=selected,personal=options.personal,scenes=options.scenes});
+                  captionMode=options.captionMode,api=selected,personal=options.personal,scenes=options.scenes,
+                  download=new{hfMirror=options.hfMirror,downloadProxy=options.downloadProxy,githubMirror=options.githubMirror}});
         } catch {
             canWrite=false;
             options=new Options();
@@ -130,7 +140,7 @@ internal static partial class DesktopApp {
         }
         string temp=configFile+"."+Guid.NewGuid().ToString("N")+".tmp";
         try {
-            options.lines=rows;options.showSource=showOriginal;options.captionStyle=captionStyle;options.song=songOption;
+            options.lines=rows;options.showSource=showOriginal;options.captionStyle=captionStyle;options.song=normalizeSong(songOption);
             options.engine=chosen=="bing"?"compact":chosen;
             options.contextLines=Math.Min(6,Math.Max(2,contextLines));
             Directory.CreateDirectory(Path.GetDirectoryName(configFile));
@@ -144,6 +154,40 @@ internal static partial class DesktopApp {
         } finally {try{if(File.Exists(temp))File.Delete(temp);}catch{}}
     }
     static readonly List<EventWaitHandle> requests=new List<EventWaitHandle>();
+    static string normalizeDownloadProxy(string value, out string error) {
+        value=(value??"").Trim(); error="";
+        if(value.Length==0) return "";
+        Uri uri;
+        if(!Uri.TryCreate(value,UriKind.Absolute,out uri) || (uri.Scheme!="http" && uri.Scheme!="https") ||
+           string.IsNullOrEmpty(uri.Host) || uri.UserInfo!="" || uri.Query!="" || uri.Fragment!="" ||
+           (uri.AbsolutePath!="/" && uri.AbsolutePath!="")) {
+            error="下载代理仅支持 http:// 或 https:// 地址，例如 http://127.0.0.1:7890；请勿填写账号、路径或参数。"; return null;
+        }
+        return value.TrimEnd('/');
+    }
+    static string normalizeGithubMirror(string value, out string error) {
+        value=(value??"").Trim(); error="";
+        if(value.Length==0) return "";
+        foreach(char c in value) if(c<33||c>126){error="GitHub 下载镜像前缀不能包含空格或非英文字符。";return null;}
+        Uri uri;
+        if(!Uri.TryCreate(value,UriKind.Absolute,out uri) || uri.Scheme!="https" || string.IsNullOrEmpty(uri.Host) ||
+           uri.UserInfo!="" || uri.Query!="" || uri.Fragment!="") {
+            error="GitHub 下载镜像前缀必须是 https:// 地址，不能包含账号、参数或片段。"; return null;
+        }
+        return value.TrimEnd('/')+"/";
+    }
+    static void saveDownloadSettings() {
+        string error;
+        string proxy=normalizeDownloadProxy(option<TextBox>("DownloadProxy").Text,out error);
+        if(proxy==null){option<TextBlock>("DownloadNote").Text=error;return;}
+        string mirror=normalizeGithubMirror(option<TextBox>("GithubMirror").Text,out error);
+        if(mirror==null){option<TextBlock>("DownloadNote").Text=error;return;}
+        options.hfMirror=option<CheckBox>("HfMirror").IsChecked==true;
+        options.downloadProxy=proxy; options.githubMirror=mirror;
+        if(!savePreferences(true))return;
+        sendObject(new{action="download",hfMirror=options.hfMirror,downloadProxy=options.downloadProxy,githubMirror=options.githubMirror});
+        option<TextBlock>("DownloadNote").Text="已保存。后续模型与运行库下载将使用这些设置，所有文件仍核对固定 SHA-256。";
+    }
     static void packEvents(string[] args) {
         foreach(var t in tiers) {
             var pack=t;
@@ -220,7 +264,6 @@ internal static partial class DesktopApp {
         option<TextBox>("Endpoint").Text=exists?saved.url:provider[1];
         option<TextBox>("ModelId").Text=exists?saved.model:provider[2];
         option<PasswordBox>("Secret").Clear();
-        option<CheckBox>("Assist").IsChecked=exists&&saved.songAssist;
         option<TextBlock>("KeyLabel").Text=exists?"API Key   ·   留空沿用此地址的密钥":"API Key   ·   仅本机服务可以留空";
         action("Forget").IsEnabled=exists;
         waitingForProbe=0;action("Test").IsEnabled=true;
@@ -243,8 +286,7 @@ internal static partial class DesktopApp {
             note("请填写模型 ID 和 API Key。更换接口地址后需重新填入密钥。");return;
         }
         foreach (char c in secret)if(c<33||c>126){note("API Key 不应包含空格或非英文字符。");return;}
-        var api=new ApiProfile{url=address,model=model,key=secret,protocol=provider.Length>3?provider[3]:"openai",
-            songAssist=option<CheckBox>("Assist").IsChecked==true};
+        var api=new ApiProfile{url=address,model=model,key=secret,protocol=provider.Length>3?provider[3]:"openai"};
         if(test){
             waitingForProbe=lastProbe+1;action("Test").IsEnabled=false;note("正在测试…");
         }else{
@@ -255,7 +297,7 @@ internal static partial class DesktopApp {
             if(!savePreferences(true))return;
         }
         sendObject(new {action=test?"cloudTest":"cloudSet",activate=activate,protocol=api.protocol,
-                url=api.url,model=api.model,key=api.key,songAssist=api.songAssist});
+                url=api.url,model=api.model,key=api.key});
         if(!test)dialog.Close();
     }
     static void buildPanel(bool onlineTab){
@@ -263,6 +305,10 @@ internal static partial class DesktopApp {
         for(int i=0;i<tiers.Length;i++)addPack(tiers[i],i);
         action("LocalTab").Click+=(s,e)=>tab(false);
         action("OnlineTab").Click+=(s,e)=>tab(true);
+        action("SaveDownload").Click+=(s,e)=>saveDownloadSettings();
+        option<CheckBox>("HfMirror").IsChecked=options.hfMirror;
+        option<TextBox>("DownloadProxy").Text=options.downloadProxy??"";
+        option<TextBox>("GithubMirror").Text=options.githubMirror??"";
         action("Done").Click+=(s,e)=>dialog.Close();
         action("Test").Click+=(s,e)=>handleApi(true,false);
         action("Save").Click+=(s,e)=>handleApi(false,false);
@@ -291,9 +337,18 @@ internal static partial class DesktopApp {
     static void checkSettings(string output){
         var mock=new Options();
         mock.profiles.Add("test",new ApiProfile{key="offline_self_check",model="demo"});
-        if(unpackSettings(protectSettings(mock)).profiles["test"].key!="offline_self_check")throw new Exception("Protected settings failed");
+        mock.hfMirror=true;mock.downloadProxy="http://127.0.0.1:7890";mock.githubMirror="https://mirror.example/";
+        var restored=unpackSettings(protectSettings(mock));
+        if(restored.profiles["test"].key!="offline_self_check" || restored.downloadProxy!="http://127.0.0.1:7890" ||
+           restored.githubMirror!="https://mirror.example/" || !restored.hfMirror)throw new Exception("Protected settings failed");
         foreach(var remote in new[]{false,true}) {
             buildPanel(remote);
+            if(!remote){
+                option<CheckBox>("HfMirror").IsChecked=true;
+                option<TextBox>("DownloadProxy").Text="http://127.0.0.1:7890";
+                option<TextBox>("GithubMirror").Text="https://mirror.example/";
+                option<TextBlock>("DownloadNote").Text="直连失败或超时会自动切换国内镜像；所有文件仍会核对固定 SHA-256。";
+            }
             panel.Measure(new Size(548,624));panel.Arrange(new Rect(0,0,548,624));panel.UpdateLayout();
             var bmp=checkBitmap(548,624);
             bmp.Render(panel);
