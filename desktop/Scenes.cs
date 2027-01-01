@@ -45,6 +45,8 @@ internal static partial class DesktopApp {
         public string title {get;set;}
         public string description {get;set;}
         public string date {get;set;}
+        public bool daily {get;set;}
+        public string latestDay {get;set;}
         public string speaker {get;set;}
         public bool pinned {get;set;}
         public string host {get;set;}
@@ -143,6 +145,10 @@ internal static partial class DesktopApp {
             sync.Visibility=scene.online?Visibility.Visible:Visibility.Collapsed;
             sync.Content=sceneBusy?"更新中…":"联网更新名单与关系";
             sync.IsEnabled=!sceneBusy;
+            var daily=sc<Button>("Daily");
+            daily.IsEnabled=!sceneBusy;
+            daily.Content="彩虹社每日联动更新 · "+(scene.daily?"开":"关");
+            daily.Foreground=paint(scene.daily?"#8BF0D5":"#BDE4F5");
             int customCount=scene.prefs.custom==null?0:scene.prefs.custom.Count;
             sc<TextBlock>("Desc").Text=personalized?"常看 "+scene.prefs.viewer.hosts.Length+" 位    ·    联动 "+scene.prefs.viewer.related.Length+" 位    ·    专有语境"+(scene.prefs.viewer.context?"已开启":"已关闭"):
                 scene.deletable?"自定义场景    ·    "+scene.description+(String.IsNullOrEmpty(scene.speaker)?"":"    ·    本场主播 "+scene.speaker):
@@ -150,6 +156,8 @@ internal static partial class DesktopApp {
             int count=scene.prefs.items.Count(r=>r.pack==scene.prefs.active);
             sc<TextBlock>("Counts").Text=(scene.online?scene.names+" 位主播    ·    "+scene.groups+" 个组合及候选":scene.rows.Count+" 条词条")+
                 "    ·    自定义 "+count+" / 128"+(scene.deletable?"    ·    自定义场景 "+customCount+" / 24":"")+(String.IsNullOrEmpty(scene.date)?"":"    ·    更新于 "+scene.date);
+            if((n==1||personalized)&&!String.IsNullOrEmpty(scene.latestDay))
+                sc<TextBlock>("Counts").Text+="    ·    彩虹社同台记录至 "+scene.latestDay;
             sc<TextBlock>("Privacy").Text=scene.online?
                 "点击更新时只读取社团官网"+(n==1?"和彩虹社 Wiki":"")+"的公开名单"+(n==1||scene.prefs.active=="holo"?"与联动记录":"")+"，不发送字幕和录音。":
                 scene.deletable?"此场景由你导入并加密保存在本机，可随时删除；不会写入软件自带的场景包。":
@@ -241,6 +249,7 @@ internal static partial class DesktopApp {
             if(row!=null&&row.custom)sendObject(new{action="scenes",op="remove",source=row.source});
         };
         sc<Button>("Sync").Click+=(s,e)=>sendObject(new{action="scenes",op="sync"});
+        sc<Button>("Daily").Click+=(s,e)=>sendObject(new{action="scenes",op="daily",enabled=!scene.daily});
         sc<Button>("Load").Click+=(s,e)=>importTerms();
         sc<Button>("Export").Click+=(s,e)=>exportTerms();
         sc<Button>("Erase").Click+=(s,e)=>{

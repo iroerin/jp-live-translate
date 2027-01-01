@@ -269,7 +269,9 @@ try {
     const meta={}
     // Keep the sample-relative token positions used by lyric alignment.
     // Do not run two complete speech models in parallel or revise a final.
-    if(canReview && (timed || needsReview(result,mode))){
+    const recent=lastPartial && lastPartial.count<=part.length && lastPartial.count>=part.length*.65 &&
+      (part.length-lastPartial.count)*FRAME_MS<=1150 ? lastPartial.raw : ''
+    if(canReview && (timed || needsReview(result,mode,recent))){
       const info={}
       try {
         // A completed partial is also the final if nothing audible was

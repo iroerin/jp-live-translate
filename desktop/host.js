@@ -30,6 +30,15 @@ let receivedPreferences=false, lastNotice="", noticeTime=0
 const api = '/api/jp-live-translate'
 let route, dispose, snapshot, closing = false, installing = false, progress = '', notice = '', last = ''
 const abort = new AbortController()
+async function refreshRelations(){
+  if(closing || process.env.JP_TRANSLATE_TEST_OFFSCREEN==='1')return
+  try{
+    const refreshed=await scenes.daily(abort.signal,()=>!snapshot().capture.active && !snapshot().translation.pending)
+    if(refreshed&&chooserSeq){chooserData=scenes.catalog();chooserSeq++}
+  }catch{
+    scenes.message='每日联动更新暂不可用，继续使用本机记录。'
+  }finally{if(!closing)status()}
+}
 let shell = 'idle', detachTimer, launchTimer, acceptPcm, toggling = false
 let songMode = 'local', autoOverlay = true, queuedLyrics, deviceMode = 'system'
 let compactInstalled = hasCompact()
@@ -114,8 +123,8 @@ function status() {
     translation: s.settings.translate ? s.settings.engine : 'source',
     mode: s.settings.captionMode, overlay: s.lyrics.running, song: s.capture.active ? s.song.mode : scenes.songDisabled?'off':songMode, synced: s.song.synced,
     title: s.song.title, artist: s.song.artist, message: s.song.message, level: s.capture.level,
-    text: e?.translation || (!s.settings.translate || e?.sound || e?.songTitle ? e?.source : '') || '',
-    sub: e?.translation ? e.source : '', draft: !!e?.draft, pendingText:!e && s.settings.translate && s.translation.pending>0,
+    text: (!s.settings.translate || e?.sound ? e?.source : e?.translation) || '',
+    sub: s.settings.translate && e?.translation ? e.source : '', draft: !!e?.draft, pendingText:!e && s.settings.translate && s.translation.pending>0,
     error: s.asr.phase === 'error' ? s.asr.message : s.lyrics.phase === 'error' ? s.lyrics.message :
       s.settings.engine === 'compact' && s.translation.compact.phase === 'error' ? s.translation.compact.message :
       ['hy','qwen','sakura'].includes(s.settings.engine) && local.phase === 'error' ? local.message : s.translation.lastError,
@@ -224,13 +233,18 @@ async function command(cmd) {
       if(args.engine && (offline.includes(args.engine)||args.engine==='cloud'&&cloud.enabled&&!scenes.meeting||args.engine==='source'))
         await command('engine '+args.engine)
       else if(!compactInstalled && !localInstalled && offline.length) await command('engine '+offline[0])
+      // Keep application startup and captioning independent of public directory latency.
+      void refreshRelations()
     } else if (args.action==='captions') {
       await applyCaptions(args)
     } else if (args.action==='scenes' && receivedPreferences) {
       sceneError=false
       try{
         if(scenes.busy)throw Error('正在更新名单，请稍候。')
-        if(args.op==='catalog'||args.op==='refreshCatalog'){
+        if(args.op==='daily'){
+          await scenes.toggleDaily(args.enabled===true)
+          if(args.enabled===true)void refreshRelations()
+        }else if(args.op==='catalog'||args.op==='refreshCatalog'){
           if(args.op==='refreshCatalog'){
             const pending=scenes.refreshCatalog(args.groups,abort.signal)
             status();chooserData=await pending

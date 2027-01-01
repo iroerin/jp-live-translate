@@ -13,6 +13,11 @@ export const directories={
 const chinese='https://wikiwiki.jp/nijisanji/メンバーデータ一覧/中国語表記'
 const units='https://wikiwiki.jp/nijisanji/ユニットページの最終更新日時一覧'
 const collabs='https://wikiwiki.jp/nijisanji/コラボ一覧表'
+const pastStreams='https://wikiwiki.jp/nijisanji/配信済みリスト'
+const dayMs=86400000
+const recentDays=90
+const calendarDay=now=>new Date(now+9*3600000).toISOString().slice(0,10)
+const localDay=now=>new Date(now-new Date(now).getTimezoneOffset()*60000).toISOString().slice(0,10)
 // Official current units/generations. Alumni and office-staff filter pages are
 // intentionally excluded: sharing an alumni label is not a collaboration.
 const holoGroups=['gen-0','1stgen','gen-2','gamers','gen-3','gen-4','area15','gen-5','myth','holoro',
@@ -42,6 +47,9 @@ export function parseCollabNetwork(html,terms){
   const names=namesByKey(terms),network=[]
   for(const row of cells(html)){
     if(row.length<4)continue
+    // The historical table still contains Nornis after the 2026-06-08 close.
+    // https://www.nornis.com/news/l-qgm4j0cv4/
+    if(/^(?:Nornis|ノルニス)(?:[（(\s]|$)/iu.test(row[1]) || Number.parseInt(row[0],10)>networkLimit)continue
     const members=[]
     for(const raw of row[3].replace(/[（(][^）)]*[）)]/g,'').split(/\s*[,，、]\s*/)){
       const name=names.get(key(raw.trim()))
@@ -67,6 +75,45 @@ function validNetwork(network){
   return Array.isArray(network)&&network.length<=6000&&network.every(group=>
     Array.isArray(group)&&group.length>=2&&group.length<=networkLimit&&
     group.every(valid)&&new Set(group).size===group.length)
+}
+export function activityAge(day,now=Date.now()){
+  if(typeof day!=='string'||!/^\d{4}-\d\d-\d\d$/.test(day))return Infinity
+  const ms=Date.parse(day)
+  if(!Number.isFinite(ms)||new Date(ms).toISOString().slice(0,10)!==day)return Infinity
+  const age=(Date.parse(calendarDay(now))-ms)/dayMs
+  return age>=0&&age<recentDays?age:Infinity
+}
+// Only store the date and roster names. Ignore stream titles, description
+// mentions, exact times and repeated perspectives of a single group per day.
+export function mergeActivity(rows,terms,now=Date.now()){
+  const allowed=namesByKey(terms),seen=new Set(),recent=[]
+  for(const row of rows){
+    if(!Number.isFinite(activityAge(row?.day,now))||!Array.isArray(row.members)||row.members.length>8)continue
+    const members=[...new Set(row.members.filter(valid).map(name=>allowed.get(key(name))).filter(Boolean))].sort()
+    if(members.length<2)continue
+    const id=JSON.stringify([row.day,members])
+    if(!seen.has(id)){recent.push({day:row.day,members});seen.add(id)}
+  }
+  return recent.sort((a,b)=>b.day.localeCompare(a.day)).slice(0,1800)
+}
+export function parseRecentNetwork(html,terms,now=Date.now()){
+  const rows=[]
+  for(const section of html.split(/<h3\b/i).slice(1)){
+    const header=section.split('</h3>',1)[0].slice(0,1600)
+    if(!/class=["']date_/i.test(header))continue
+    const date=header.match(/class=["']day["']>(\d{1,2})<\/span>\s*<br\s*\/?>\s*<b>(\d{1,2})<\/b>,\s*<b>(\d{4})<\/b>/i)
+    if(!date)continue
+    const day=date[3]+'-'+date[2].padStart(2,'0')+'-'+date[1].padStart(2,'0')
+    if(!Number.isFinite(activityAge(day,now)))continue
+    for(const line of section.split(/<li\b[^>]*>/i).slice(1)){
+      const first=line.slice(0,16000).split(/<\/?ul\b|<\/li>/i,1)[0]
+      const at=first.search(/\bat\s*[:：]/i)
+      if(at<0 || !/\d{1,2}時/u.test(first.slice(0,120)))continue
+      const names=[...first.slice(0,at).matchAll(/<img\b[^>]*\balt=["']([^"']{1,80})["']/gi)].map(m=>tidy(m[1]))
+      if(names.length>=2&&names.length<=8)rows.push({day,members:names})
+    }
+  }
+  return mergeActivity(rows,terms,now)
 }
 export function parseDirectory(id,html,zh='',groupHtml=''){
   let raw=[]
@@ -149,21 +196,30 @@ export function readRoster(id,folder=rosterFolder){
     if(data.id!==id || !Number.isFinite(data.at) || !Array.isArray(data.terms) || data.terms.length>850 ||
       !data.terms.every(r=>Array.isArray(r)&&r.length===5&&valid(r[0])&&valid(r[1])&&(!r[2]||valid(r[2]))&&r[3]===''&&['name','unit'].includes(r[4])))return null
     if(data.network!==undefined&&!validNetwork(data.network))return null
-    return {...data,network:data.network||[]}
+    const recent=Array.isArray(data.recent)&&data.recent.length<=1800?mergeActivity(data.recent,data.terms):[]
+    return {...data,network:data.network||[],recent}
   }catch{}
   return null
 }
-export async function updateRoster(id,signal,{folder=rosterFolder,download=getPage}={}){
+export async function updateRoster(id,signal,{folder=rosterFolder,download=getPage,onlyRecent=false}={}){
   if(!folder||!Object.hasOwn(directories,id))throw Error('这个场景无需联网')
   const old=readRoster(id,folder)
-  const pages=[directories[id],...(id==='niji'?[chinese,units]:[])]
-  const relationPages=id==='niji'?[collabs]:id==='holo'?holoGroups:[]
-  const [[html,zh,groups],relations]=await Promise.all([
+  const quick=onlyRecent&&old?.terms?.length&&id==='niji'
+  const pages=quick?[]:[directories[id],...(id==='niji'?[chinese,units]:[])]
+  const relationPages=quick?[]:id==='niji'?[collabs]:id==='holo'?holoGroups:[]
+  const [[html,zh,groups],relations,activity]=await Promise.all([
     Promise.all(pages.map(url=>download(url,signal).catch(()=>''))),
     Promise.all(relationPages.map(url=>download(url,signal).catch(()=>''))),
+    id==='niji'?download(pastStreams,signal).catch(()=>''):'',
   ])
-  if(!html)throw Error('官方名单暂时无法访问，保留原有词表。')
-  let terms=parseDirectory(id,html,zh,groups)
+  signal.throwIfAborted()
+  let terms
+  try{if(html)terms=parseDirectory(id,html,zh,groups)}catch{}
+  const refreshed=!!terms
+  if(!terms && old && activity)terms=old.terms
+  if(!terms)throw Error('官方名单暂时无法访问，保留原有词表。')
+  const incoming=activity?parseRecentNetwork(activity,terms):[]
+  const recent=mergeActivity([...incoming,...(old?.recent||[])],terms)
   let network=old?.network||[],networkUpdated=false
   const parsed=id==='niji'?parseCollabNetwork(relations[0]||'',terms):id==='holo'?parseHoloNetwork(relations,terms):[]
   if(parsed.length>=(id==='niji'?20:id==='holo'?8:Infinity)){network=parsed;networkUpdated=true}
@@ -173,13 +229,45 @@ export async function updateRoster(id,signal,{folder=rosterFolder,download=getPa
     for(const row of terms)if(row[1]===row[0]&&previous.get(row[0])?.[4]==='name')row[1]=previous.get(row[0])[1]
     if(terms.filter(r=>r[4]==='unit').length<20)terms=[...terms.filter(r=>r[4]!=='unit'),...old.terms.filter(r=>r[4]==='unit')].slice(0,850)
   }
-  const data={id,at:Date.now(),terms,partial,network}
+  if(!refreshed&&!incoming.length&&!networkUpdated)throw Error('近期联动暂不可用，已保留上次记录。')
+  const data={id,at:refreshed?Date.now():old.at,terms,partial,network,recent,
+    networkAt:networkUpdated?Date.now():old?.networkAt||0,recentAt:incoming.length?Date.now():old?.recentAt||0}
+  await saveRosterFile(folder,id+'.json',data,signal)
+  return {...data,networkUpdated:networkUpdated||!!incoming.length,recentUpdated:!!incoming.length,refreshed}
+}
+async function saveRosterFile(folder,name,data,signal){
   await mkdir(folder,{recursive:true})
-  const file=join(folder,id+'.json'),tmp=file+'.'+randomUUID()+'.tmp'
+  const file=join(folder,name),tmp=file+'.'+randomUUID()+'.tmp'
   try{
-    signal.throwIfAborted()
+    signal?.throwIfAborted()
     await writeFile(tmp,JSON.stringify(data),{flag:'wx'})
+    signal?.throwIfAborted()
     await rename(tmp,file)
   }finally{await unlink(tmp).catch(()=>{})}
-  return {...data,networkUpdated}
+}
+
+// Keep opt-in and attempt time separate from the last successful download.
+// A failed startup request never advances the date shown for a cached roster.
+const policyFile='daily-relations.json'
+export function dailyPolicy(folder=rosterFolder){
+  try{
+    const path=join(folder,policyFile)
+    if(statSync(path).size<2048){
+      const data=JSON.parse(readFileSync(path,'utf8'))
+      return {enabled:data.enabled===true,attempt:typeof data.attempt==='string'?data.attempt:''}
+    }
+  }catch{}
+  return {enabled:false,attempt:''}
+}
+export async function setDailyEnabled(enabled,folder=rosterFolder){
+  await saveRosterFile(folder,policyFile,{...dailyPolicy(folder),enabled:enabled===true})
+}
+export async function refreshDaily(signal,{folder=rosterFolder,download=getPage,now=Date.now()}={}){
+  const config=dailyPolicy(folder)
+  if(!config.enabled||config.attempt===localDay(now))return null
+  await saveRosterFile(folder,policyFile,{enabled:true,attempt:localDay(now)},signal)
+  const old=readRoster('niji',folder)
+  if(old?.recentAt&&localDay(old.recentAt)===localDay(now))return null
+  const onlyRecent=!!old?.network?.length&&now-old.at<7*dayMs&&now-old.networkAt<7*dayMs
+  return updateRoster('niji',signal,{folder,download,onlyRecent})
 }

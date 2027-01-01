@@ -27,6 +27,23 @@ foreach ($n in 1..6) {
   }
 }
 $fixture.settings.showSource=$true
+# Simulate interrupted polling and Japanese echoing on the real WPF rows.
+$original=$fixture.latest
+$fixture.translate=$true
+$ja=[string][char]0x3042+[char]0x3057+[char]0x305f
+$fixture.latest=@{pairs=@(@{id=7;primary='new translation';secondary=$ja})}
+Update-LyricView $fixture
+foreach ($broken in @(@{primary='';secondary=$ja},@{primary=$ja;secondary=''},@{primary=$ja;secondary=$ja})){
+  $fixture.latest=@{pairs=@($broken)}
+  Update-LyricView $fixture
+  if ($script:captionRows[0].zh.Text -ne 'new translation' -or $script:captionRows[0].ja.Text -ne $ja){throw 'Incomplete pair replaced translation'}
+}
+$fixture.latest=@{pairs=@(@{id=8;primary='laugh';secondary='';sound=$true})}
+Update-LyricView $fixture
+if ($script:captionRows[0].zh.Text -ne 'laugh'){throw 'Sound cue blocked'}
+$fixture.translate=$false
+$fixture.latest=$original
+'Bilingual WPF rendering, dropped fields, source echo and sound cues PASS'
 $fixture.latest.pairs[-1].primary='very long sentence ' * 20
 Update-LyricView $fixture
 $surface=$script:window.Content

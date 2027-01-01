@@ -95,9 +95,23 @@ export async function probeWindowsSpeech(){
 
 // Classic Windows dictation scores can be low on casual Japanese, music
 // and competing voices. A second opinion must precede the single final.
-export function needsReview(result,mode){
+export function needsReview(result,mode,partial=''){
   if(!result)return true
   if(mode==='windows')return false
+  // A preview already exists in live mode. Compare only complete runs of
+  // digits with a unit, or a substantial prefix of a borderline result.
+  // No additional speech pass is needed to make this comparison.
+  if(partial && result.confidence<.65){
+    const letters=s=>s.normalize('NFKC').replace(/[\s\p{P}]/gu,'')
+    const early=letters(partial),final=letters(result.text||'')
+    const amount=s=>s.match(/[0-9]+(?:円|年|人|回|分|秒|時|個|日)/u)?.[0]
+    if(amount(early)&&amount(final)&&amount(early)!==amount(final))return true
+    if(early.length>=9&&final.length>=7&&result.confidence<.56){
+      let shared=0
+      for(let i=0;i<early.length-1;i++)if(final.includes(early.slice(i,i+2)))shared++
+      if(shared<2)return true
+    }
+  }
   // These are recognizer scores, not calibrated probabilities. Even clear
   // spoken greetings from the Japanese desktop engine score around 0.5.
   return !result.text || result.rejected || result.weak || result.confidence<.45 ||

@@ -4,7 +4,7 @@ Windows x64 独立桌面应用。程序可以直接听电脑的播放声，识�
 
 [下载桌面版](https://github.com/iroerin/jp-live-translate/releases/latest) · [使用说明](desktop/使用说明.txt)
 
-**0.24.0 更新**  修复 CPU 边听边翻时原文占用译文行的问题。说话时先看中文，停顿后定稿。主窗口与悬浮字幕同步保留成对的译文和原文。
+**0.25.0 更新**  悬浮字幕会过滤原文回显，优化直播口语、否定和数字。彩虹社新增按近期同台记录推荐联动对象，可选每日后台刷新。
 
 ## 桌面版快速开始
 
@@ -36,12 +36,12 @@ Windows 语音识别直接接收程序已有的声卡回环音频，不需要麦
 
 ## 桌面版场景包
 
-首次启动时可以选择通用直播、VTuber 直播、日语学习或日企会议。更新会沿用原设置。停止翻译后点 **场景 → 观看偏好** 可重新设置。桌面版自带七个不可删除的基础场景，也可以[单独下载基础 JSON 词表](https://github.com/iroerin/jp-live-translate/releases/download/v0.24.0/JP-Scene-Packs-v0.24.0.zip)。需要其他主播或专门领域时，可以自行添加自定义场景。
+首次启动时可以选择通用直播、VTuber 直播、日语学习或日企会议。更新会沿用原设置。停止翻译后点 **场景 → 观看偏好** 可重新设置。桌面版自带七个不可删除的基础场景，也可以[单独下载基础 JSON 词表](https://github.com/iroerin/jp-live-translate/releases/download/v0.25.0/JP-Scene-Packs-v0.25.0.zip)。需要其他主播或专门领域时，可以自行添加自定义场景。
 
 ### 设置「我的主播」
 
 1. 选择 **VTuber 直播**，多选常看社团和主播。只选社团会加载该社团的本机名单，指定成员后只保留该社团中选中的人。按原名、读音或译名搜索，也可手动添加原名。需要更多成员时，点 **更新名单与关系** 读取所选社团的公开名单和联动关系。
-2. 进入 **联动与语境** 时，程序会根据常看主播自动预选最多 8 位可能联动的对象。候选来自公开联动记录、官方同组合分组和内置组合，按共现或同组关系排序。预选仅供参考，可以逐位取消，也可以跨社团搜索、手动添加。联动对象只补充称呼，不触发自动切换。
+2. 进入 **联动与语境** 时，程序会根据常看主播自动预选最多 8 位可能联动的对象。候选来自公开联动记录、官方同组合分组和内置组合，优先考虑较近的同台日期。预选仅供参考，可以逐位取消，也可以跨社团搜索、手动添加。联动对象只补充称呼，不触发自动切换。
 3. **加载专有语境** 默认关闭，保留姓名和组合。开启后会结合当前主播处理简称、自称和直播用语。偏好保存在本机，个人学习仍由单独的开关控制。
 4. 只有一位常看主播时默认用该主播。多选时，翻译期间根据定稿的日语自我介绍切换，只匹配常看名单，不读取浏览器或识别声纹。中途进直播、漏听开场或遇到联动时，点主窗口 **自动 · 等待自我介绍** 或当前主播名手动指定。点 **自动判断** 或停止翻译可解除指定。
 
@@ -71,9 +71,13 @@ Windows 语音识别直接接收程序已有的声卡回环音频，不需要麦
 
 ### 更新主播名单
 
+在「场景」里可打开「彩虹社每日联动更新」。公开版默认关闭。启用后立即检查，以后每天首次打开应用时后台检查一次。通常只读取已播列表，首次同步、基础名单或关系缺失及每周更新时还会读取彩虹社官网和公开 Wiki 目录。只请求固定页面，主播选择、搜索内容、字幕和音频不会发给名单网站。关闭后保留本机缓存。可随时手动更新。
+
+彩虹社按近期同台、同台次数与组合关系排序。同一组人在同一天的多视角记录只计一次，人数较少、时间较近的联动权重更高。仅保存近 90 天内已同步到的日期与成员，首次更新只覆盖公开页面列出的近期记录。回到「观看偏好」的联动页可查看新推荐并确认，手动增选和取消的结果保留。旧版未记录勾选来源，升级后已保存的选择按手动选择保留。
+
 社团包或观看偏好中点 **联网更新名单与关系**。程序只请求对应社团的公开页面，在本机匹配姓名和联动记录，不把字幕、音频、用户词条或 API 密钥发给名单网站。更新失败时继续使用之前的缓存或内置词表。名单与关系网仅缓存在当前 Windows 用户的本机目录，不随公开包分发。此操作独立于在线翻译和联网识曲。
 
-- [彩虹社官网](https://www.nijisanji.jp/talents)提供原名和英文名。中文名用[彩虹社 Wiki 中文表记](https://wikiwiki.jp/nijisanji/メンバーデータ一覧/中国語表記)与官网姓名匹配，[组合索引](https://wikiwiki.jp/nijisanji/ユニットページの最終更新日時一覧)只作为候选，出现组合或联动线索时才使用。关系网来自[彩虹社 Wiki 联动一览](https://wikiwiki.jp/nijisanji/コラボ一覧表)：把公开的多人联动按成员共现统计为关系，过滤人数过多或过少的组合，再按共现次数排序。社区整理的译名、组合和联动记录可能有误。
+- [彩虹社官网](https://www.nijisanji.jp/talents)提供原名和英文名。中文名用[彩虹社 Wiki 中文表记](https://wikiwiki.jp/nijisanji/メンバーデータ一覧/中国語表記)与官网姓名匹配，[组合索引](https://wikiwiki.jp/nijisanji/ユニットページの最終更新日時一覧)只作为候选，出现组合或联动线索时才使用。联动参考[已播记录](https://wikiwiki.jp/nijisanji/配信済みリスト)和[联动一览](https://wikiwiki.jp/nijisanji/コラボ一覧表)。[黑梦町](https://wikiwiki.jp/nijisanji/黒夢町)为内置组合，保留 [Nornis](https://www.nornis.com/news/l-qgm4j0cv4/) 的名称翻译。社区记录可能缺漏。
 - [hololive 官网](https://hololive.hololivepro.com/talents/)提供名单，官方各期生、组合和企划页面用于生成同组关系；[VSPO! 官网](https://vspo.jp/member/)提供名单，目前没有公开的分组关系页，因此只沿用内置组合。部分日语读音由罗马字推算，昵称和同音词仍可能漏认或误判。
 - 开启个人学习后，仅在日常对话中统计匹配到的常见名字，最多 64 个。重复 3 次后可结合其他称呼线索辅助判断简称。清空档案会清除这些计数。个人词表和翻译档案保存在当前账户的加密设置中，独立于公开名单。
 
@@ -117,14 +121,14 @@ Windows 语音识别直接接收程序已有的声卡回环音频，不需要麦
 
 ## 四档离线翻译与悬浮字幕
 
-先解压 [Windows x64 主程序](https://github.com/iroerin/jp-live-translate/releases/download/v0.24.0/JP-Live-Translate-v0.24.0-windows-x64.zip)。下面是四个可选下载入口，均不含权重。
+先解压 [Windows x64 主程序](https://github.com/iroerin/jp-live-translate/releases/download/v0.25.0/JP-Live-Translate-v0.25.0-windows-x64.zip)。下面是四个可选下载入口，均不含权重。
 
 | 档位 | 模型与翻译权重大小 | GitHub 下载入口 |
 | --- | --- | --- |
-| CPU 轻量 | OPUS-MT INT8，约 80 MB | [下载 OPUS](https://github.com/iroerin/jp-live-translate/releases/download/v0.24.0/JP-Model-CPU-Lite-OPUS.exe) |
-| CPU 高配 | [混元 Hy-MT3 1.8B](https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF) Q4_K_M，约 1.3 GB | [下载 HY-MT](https://github.com/iroerin/jp-live-translate/releases/download/v0.24.0/JP-Model-CPU-High-HY-MT.exe) |
-| GPU 轻量 | [Qwen3 4B Instruct](https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF)，约 2.3 GB | [下载 Qwen3](https://github.com/iroerin/jp-live-translate/releases/download/v0.24.0/JP-Model-GPU-Lite-Qwen3.exe) |
-| GPU 高配 | Sakura GalTransl 7B，约 4.3 GB | [下载 Sakura](https://github.com/iroerin/jp-live-translate/releases/download/v0.24.0/JP-Model-GPU-High-Sakura.exe) |
+| CPU 轻量 | OPUS-MT INT8，约 80 MB | [下载 OPUS](https://github.com/iroerin/jp-live-translate/releases/download/v0.25.0/JP-Model-CPU-Lite-OPUS.exe) |
+| CPU 高配 | [混元 Hy-MT3 1.8B](https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF) Q4_K_M，约 1.3 GB | [下载 HY-MT](https://github.com/iroerin/jp-live-translate/releases/download/v0.25.0/JP-Model-CPU-High-HY-MT.exe) |
+| GPU 轻量 | [Qwen3 4B Instruct](https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF)，约 2.3 GB | [下载 Qwen3](https://github.com/iroerin/jp-live-translate/releases/download/v0.25.0/JP-Model-GPU-Lite-Qwen3.exe) |
+| GPU 高配 | Sakura GalTransl 7B，约 4.3 GB | [下载 Sakura](https://github.com/iroerin/jp-live-translate/releases/download/v0.25.0/JP-Model-GPU-High-Sakura.exe) |
 
 点主窗口的「悬浮字幕设置」即可预览和调整样式。每组上方是译文，下方是对应的日文原文，最多显示 6 组。可分别设置两种文字的字号与颜色、背景色和不透明度，也可隐藏原文、设置自动显示或恢复默认。长句和屏幕放不下的多行会适当缩小。正常退出桌面版会保留设置。
 
@@ -136,6 +140,8 @@ Windows 语音识别直接接收程序已有的声卡回环音频，不需要麦
 
 - **下载并安装**：程序下载新版 ZIP 和对应的 `.sha256`，核对文件大小与 SHA-256 后解压到本机更新缓存，再替换程序文件。安装过程保留 `models` 和你的本机设置，完成后自动重启到新版。也可以在设置中勾选 **发现新版本后自动下载并安装**，下次启动检查到新版时直接更新；**启动时检查一次更新** 默认开启，可关闭。
 - 更新只接受当前版本更高的 GitHub 正式版，以及同时提供 ZIP、校验文件和有效大小的发布。下载、校验或替换失败时会保留或回滚旧程序并说明原因。也可以仍从发布页手动下载完整包。
+
+遇到整句日文回显、明显沿用上一句、专名编号丢失等情况，程序会拦下异常输出。定稿最多尝试一次本地补译，不额外调用在线服务。使用在线翻译且已安装 OPUS 时，异常结果可由本机 OPUS 补译。仍没有有效译文时略过这一句，避免原文占用中文行。用户指定的译名和官方专名可以保留日文。
 
 「边听边翻」在说话过程中先显示中文草稿，日语原文跟随对应的译文一起更新。下一次翻译尚未完成时保留上一对字幕。句尾只出一次定稿，定稿和草稿内容、语境一致时直接复用译文。想只看完整译文，请选「稳定字幕」。重开程序会沿用所选模式。
 

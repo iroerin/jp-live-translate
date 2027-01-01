@@ -1,6 +1,6 @@
 import {readFileSync} from 'node:fs'
 import {randomUUID} from 'node:crypto'
-import {directories,readRoster,updateRoster} from './rosters.js'
+import {directories,readRoster,updateRoster,activityAge,dailyPolicy,setDailyEnabled,refreshDaily} from './rosters.js'
 
 // These are the immutable packs shipped with the application. Everything
 // else in the scene chooser belongs to the user and can be removed again.
@@ -131,7 +131,9 @@ function viewerSettings(value) {
   const list=(items,accept)=>Array.isArray(items)?[...new Set(items.filter(accept))].slice(0,128):[]
   const groups=list(value?.groups,id=>agencies.includes(id)),hosts=list(value?.hosts,usable)
   const related=list(value?.related,s=>usable(s)&&!hosts.includes(s))
-  return {groups,hosts,related,context:value?.context===true}
+  const suggested=list(value?.suggested,s=>related.includes(s))
+  const dismissed=list(value?.dismissed,s=>usable(s)&&!related.includes(s))
+  return {groups,hosts,related,suggested,dismissed,context:value?.context===true}
 }
 
 // Built-in names plus the user's existing public roster cache. No network
@@ -151,28 +153,46 @@ function directory(folder) {
   return people
 }
 
-// The same public group can appear in more than one source. Keep it once for
-// display, but count every source that mentions a pair when ranking defaults.
-// Curated built-ins are listed first so they win ties over a single wiki row.
-export function relationshipGraph(network=[],builtin=[]){
+// An undated unit is weak evidence, even if it occurs in many older lists.
+// Count a pair at most once per day. Prefer smaller, more recent appearances.
+export function relationshipGraph(network=[],builtin=[],recent=[],now=Date.now()){
   const groups=[],seen=new Set(),peers=new Map()
-  for(const raw of [...builtin,...network]){
-    if(!Array.isArray(raw))continue
-    const list=[...new Set(raw.filter(name=>typeof name==='string'&&name.length>0))].slice(0,32)
-    if(list.length<2||list.length>12)continue
+  function add(raw,kind,day){
+    if(!Array.isArray(raw)||raw.length>12)return
+    const list=[...new Set(raw.filter(name=>typeof name==='string'&&name.length>0))]
+    if(list.length<2)return
+    const age=day?activityAge(day,now):0
+    if(!Number.isFinite(age))return
     const id=JSON.stringify([...list].sort())
-    if(seen.has(id))continue
-    seen.add(id);groups.push(list)
+    if(seen.has(id)&&!day)return
+    if(!seen.has(id)){seen.add(id);groups.push(list)}
     for(const name of list){
       let row=peers.get(name)
       if(!row){row=new Map();peers.set(name,row)}
-      for(const other of list)if(other!==name)row.set(other,(row.get(other)||0)+1)
+      for(const other of list)if(other!==name){
+        // An old Nornis cache is not evidence of a new appearance. Explicit
+        // dated co-appearances still count for both of the former members.
+        if(!day && ((name==='町田ちま'&&other==='戌亥とこ')||(name==='戌亥とこ'&&other==='町田ちま')))continue
+        const e=row.get(other)||{base:0,days:new Map()}
+        if(day){
+          const weight=16*Math.pow(0.5,age/21)/Math.sqrt(list.length-1)
+          e.days.set(day,Math.max(e.days.get(day)||0,weight))
+        }else e.base=Math.min(5,e.base+(kind==='builtin'?3:1))
+        row.set(other,e)
+      }
     }
   }
-  const suggestions={}
-  for(const [name,row] of peers)
-    suggestions[name]=[...row].sort((a,b)=>b[1]-a[1]).map(pair=>pair[0]).slice(0,16)
-  return {connections:groups,suggestions}
+  for(const list of builtin)add(list,'builtin')
+  for(const list of network)add(list,'group')
+  for(const record of recent)if(record?.day)add(record.members,'recent',record.day)
+  const suggestions=Object.create(null),latest=Object.create(null)
+  for(const [name,row] of peers){
+    const ranked=[...row].map(([peer,e])=>({peer,score:[...e.days.values()].reduce((n,x)=>n+x,e.base),
+      day:[...e.days.keys()].sort().at(-1)})).sort((a,b)=>b.score-a.score).slice(0,16)
+    suggestions[name]=ranked.map(e=>e.peer)
+    latest[name]=Object.fromEntries(ranked.filter(e=>e.day).map(e=>[e.peer,e.day]))
+  }
+  return {connections:groups,suggestions,latest}
 }
 
 function viewerTerms(viewer,people) {
@@ -249,13 +269,13 @@ export class SceneBook {
   data(){return {active:this.id,items:this.items,viewer:this.viewer,custom:this.customData()}}
   catalog(){
     this.people=directory(this.folder)
-    const network=[]
+    const network=[],recent=[]
     for(const group of agencies){
       const data=readRoster(group,this.folder)
       if(data?.network?.length)network.push(...data.network)
+      if(data?.recent?.length)recent.push(...data.recent)
     }
-    const {connections,suggestions}=relationshipGraph(network,packs.vtuber.connections)
-    return {people:[...this.people.values()],connections,suggestions}
+    return {people:[...this.people.values()],...relationshipGraph(network,packs.vtuber.connections,recent)}
   }
   async refreshCatalog(groups,signal) {
     const ids=viewerSettings({groups}).groups
@@ -266,10 +286,13 @@ export class SceneBook {
       const results=await Promise.allSettled(ids.map(id=>updateRoster(id,signal,{folder:this.folder})))
       const ok=results.filter(r=>r.status==='fulfilled').length
       const relations=results.filter(r=>r.status==='fulfilled'&&r.value?.networkUpdated).length
+      const latest=results.find(r=>r.value?.recentUpdated)?.value.recent[0]?.day
       if(ok!==ids.length)this.message='已更新 '+ok+' 个社团，其余沿用本机名单。'
       else if(relations===ids.length)this.message='已更新所选公开名单和联动关系网。'
       else if(relations>0)this.message='已更新所选公开名单；'+relations+' 个社团的联动关系已同步。'
       else this.message='已更新所选公开名单；联动关系沿用本机缓存或内置组合。'
+      if(latest)this.message+=' 最近同台记录至 '+latest+'。'
+      this.revision++
       return this.catalog()
     }finally{this.busy=false}
   }
@@ -278,6 +301,7 @@ export class SceneBook {
     const groups=this.rows.filter(r=>['unit','group'].includes(r.kind)).length
     return {prefs:this.data(),speaker:this.speaker?.source||'',pinned:this.pinned,host:this.defaultHost||'',rows:this.rows,title:this.title,description:this.description,
       sceneIds:this.allIds(),sceneTitles:this.allTitles(),deletable:this.isCustom,
+      daily:dailyPolicy(this.folder).enabled,latestDay:readRoster('niji',this.folder)?.recent?.[0]?.day||'',
       date:this.at?new Date(this.at).toLocaleDateString('zh-CN'):'',names,groups,online:this.online}
   }
   rebuild(keepSpeaker=false,requested){
@@ -423,6 +447,23 @@ export class SceneBook {
     }else throw Error('未知操作。')
     this.rebuild(cmd.op!=='choose');this.revision++
   }
+  async toggleDaily(enabled){
+    await setDailyEnabled(enabled,this.folder)
+    this.revision++
+    this.message=enabled?'已开启每日彩虹社联动更新。':'已关闭每日更新，保留本机名单和记录。'
+  }
+  async daily(signal,idle){
+    if(this.busy||!dailyPolicy(this.folder).enabled)return
+    this.busy=true
+    try{
+      const data=await refreshDaily(signal,{folder:this.folder})
+      if(!data)return
+      if(idle()&&(this.id==='niji'||this.personalized))this.rebuild(true)
+      this.revision++
+      this.message=data.recentUpdated?'彩虹社同台记录已更新至 '+data.recent[0].day+'。':'近期记录暂不可用，保留上次联动数据。'
+      return true
+    }finally{this.busy=false}
+  }
   async sync(signal){
     if(this.busy || !this.online)throw Error('请先选择社团。')
     const id=this.id
@@ -432,6 +473,8 @@ export class SceneBook {
       if(id!==this.id)return
       this.rebuild(true);this.revision++
       this.message=data.partial?'官方名单已更新，部分中文名或组合名单暂不可用。':'已更新公开名单，下次打开仍可离线使用。'
+      if(data.recentUpdated)this.message=(data.refreshed?'已更新名单，':'保留原名单，')+'同台记录至 '+data.recent[0].day+'。'
+      else if(this.roster==='niji')this.message+=' 近期同台记录沿用本机缓存。'
     }finally{this.busy=false}
   }
   hint(text){
@@ -506,6 +549,14 @@ export class SceneBook {
       this.revision++
     }
     let directText
+    if(entities.length===1&&entities[0].source==='スパチャ'&&!this.quiet){
+      // 読み here is an on-stream reading segment, not pronunciation.
+      if(/^VT01(?:読みは?|は|を)?(?:あと|後)で(?:読む|読みます|やる|やります)(?:ね|よ)?[。！!]*$/u.test(input))
+        directText='等会儿再读'+targets[0]+'。'
+      else if(/^VT01読み(?:を)?(?:始めます|始める|します|する)(?:ね|よ)?[。！!]*$/u.test(input))
+        directText='现在开始读'+targets[0]+'。'
+      else input=input.replace(/VT01読み(?=[はをがもに、。]|$)/gu,'VT01を読むこと')
+    }
     if(entities[0].kind==='group' && entities[1]?.kind==='name' &&
        /^(?:みなさん|皆さん|どうも|こんにちは|こんばんは|はい|初めまして)?[、 !。]*VT01(?:所属の?|の)VT02(?:です|だよ|でございます|と申します)[。! …]*$/u.test(input)) {
       const greeting=/こんばんは/u.test(input)?'晚上好，':/こんにちは|皆さん|みなさん|どうも/u.test(input)?'大家好，':/^初めまして/u.test(input)?'初次见面，':''
@@ -532,11 +583,15 @@ export class SceneBook {
       entities.slice(0,-1).every(row=>row.kind==='group') &&
       /^(?:(?:皆さん|みなさん|どうも|こんにちは|こんばんは|はい|初めまして|おはようございます|私は|私が)[、, !。]*)*(?:VT0[12](?:所属の?|の)[ 、,]*){0,2}(?:よしよし担当の)?VT0[123](?:です|だよ|でございます|と申します)[。! …〜~ー]*$/u.test(input)
       ? entities.at(-1).source : undefined
+    // さん does not specify gender. Do not turn an ordinary stream address
+    // into Mr/Ms. Titles actually present in the source are kept.
+    const casualNames=entities.map((entity,i)=>!this.quiet&&entity.kind==='name'&&input.includes('VT0'+(i+1)+'さん'))
     return {input,known,direct:directText,introduced,fill(value){
       // No user-provided target string is sent to a model. Handle spacing
       // inserted by translation models, including full-width ASCII.
       const result=value.replace(/[ＶｖＴｔ０-９]/gu,c=>c.normalize('NFKC'))
-        .replace(/V[\s._-]*T[\s._-]*(?:[0o]\s*)*([1-9])(?![0-9])/giu,(_,n)=>targets[+n-1]||'')
+        .replace(/V[\s._-]*T[\s._-]*(?:[0o]\s*)*([1-9])(?![0-9])(\s*(?:先生|女士|小姐|さん|桑))?/giu,
+          (_,n,title)=>(targets[+n-1]||'')+(casualNames[+n-1]?'':title||''))
       let out=result.replace(/VT\s*0\d/giu,'').replace(/([一-龯]) +(?=[一-龯])/gu,'$1')
       if(known.includes('にじさんじ'))out=out.replace(/彩虹社(?:所属的|旗下的)/gu,'彩虹社的').replace(/彩虹社的(?:大家们|所有人们)/gu,'彩虹社的各位')
       if(targets[0]==='我')out=out.replace(/^我(?:酱|桑|小姐|先生)/u,'我')

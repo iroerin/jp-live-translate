@@ -65,7 +65,7 @@
             <Button x:Name="AddScene" Content="添加自定义场景" Padding="11,6" Background="#2C4D72" Foreground="#D9EEFF" ToolTip="导入 jp-live-pack/1 JSON 作为新的自定义场景；场景标题、说明和词条都来自文件。"/>
             <Button x:Name="DeleteScene" Content="删除当前场景" Padding="11,6" Margin="6,0,0,0" Background="Transparent" Foreground="#FFB3BC" ToolTip="基础场景随软件提供，不可删除。"/>
           </StackPanel>
-          <TextBlock Text="基础场景受保护 · 自定义场景可添加和删除" VerticalAlignment="Center" Foreground="#8FA6CC" FontSize="11.5" TextTrimming="CharacterEllipsis"/>
+          <Button x:Name="Daily" Content="彩虹社每日联动更新 · 关" HorizontalAlignment="Left" Padding="11,6" Background="#253958" Foreground="#BDE4F5" ToolTip="启用后每天首次打开时后台更新彩虹社联动。只访问固定公开页面，不发送观看偏好、字幕或录音。"/>
         </DockPanel>
         <TextBlock x:Name="Desc" Margin="0,11,0,0" TextWrapping="Wrap" Foreground="#C4D2EF" FontSize="13" LineHeight="20"/>
         <TextBlock x:Name="Counts" Margin="0,7,0,0" TextWrapping="Wrap" Foreground="#7CE2CE" FontSize="12"/>

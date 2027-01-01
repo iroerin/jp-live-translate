@@ -27,7 +27,7 @@ function Copy-ReleaseFile([string]$relative) {
 }
 $files = @($exe, 'package.json','index.js','asr-worker.js','recognition.js','local-resources.js',
     'audio-worklet.js','song-worker.js','song-backing.js','song-catalog.js','song-session.js','song-lines.js','cover-match.js','sound-events.js','speech-context.js','personal.js','translator.js',
-    'captioning.js','lyrics-overlay.ps1','helper.js','helper.html','helper.css','icon.svg','README.md',
+    'captioning.js','translation-quality.js','lyrics-overlay.ps1','helper.js','helper.html','helper.css','icon.svg','README.md',
     'desktop\host.js','desktop\scenes.js','desktop\rosters.js','desktop\models.js',
     'packs\live.json','packs\niji.json','packs\holo.json','packs\vtuber.json','packs\vspo.json','packs\study.json','packs\meeting.json','desktop\system-audio.js','desktop\cloud.js','desktop\offline.js','desktop\unpack.py','compact.js','compact-worker.py',
     'runtime\WindowsSpeech.exe','windows-speech.js','runtime\wasapi\SystemAudio.exe','runtime\wasapi\NAudio.Core.dll','runtime\wasapi\NAudio.Wasapi.dll',

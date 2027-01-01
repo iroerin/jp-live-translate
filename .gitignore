@@ -21,6 +21,7 @@
 !/lyrics-overlay.ps1
 !/recognition.js
 !/translator.js
+!/translation-quality.js
 !/song-worker.js
 !/song-backing.js
 !/song-catalog.js
@@ -124,4 +125,5 @@
 !/tests/roster-network-test.mjs
 !/tests/context-test.mjs
 !/tests/live-captions.mjs
+!/tests/translation-quality.mjs
 !/desktop/notices/ncm-audio-recognize.txt

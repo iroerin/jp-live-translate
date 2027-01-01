@@ -1,0 +1,33 @@
+import assert from 'node:assert/strict'
+import {checkedTranslation as check,liveReply,straySyllable} from '../translation-quality.js'
+import {SceneBook} from '../desktop/scenes.js'
+import {needsReview} from '../windows-speech.js'
+for(const bad of ['聞こえますか？','聞 こ え ま す か','译文：聞こえますか。','…','Hfu。','聞こえますよ'])
+  assert.equal(check('聞こえますか？',bad),'',bad)
+assert.equal(check('明日は休み。','原文：明日は休み。 译文：明天休息。'),'明天休息。')
+assert.equal(check('明日は休み。','明天休息。 明日は休み。'),'明天休息。')
+assert.equal(check('これは50円です。','这个是50元。'),'这个是50日元。')
+assert.equal(check('これは50円です。','这是500日元。'),'')
+assert.equal(check('聞こえなかった。','听见了。'),'')
+assert.equal(check('聞こえなかった。','没听见。'),'没听见。')
+assert.equal(check('日本','日本'),'日本')
+assert.equal(check('歌枠じゃなくて雑談枠だよ。','不是歌枠，是杂谈枠。'),'不是歌回，是杂谈回。')
+assert.equal(check('VT01さんと話す','我要跟 V T 01 聊聊。'),'我要跟 V T 01 聊聊。')
+assert.equal(check('VT01さんと話す','我要聊天。'),'')
+assert.equal(check('すごい。','这次大家一起玩过的游戏真的很好玩。',[{source:'みんなで遊んだゲームは楽しかった。',translation:'这次大家一起玩过的游戏真的很好玩。'}]),'')
+assert.ok(straySyllable('ひ。')&&!straySyllable('ひ？')&&!straySyllable('はい。'))
+assert.equal(liveReply('今のなしで。'),'刚才那次不算。')
+assert.equal(liveReply('今のなしでお願いします。'),'')
+const scene=new SceneBook()
+scene.restore(null,'niji')
+assert.equal(scene.prepare('スパチャ読みは後でやる。').direct,'等会儿再读醒目留言。')
+assert.equal(scene.prepare('こくむちょうです。').fill('是VT01。'),'是黑梦町。')
+assert.equal(scene.prepare('黒井しばと夢追翔です。').direct,'是黑井柴和梦追翔。')
+assert.equal(scene.prepare('黒井しばさんと夢追翔さんが来ます。').fill('VT01先生和VT02先生要来。'),'黑井柴和梦追翔要来。')
+assert.equal(scene.prepare('夢追翔先生が来ます。').fill('VT01先生要来。'),'梦追翔先生要来。')
+const borderline={text:'値段は50年です',confidence:.54}
+assert.ok(needsReview(borderline,'auto','値段は50円です'))
+assert.ok(!needsReview(borderline,'windows','値段は50円です'))
+assert.ok(!needsReview({...borderline,confidence:.81},'auto','値段は50円です'))
+assert.ok(!needsReview(borderline,'auto','値段は'))
+console.log('Echo rejection, names, amounts, negation, stream terms and confidence comparison PASS')

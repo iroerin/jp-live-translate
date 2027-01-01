@@ -465,7 +465,20 @@ function Update-LyricView($data) {
   $items = @()
   if ($latest.pairs) { $items = @($latest.pairs | Select-Object -Last $limit) }
   elseif ($latest.primary) { $items = @($latest) }
-  $key = "$($data.title)|$($data.idleText)|$($latest.engineLabel)|$source|$limit"
+  # Only commit complete rows. A partial response must not replace a readable
+  # pair with a lone original. Intentional dictation and sound cues stay valid.
+  if ($data.translate -eq $true -and $items.Count) {
+    $items = @(foreach ($row in $items) {
+      $zh = [string]$row.primary
+      $ja = [string]$row.secondary
+      if ([string]::IsNullOrWhiteSpace($zh)) { continue }
+      if (!$row.sound -and [string]::IsNullOrWhiteSpace($ja)) { continue }
+      if (!$row.literal -and $zh.Trim() -ceq $ja.Trim() -and $zh -match '[\u3041-\u3096\u30a1-\u30fa]') { continue }
+      $row
+    })
+    if (!$items.Count) { return }
+  }
+  $key = "$($data.title)|$($data.idleText)|$($latest.engineLabel)|$source|$limit|$($data.translate)"
   foreach ($item in $items) { $key += "|$($item.id)|$($item.primary)|$($item.secondary)" }
   if ($key -ceq $script:lastTextKey) { return }
   $script:productText.Text = [string]$data.title

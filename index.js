@@ -14,6 +14,7 @@ import { Recognition } from './recognition.js'
 import { SongSession, songModes } from './song-session.js'
 import { ENGINES, LLAMA_ENGINES, ENGINE_LABELS, ENGINE_SHORT, CONTEXT_MIN, CONTEXT_MAX, CONTEXT_DEFAULT, SakuraService, DshTranslator, translateBing, untilCancelled } from './translator.js'
 import { normalizeCaptionText, normalizeJapaneseSource, splitCaptionBeats } from './captioning.js'
+import { checkedTranslation, liveReply, straySyllable } from './translation-quality.js'
 
 export const inject = ['webServer']
 
@@ -22,7 +23,7 @@ const API = '/api/jp-live-translate'
 const MAX_ITEMS = 40
 const MAX_BODY = 256 * 1024
 const CAPTION_MODES = ['live', 'final']
-const VERSION = '0.24.0'
+const VERSION = '0.25.0'
 // These limits fit the widest subtitle surfaces without soft-wrapping a beat:
 // the desktop lyrics use 30px type, the helper 28px, the DSH panel 14px/320px.
 const CAPTION_MAX = 22
@@ -198,10 +199,10 @@ export function mount(ctx, desktop = false) {
   let runningDraft
   function displayRows(){
     const rows=visible(true)
-    if(!settings.translate || song.playing)return rows
+    if(!settings.translate)return rows
     const result=[]
     for(const entry of rows){
-      if(entry.sound || entry.songTitle || (entry.status==='done' && entry.translation))result.push(entry)
+      if(entry.sound || (entry.status==='done' && entry.translation?.trim()))result.push(entry)
       else if(settings.captionMode==='live' && entry.status==='translating'){
         const previous=previews.get(entry)
         if(previous)result.push(previous)
@@ -409,7 +410,7 @@ export function mount(ctx, desktop = false) {
   }
   const asr = new Recognition({
     live: allowDrafts,
-    onChange: bump, onGap() { clearDrafts();conversation.reset() },
+    onChange: bump, onGap() { clearDrafts();conversation.reset();translationHistory=[] },
     onResult(msg) {
       if (msg.type === 'discard') { discardDraft(utteranceId(msg)); return }
       const decision=sounds.process(cleanText(msg.text),msg)
@@ -427,6 +428,9 @@ export function mount(ctx, desktop = false) {
       let line={source:text}
       const specified=!draft && msg.learnable && personal?.enabled && !scenes?.quiet && personal.plan(text)?.manual
       if(useContext() && !specified){
+        if(!scenes?.quiet && straySyllable(text) && !scenes?.prepare(text,null,false)?.direct){
+          discardDraft(utteranceId(msg));return
+        }
         line=conversation.accept(text,{...msg,local:['compact','sakura','qwen','hy'].includes(settings.engine)})
         if(!line){discardDraft(utteranceId(msg));return}
       } else conversation.reset()
@@ -480,7 +484,7 @@ export function mount(ctx, desktop = false) {
     const confirmed = displayRows()
     if (!confirmed.length) return null
     const shown = confirmed.at(-1)
-    const translated = shown.status === 'done' && Boolean(shown.translation)
+    const translated = settings.translate && shown.status === 'done' && Boolean(shown.translation)
     const primary = translated ? shown.translation : shown.source
     const secondary = translated ? shown.source : ''
     const sourceLines = Array.isArray(shown.sourceCaptions) && shown.sourceCaptions.length
@@ -490,7 +494,9 @@ export function mount(ctx, desktop = false) {
       ? shown.captions
       : (translated ? splitCaptionBeats(shown.translation, { maxLength: CAPTION_MAX }) : [])
     // Keep an utterance together when older rows scroll off the overlay.
-    const pairs = [{ id: shown.id, primary, secondary }]
+    const flags = entry => entry.sound ? {sound:true} :
+      entry.engine==='scene' || entry.engine==='personal' ? {literal:true} : {}
+    const pairs = [{ id: shown.id, primary, secondary, ...flags(shown) }]
     let cue=timedCues.get(shown)
     for (let i = confirmed.indexOf(shown) - 1; i >= 0 && pairs.length < lyricsSettings.lines; i--) {
       const e = confirmed[i]
@@ -501,8 +507,9 @@ export function mount(ctx, desktop = false) {
       const earlier=timedCues.get(e)
       if (cue && earlier && (earlier.run!==cue.run || earlier.index<cue.index-1)) break
       cue=earlier
-      const done = e.status === 'done' && !!e.translation
-      pairs.unshift({ id: e.id, primary: done ? e.translation : e.source, secondary: done ? e.source : '' })
+      const done = settings.translate && e.status === 'done' && !!e.translation
+      pairs.unshift({ id: e.id, primary: done ? e.translation : e.source, secondary: done ? e.source : '',
+        ...flags(e) })
     }
     return {
       pairs, previous: pairs.slice(0, -1).map(row => row.primary),
@@ -638,19 +645,19 @@ export function mount(ctx, desktop = false) {
     }
   }
 
-  async function translateEntry(text, history, signal, desired = settings.engine, lyric = false, tone = '') {
+  async function translateEntry(text, history, signal, desired = settings.engine, lyric = false, tone = '', repair = false) {
     const scene=lyric?'':scenes?.id
     if(scenes?.meeting && !['compact','hy','sakura','qwen'].includes(desired))throw Error('日企会议只使用离线模型。')
     const local = async () => {
       if (!(await untilCancelled(sakura.start(), signal))) throw new Error(sakura.message || '本地翻译模型暂不可用')
       if (signal.aborted) throw signal.reason
-      return { translation: await sakura.translate(text, { history, signal, lyric, tone, scene }), engine: sakura.profile }
+      return { translation: await sakura.translate(text, { history, signal, lyric, tone, scene, repair }), engine: sakura.profile }
     }
     const remoteDsh = async () => {
       if (!dsh.info().available) throw new Error('DSH 当前模型服务不可用')
       return { translation: await dsh.translate(text, { history, signal, lyric }), engine: 'dsh' }
     }
-    if (desired === 'compact') return { translation: await compact.translate(text, {signal, lyric:lyric || scenes?.quiet}), engine: 'compact' }
+    if (desired === 'compact') return { translation: await compact.translate(text, {signal, lyric:lyric || scenes?.quiet,repair}), engine: 'compact' }
     if (desired==='cloud' && cloud) return {translation:await cloud.translate(text,signal,scene,{history}),engine:'cloud'}
     if (['hy','qwen','sakura'].includes(desired)) return local()
     if (desired === 'dsh') return remoteDsh()
@@ -687,9 +694,11 @@ export function mount(ctx, desktop = false) {
         const isDraft = entry.draft === true
         if(isDraft)draftRequests.set(entry,source)
         const eligible=personal && !isDraft && !entry.songTitle && !scenes?.quiet && learningEpoch.get(entry)===personal.generation
-        const plan=eligible?personal.plan(source):null
+        let plan=eligible?personal.plan(source):null
+        if(plan?.exact && !plan.manual && !checkedTranslation(source,plan.exact))plan={...plan,exact:''}
         const terms=!entry.songTitle && scenes?.prepare(source,eligible?personal:null,!isDraft && capture.active)
         const override=plan?.exact && (plan.manual || !terms)
+        const reply=!isDraft && !entry.songTitle && !terms && !scenes?.quiet && !plan?.tone && liveReply(source)
         const personalize=value=>{
           if(override)return personal.finish(plan,value)
           if(terms){
@@ -701,9 +710,11 @@ export function mount(ctx, desktop = false) {
         const reuseKey=!terms && !plan?.tone && !plan?.exact && !entry.songTitle
           ? cacheKey(draftKey(source),desired) : ''
         const earlier=reuseKey && !isDraft && draftTranslations.get(entry)
+        const matching=earlier && earlier.key===reuseKey
         const cached=override ? {translation:plan.exact,engine:'personal'} :
           terms?.direct ? {translation:terms.direct,engine:'scene'} :
-          earlier && earlier.key===reuseKey ? earlier :
+          reply ? {translation:reply,engine:'context'} :
+          matching && earlier.translation ? earlier :
           (!terms && translationCache.get(cacheKey(source, desired, isDraft, entry.songTitle)))
         if (cached) {
           const shaped = shapeTranslation(personalize(cached.translation))
@@ -724,10 +735,35 @@ export function mount(ctx, desktop = false) {
         activeAbort = controller; activeEntryId = entry.id
         entry.error = ''
         try {
-          const result = await translateEntry(terms?.input||source, context, controller.signal, desired, !!entry.songTitle, plan?.tone)
+          const input=terms?.input||source, lyric=!!entry.songTitle
+          const ask=async(engine,repair=false)=>{
+            try{
+              const answer=await translateEntry(input,repair?[]:context,controller.signal,engine,lyric,repair?'':plan?.tone,repair)
+              answer.translation=checkedTranslation(input,answer.translation,context)
+              return answer
+            }catch(error){
+              if(!['empty_translation','template_echo','translation_too_long'].includes(error.message))throw error
+              return null
+            }
+          }
+          // No extra pass for normal captions. Never publish, reuse or learn a
+          // Japanese echo. One local retry at most, and only for a current final.
+          let result=matching && earlier.invalid ? null : await ask(desired)
           if (disposed) continue
-          if(isDraft && reuseKey && result.translation && !controller.signal.aborted)
-            draftTranslations.set(entry,{key:reuseKey,...result})
+          if(isDraft && reuseKey && !controller.signal.aborted)
+            draftTranslations.set(entry,result?.translation ? {key:reuseKey,...result} : {key:reuseKey,invalid:true})
+          if(!result?.translation && !controller.signal.aborted){
+            if(isDraft){
+              draftRequests.delete(entry)
+              continue
+            }
+            if(settings.translate && settings.engine===desired && entries.includes(entry) && entryVersions.get(entry)===version){
+              const local=LLAMA_ENGINES.includes(desired) || desired==='compact'
+              if(local || hasCompact())result=await ask(local?desired:'compact',true)
+            }
+            if(disposed)continue
+            if(!result?.translation)throw Error('本句没有收到有效中文译文，已略过。')
+          }
           const stale = !entries.includes(entry) || entry.source !== source
             || settings.engine !== desired || settings.contextLines !== contextLines || (entryVersions.get(entry) || 0) !== version
           // Speech keeps arriving while Sakura is translating an earlier prefix.
@@ -934,7 +970,7 @@ export function mount(ctx, desktop = false) {
     if (method === 'GET' && route === '/lyrics/live') {
       sendJson(res, 200, {
         revision, now: Date.now(), title: '悬浮字幕',
-        settings: { ...lyricsSettings }, latest: latestLyric(),
+        translate:settings.translate, settings: { ...lyricsSettings }, latest: latestLyric(),
         menu: {fontSize:'译文字号',sourceSize:'原文字号',fontColor:'译文颜色',sourceColor:'原文颜色',
           backgroundColor:'背景颜色',backgroundOpacity:'背景不透明度',lines:'字幕组数',showSource:'显示日文原文',
           original:'原文',lock:'锁定',unlock:'解锁',through:'穿透',back:'底色',groups:'组',size:'字号',opacity:'背景',colorsLabel:'配色',

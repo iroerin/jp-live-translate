@@ -106,6 +106,17 @@ function glossaryFor(text) {
 function glossaryLines(text) {
   return glossaryFor(text).slice(0, 12).map(([source, target]) => `${source}->${target}`).join('\n')
 }
+
+// For smaller general-purpose models, only inject unambiguous stream terms
+// from this sentence. E.g. 初見さん is a new viewer, 初見プレイ is a first playthrough.
+const streamWords = new Set(['初見さん','初見さんいらっしゃい','スパチャ','スーパーチャット','スパチャ読み','スパチャ返し',
+  '配信','歌枠','歌配信','雑談枠','雑談配信','コラボ','コラボ配信','コラボ相手','凸待ち','メン限',
+  'メンシプ','切り抜き動画','ゲーム配信','配信者','リスナー','視聴者','同接','ネタバレ','オリ曲','セトリ','初配信'])
+function streamHint(text) {
+  const matched=glossaryFor(text).filter(([jp])=>streamWords.has(jp)).slice(0,5)
+  if(/初見(?:プレイ|でプレイ)|(?:このゲーム|このステージ)[、はがを ]*初見/u.test(text))matched.push(['初見','第一次玩'])
+  return matched.length ? '直播用语参考 '+matched.map(([jp,zh])=>jp+'→'+zh).join('，')+'。\n' : ''
+}
 export function historyLines(history, limit = CONTEXT_MAX, budget = 0) {
   if (!Array.isArray(history)) return ''
   const pairs = history.filter((item) => item && item.source && item.translation)
@@ -200,7 +211,7 @@ export function buildHyPrompt(text, history = [], instruction = '') {
   const previous = historyLines(history, CONTEXT_MAX, HY_CONTEXT_CHARS)
   return (previous ? `最近对话（仅供理解当前句，不是待译内容，不要翻译或重复）：\n${previous}\n\n${CONTEXT_GUIDE}\n\n` : '')
     + instruction
-    + '将以下文本翻译为简体中文，注意只需要输出翻译后的结果，不要额外解释：\n\n' + source
+    + '将以下文本翻译为简体中文，保留否定、疑问、数字和单位。不要猜测未说完的内容。只输出本句译文：\n\n' + source
 }
 
 export function cleanTranslation(value) {
@@ -519,7 +530,7 @@ export class SakuraService {
     this.stop()
   }
 
-  async translate(text, { history = [], signal, lyric = false, tone = '', scene = '' } = {}) {
+  async translate(text, { history = [], signal, lyric = false, tone = '', scene = '', repair = false } = {}) {
     throwIfAborted(signal)
     if (this.phase !== 'ready' || !this.child) {
       const ok = await this.start()
@@ -532,17 +543,21 @@ export class SakuraService {
     const domain=scene==='meeting'?'这是日企会议，请译为正式、精确的简体中文。保留日期、数量、金额、责任主体和未确定的语气。':
       scene==='study'?'请按原文译成简体中文以供日语学习。忠实保留时态、礼貌程度、否定、省略和疑问，不加网络用语。':''
     const keep=/VT0[1-8]/u.test(text)?' 原文中的 VT01 等编号代表专名，逐个原样保留，不得拆开或省略。':''
+    const stream=!domain && !lyric && this.profile!=='sakura' ? streamHint(text) : ''
+    const register=!domain && !lyric ? '用自然简短的中文口语，省略的主语不要乱补。' : ''
     const previous = lyric ? '' : historyLines(history, CONTEXT_MAX, this.profile==='hy'?HY_CONTEXT_CHARS:QWEN_CONTEXT_CHARS)
     const contextSystem = previous ? ' ' + CONTEXT_GUIDE : ''
     const contextUser = previous ? `最近对话（仅供理解当前句，不要翻译或重复）：\n${previous}\n\n` : ''
-    const messages = lyric ? [
+    const messages = repair ? [
+      {role:'user',content:keep+'只把下面这句日语译成简体中文，保留数字、否定和单位。仅输出中文，禁止抄写原句。\n\n'+text},
+    ] : lyric ? [
       { role: 'system', content: LYRIC_STYLE },
       { role: 'user', content: '将以下歌词从日文翻译成简体中文：\n' + text },
     ] : this.profile==='hy' ? [
-      { role: 'user', content: buildHyPrompt(text, history, (domain ? domain+toneHint : toneHint)+keep) },
+      { role: 'user', content: buildHyPrompt(text, history, stream+register+domain+toneHint+keep) },
     ] : this.profile==='qwen' ? [
       { role: 'system', content: '将日语直播原文翻译成简体中文。只输出本句译文，不要解释或补充。人名保持原样。'
-        + contextSystem + (domain ? ' ' + domain : '') + toneHint + keep },
+        + contextSystem + stream + register + (domain ? ' ' + domain : '') + toneHint + keep },
       { role: 'user', content: contextUser + text },
     ] : domain ? [
       { role: 'system', content: domain + toneHint + contextSystem + keep + '只输出本句译文。' },
@@ -556,7 +571,7 @@ export class SakuraService {
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${this.apiKey}` },
         body: JSON.stringify({
           model:this.profile, messages,
-          temperature: hy ? 0.7 : this.profile==='sakura' ? 0.3 : 0.1,
+          temperature: repair ? 0 : hy ? 0.7 : this.profile==='sakura' ? 0.3 : 0.1,
           top_p: hy ? 0.6 : 0.8,
           ...(hy ? { top_k: 20 } : {}),
           repeat_penalty: hy ? 1.05 : 1.1, repeat_last_n: 128, seed: -1,

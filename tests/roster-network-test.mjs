@@ -4,6 +4,7 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {directories,parseCollabNetwork,parseHoloNetwork,readRoster,updateRoster} from '../desktop/rosters.js'
 import {SceneBook,relationshipGraph} from '../desktop/scenes.js'
+import {parseRecentNetwork,refreshDaily,setDailyEnabled,dailyPolicy} from '../desktop/rosters.js'
 
 const names=['テスト一','テスト二','テスト三','テスト四','テスト五']
 const terms=names.map(name=>[name,name,'','','name'])
@@ -43,6 +44,25 @@ assert.deepEqual(graph.suggestions['乙'],['甲','丙','戊'])
 assert.equal(graph.connections.length,4)
 assert.ok(!graph.suggestions['甲'].includes(big[0]))
 console.log('Weighted pair ranking, built-in fallback and oversized-group filtering PASS')
+
+const now=Date.UTC(2027,0,2)
+function schedule(day,a,b,c){
+  return '<h3 class="date_weekday"><span class="day">'+day.getUTCDate()+'</span> <br /><b>'+(day.getUTCMonth()+1)+
+    '</b>, <b>'+day.getUTCFullYear()+'</b></h3><ul><li>19時30分～ <img alt="'+a+'"><img alt="'+b+'"> at:YouTube <img alt="'+c+'"></li>'+
+    '<li>20時00分～ <img alt="'+b+'"><img alt="'+a+'"> at:別視点</li><li>22時00分～ <img alt="'+a+'"> at:YouTube '+c+'</li></ul>'
+}
+const rec=parseRecentNetwork(schedule(new Date(now-86400000),...names)+schedule(new Date(now+86400000),...names)+
+  schedule(new Date(now-100*86400000),...names),terms,now)
+assert.deepEqual(rec,[{day:'2027-01-01',members:names.slice(0,2).sort()}])
+const ranked=relationshipGraph([['甲','乙','丙'],['甲','乙','丁']],[],[
+  {members:['甲','乙'],day:'2026-11-10'},{members:['甲','戊'],day:'2027-01-01'}],now)
+assert.equal(ranked.suggestions['甲'][0],'戊')
+assert.equal(ranked.latest['甲']['戊'],'2027-01-01')
+const formerly=['町田ちま','戌亥とこ']
+const fallbackGraph=relationshipGraph([formerly],[['町田ちま','黒井しば','夢追翔']])
+assert.deepEqual(fallbackGraph.suggestions['町田ちま'],['黒井しば','夢追翔'])
+assert.equal(relationshipGraph([formerly],[],[{day:'2027-01-01',members:formerly}],now).suggestions['町田ちま'][0],'戌亥とこ')
+console.log('Only credited participants, same-day deduplication, expiry, recency and retired groups PASS')
 
 const dir=await mkdtemp(join(tmpdir(),'jp-roster-network-'))
 try{
@@ -88,6 +108,25 @@ try{
   assert.equal(fallback.network.length,24)
   assert.deepEqual(readRoster('niji',dir).network,cached.network)
   console.log('Roster updater stores fresh relationships and keeps the previous graph when a source fails PASS')
+  const received=[],signal=new AbortController().signal
+  const day=new Date(Date.now()-86400000)
+  const daily={folder:dir,download:async url=>{received.push(url);return schedule(day,...n)}}
+  assert.equal(dailyPolicy(dir).enabled,false)
+  await refreshDaily(signal,daily)
+  assert.deepEqual(received,[])
+  await setDailyEnabled(true,dir)
+  assert.ok((await refreshDaily(signal,daily)).recentUpdated)
+  assert.equal(await refreshDaily(signal,daily),null)
+  assert.deepEqual(received,['https://wikiwiki.jp/nijisanji/配信済みリスト'])
+  const before=readRoster('niji',dir)
+  assert.equal(before.recent.length,1)
+  const offline={...daily,now:Date.now()+86400000,download:async()=>{throw Error('offline')}}
+  await assert.rejects(refreshDaily(signal,offline))
+  assert.equal(await refreshDaily(signal,offline),null)
+  assert.deepEqual(readRoster('niji',dir),before)
+  await setDailyEnabled(false,dir)
+  assert.equal(dailyPolicy(dir).enabled,false)
+  console.log('Default off, fixed shared directory URL, one attempt per day, offline retention and opt-out PASS')
 
   const h=Array.from({length:40},(_,i)=>'テストH'+String(i).padStart(3,'0'))
   const hMain=h.map(name=>h3(name,'Test '+name)).join('')

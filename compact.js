@@ -92,7 +92,7 @@ export class CompactTranslator {
     return this.pending
   }
 
-  async translate(text, { signal, lyric = false } = {}) {
+  async translate(text, { signal, lyric = false, repair = false } = {}) {
     if (!lyric) {
       const match = common.find(([pattern]) => pattern.test(text))
       if (match) return match[1]
@@ -100,7 +100,11 @@ export class CompactTranslator {
     if (!await this.start()) throw new Error(this.message || '轻量翻译服务已停止')
     signal?.throwIfAborted()
     if (this.job) throw new Error('轻量翻译正忙')
-    const source = lyric ? text : prepare(text)
+    let source = lyric ? text : prepare(text)
+    if(repair){
+      const plain=text.normalize('NFKC').replace(/^[\s、。…]+|[、。. …]+$/gu,'')
+      source = plain===source ? plain+'。' : plain
+    }
     const result = await new Promise((resolve, reject) => {
       const id = ++this.seq
       this.job = { resolve, reject, id, at: Date.now() }

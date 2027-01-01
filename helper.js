@@ -580,7 +580,7 @@
       el.subtitleStatus.textContent = '正在监听，识别完成后会自动出现字幕'
       return
     }
-    if (!translate || last.sound || (last.songTitle && last.status === 'source')) {
+    if (!translate || last.sound) {
       el.subtitleKicker.textContent = '日语原文'
       setCaptionBeats(el.latestZh, captionBeats(last, 'source'), last.source)
       el.latestZh.classList.add('from-source'); el.latestZh.lang = 'ja'
