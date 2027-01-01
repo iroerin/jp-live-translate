@@ -1,0 +1,43 @@
+name: 💡 功能建议 / 词表优化 (Feature Request)
+description: 提出新功能想法、交互改进建议，或补充 VTuber / 直播场景词表
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: category
+    attributes:
+      label: 建议类型
+      options:
+        - 识别与翻译效果优化
+        - 歌回识曲与跟词体验
+        - 悬浮字幕与界面交互
+        - 场景包 / 主播名单 / 词表补充
+        - 模型下载与网络体验
+        - 其他功能建议
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: 使用场景与痛点
+      description: 你在什么情况下遇到了不便？例如观看特定直播、会议或使用某款模型时。
+      placeholder: 例如：开启鼠标穿透后，希望能通过全局快捷键快速切换，不必切回主窗口。
+    validations:
+      required: true
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: 你期望的实现方式
+      description: 简单描述你理想中的功能或交互效果；如果是词表补充，也可以直接贴出日文原文和建议译名。
+    validations:
+      required: true
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: 补充参考（可选）
+      description: 如有参考工具、视频片段或截图，可以贴在这里。
+    validations:
+      required: false

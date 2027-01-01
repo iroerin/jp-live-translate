@@ -1,0 +1,11 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 🎬 1.0 正式版发布视频（哔哩哔哩）
+    url: https://b23.tv/pvG1C66
+    about: 观看功能演示与版本更新介绍
+  - name: 📦 最新版本与模型下载页
+    url: https://github.com/iroerin/jp-live-translate/releases/latest
+    about: 前往 Releases 获取最新 Windows x64 压缩包与独立模型下载器
+  - name: 📖 使用说明文档
+    url: https://github.com/iroerin/jp-live-translate/blob/main/desktop/%E4%BD%BF%E7%94%A8%E8%AF%B4%E6%98%8E.txt
+    about: 提交问题前可先查阅常见配置与快捷键说明

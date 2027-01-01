@@ -1,0 +1,98 @@
+name: 🐛 问题反馈 (Bug Report)
+description: 反馈程序崩溃、无法下载模型、识别/翻译异常或歌回对词问题
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈！请尽量填写下方环境信息，方便快速定位问题。
+        （如果涉及日志或截图，请先隐去你的 API Key 或私人通话内容。）
+
+  - type: input
+    id: version
+    attributes:
+      label: 程序版本
+      description: 可在主窗口右上角「使用指南 → 版本更新」中查看
+      placeholder: 例如：v1.0.0
+    validations:
+      required: true
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: 操作系统
+      options:
+        - Windows 11 (x64)
+        - Windows 10 (x64)
+        - 其他
+    validations:
+      required: true
+
+  - type: dropdown
+    id: audio_source
+    attributes:
+      label: 音源模式
+      options:
+        - 系统播放声（WASAPI 默认）
+        - Chrome 标签页
+    validations:
+      required: true
+
+  - type: dropdown
+    id: engine
+    attributes:
+      label: 当前使用的翻译引擎
+      options:
+        - CPU 轻量 · OPUS-MT
+        - CPU 高配 · 混元 Hy-MT3 1.8B
+        - GPU 轻量 · Qwen3 4B
+        - GPU 高配 · Sakura 7B
+        - 在线 API（请在下方注明服务商/模型）
+        - 仅日文识别（不翻译）
+    validations:
+      required: true
+
+  - type: dropdown
+    id: song_mode
+    attributes:
+      label: 歌回辅助模式
+      options:
+        - 仅本机 · 不识曲
+        - 网易云 · 翻唱
+        - 网易云 · 指纹
+        - Shazam 识曲
+        - 歌回关闭 / 学习或会议场景
+    validations:
+      required: false
+
+  - type: textarea
+    id: description
+    attributes:
+      label: 问题描述与复现步骤
+      description: 请描述发生了什么、预期行为是什么，以及如何复现。
+      placeholder: |
+        1. 打开软件并选择……
+        2. 点击「开始翻译」……
+        3. 出现的问题是……
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: 报错提示 / 日志 / 截图（可选）
+      description: 可直接粘贴主界面提示文字、`%LOCALAPPDATA%\JP-Live-Translate\updates\update.log` 相关内容，或直接拖入截图。
+      render: text
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: 提交前确认
+      options:
+        - label: 已确认解压路径为可写目录，且未直接把压缩包在临时目录中双击运行
+          required: false
+        - label: 已隐去 API Key 等个人敏感信息
+          required: true
