@@ -22,12 +22,27 @@ const API = '/api/jp-live-translate'
 const MAX_ITEMS = 40
 const MAX_BODY = 256 * 1024
 const CAPTION_MODES = ['live', 'final']
-const VERSION = '0.23.0'
+const VERSION = '0.24.0'
 // These limits fit the widest subtitle surfaces without soft-wrapping a beat:
 // the desktop lyrics use 30px type, the helper 28px, the DSH panel 14px/320px.
 const CAPTION_MAX = 22
 const SOURCE_CAPTION_MAX = 28
 const MAX_WAITING = 2
+const MAX_LIVE_WAITING = 10
+const draftKey=text=>text.replace(/[。.\s]+$/u,'')
+function usefulDraft(before,text){
+  const next=draftKey(text)
+  if(!before)return next.length>=3 && !/[0-9]$/u.test(next)
+  const prev=draftKey(before)
+  if(prev===next || prev.startsWith(next))return false
+  let same=0
+  while(same<prev.length && prev[same]===next[same])same++
+  // Avoid paying for another translation just to append a particle.
+  // Do let a corrected number, negation or question change the meaning.
+  const extra=next.slice(same)
+  return extra.length>=5 || (same<prev.length && extra.length>=3) ||
+    /(?:ない|ません|なかった|[？?!！]|[0-9]+(?:人|個|円|時|分|年))$/u.test(extra)
+}
 const MAX_CAPTURE_GAP_MS = 35000
 const DEMO_WAV = join(HERE, 'tests', 'ja-sample.wav')
 const LYRICS_SCRIPT = join(HERE, 'lyrics-overlay.ps1')
@@ -175,6 +190,25 @@ export function mount(ctx, desktop = false) {
   // A stable line is published only once. Hold consecutive short lines for
   // readability, with a finite catch-up window so latency cannot accumulate.
   const timedCues=new WeakMap()
+  // A generated preview and the exact Japanese prefix used for it are an
+  // inseparable pair. Keep it while the next revision or final is pending.
+  const previews=new WeakMap()
+  const draftRequests=new WeakMap()
+  const draftTranslations=new WeakMap()
+  let runningDraft
+  function displayRows(){
+    const rows=visible(true)
+    if(!settings.translate || song.playing)return rows
+    const result=[]
+    for(const entry of rows){
+      if(entry.sound || entry.songTitle || (entry.status==='done' && entry.translation))result.push(entry)
+      else if(settings.captionMode==='live' && entry.status==='translating'){
+        const previous=previews.get(entry)
+        if(previous)result.push(previous)
+      }
+    }
+    return result
+  }
   function visible(compact=false) {
     // The locked track already has a clock. A chat hold timer would add
     // 0.8-1.15 s of lag and even show future lines after a backwards seek.
@@ -407,7 +441,7 @@ export function mount(ctx, desktop = false) {
   }
 
   function publicState(brief = false) {
-    const shown = visible(brief)
+    const shown = brief ? displayRows() : visible(false)
     return {
       revision, now: Date.now(), api: API,
       helperUrl: `${origin}${API}/helper`,
@@ -437,23 +471,15 @@ export function mount(ctx, desktop = false) {
         history: translationHistory.length, contextLines: settings.contextLines, skipped, pending: translationQueue.length + (activeAbort ? 1 : 0),
       },
       entries: brief ? shown.slice(-1) : shown,
+      liveCaption: !brief && settings.captionMode==='live' && settings.translate
+        ? displayRows().at(-1) || null : undefined,
     }
   }
 
   function latestLyric() {
-    const confirmed = visible(true)
+    const confirmed = displayRows()
     if (!confirmed.length) return null
-    const latest = confirmed.at(-1)
-    // A live draft owns the lyric window even while its provisional translation is pending.
-    // Once a final utterance is translating, keep the previous completed final on screen.
-    let shown = latest.draft ? latest : (latest.status === 'done' && latest.translation ? latest : null)
-    if (!shown && !latest.draft && latest.status === 'translating') {
-      for (let i = entries.length - 2; i >= 0; i--) {
-        const candidate = entries[i]
-        if (!candidate.draft && candidate.status === 'done' && candidate.translation) { shown = candidate; break }
-      }
-    }
-    if (!shown) shown = latest
+    const shown = confirmed.at(-1)
     const translated = shown.status === 'done' && Boolean(shown.translation)
     const primary = translated ? shown.translation : shown.source
     const secondary = translated ? shown.source : ''
@@ -527,23 +553,27 @@ export function mount(ctx, desktop = false) {
   }
   function queueEntry(entry) {
     if (!settings.translate || disposed || entry.sound) return
-    // A CPU decoder cannot keep up with sub-second draft translations.
-    // Keep the live Japanese line and spend its time on the final Chinese.
-    if (entry.draft && wantsLocal() && (sakura.device === 'cpu' || sakura.phase === 'paused')) {
-      if (!entry.translation) keepSource(entry)
-      return
-    }
+    // Coalesce partials by utterance. A newer draft must never evict
+    // a completed sentence or spend the CPU budget of a pending final.
+    const limit=settings.captionMode==='live' && !entry.songTitle ? MAX_LIVE_WAITING : MAX_WAITING
+    if(entry.draft && translationQueue.length>=limit && !queuedEntries.has(entry))return
     if (!queuedEntries.has(entry)) {
       queuedEntries.add(entry)
-      translationQueue.push(entry)
+      const firstDraft=entry.draft ? -1 : translationQueue.findIndex(e=>e.draft)
+      if(firstDraft>=0)translationQueue.splice(firstDraft,0,entry)
+      else translationQueue.push(entry)
     }
     // Keep finals in chronological order. A draft that just became final
     // retains its position, ahead of future drafts.
-    while (translationQueue.length > MAX_WAITING) {
-      const stale = translationQueue.shift()
+    while (translationQueue.length > limit) {
+      const index=translationQueue.findIndex(e=>e.draft)
+      const stale = translationQueue.splice(index<0?0:index,1)[0]
       queuedEntries.delete(stale)
       keepSource(stale)
-      skipped++
+      if(!stale.draft){
+        skipped++
+        translationStatus.lastError='翻译积压，已跳过较早的句子。可切换到轻量模型。'
+      }
     }
     ensureLocalIfWanted()
     void runQueue()
@@ -591,6 +621,7 @@ export function mount(ctx, desktop = false) {
     return true
   }
   function resetTranslationFlow() {
+    runningDraft=null
     conversation.reset()
     translationQueue = []
     queuedEntries.clear()
@@ -654,6 +685,7 @@ export function mount(ctx, desktop = false) {
         const context = entry.songTitle ? [] : translationHistory.slice(-contextLines)
         const version = entryVersions.get(entry) || 0
         const isDraft = entry.draft === true
+        if(isDraft)draftRequests.set(entry,source)
         const eligible=personal && !isDraft && !entry.songTitle && !scenes?.quiet && learningEpoch.get(entry)===personal.generation
         const plan=eligible?personal.plan(source):null
         const terms=!entry.songTitle && scenes?.prepare(source,eligible?personal:null,!isDraft && capture.active)
@@ -666,13 +698,21 @@ export function mount(ctx, desktop = false) {
           }
           return plan?personal.finish(plan,value):value
         }
+        const reuseKey=!terms && !plan?.tone && !plan?.exact && !entry.songTitle
+          ? cacheKey(draftKey(source),desired) : ''
+        const earlier=reuseKey && !isDraft && draftTranslations.get(entry)
         const cached=override ? {translation:plan.exact,engine:'personal'} :
           terms?.direct ? {translation:terms.direct,engine:'scene'} :
+          earlier && earlier.key===reuseKey ? earlier :
           (!terms && translationCache.get(cacheKey(source, desired, isDraft, entry.songTitle)))
         if (cached) {
           const shaped = shapeTranslation(personalize(cached.translation))
           entry.translation = shaped.translation; entry.captions = shaped.captions; entry.engine = cached.engine; entry.status = 'done'
           entry.error = ''; bumpEntry(entry)
+          if(isDraft){
+            previews.set(entry,{...entry})
+            if(reuseKey)draftTranslations.set(entry,{key:reuseKey,translation:entry.translation,engine:entry.engine})
+          }
           translationStatus.lastError = ''
           translationStatus.active = cached.engine; translationStatus.activeLabel = ENGINE_LABELS[cached.engine] || ''
           // Overrides belong to the private profile, never to general cache/history.
@@ -680,11 +720,14 @@ export function mount(ctx, desktop = false) {
           bump(); continue
         }
         const controller = new AbortController()
+        runningDraft=isDraft && reuseKey ? {entry,key:reuseKey} : null
         activeAbort = controller; activeEntryId = entry.id
         entry.error = ''
         try {
           const result = await translateEntry(terms?.input||source, context, controller.signal, desired, !!entry.songTitle, plan?.tone)
           if (disposed) continue
+          if(isDraft && reuseKey && result.translation && !controller.signal.aborted)
+            draftTranslations.set(entry,{key:reuseKey,...result})
           const stale = !entries.includes(entry) || entry.source !== source
             || settings.engine !== desired || settings.contextLines !== contextLines || (entryVersions.get(entry) || 0) !== version
           // Speech keeps arriving while Sakura is translating an earlier prefix.
@@ -694,7 +737,7 @@ export function mount(ctx, desktop = false) {
           // rapid drafts would abort every translation and live captions would
           // stay blank until the final sentence.
           const usableProgress = isDraft && entry.draft === true && settings.captionMode === 'live'
-            && entry.source.startsWith(source)
+            && entry.source.startsWith(source.replace(/[。、！？!?]+$/u,''))
             && settings.translate && settings.engine === desired && settings.contextLines === contextLines
             && entries.includes(entry) && !controller.signal.aborted
           if (controller.signal.aborted || (stale && !usableProgress)) {
@@ -706,6 +749,10 @@ export function mount(ctx, desktop = false) {
           }
           const shaped = shapeTranslation(personalize(terms?.fill?terms.fill(result.translation):result.translation))
           if (!shaped.translation) throw new Error('empty_translation')
+          if(isDraft){
+            previews.set(entry,{...entry,...shapeSource(source),...shaped,status:'done',engine:result.engine,updatedAt:Date.now()})
+            if(stale)continue
+          }
           entry.translation = shaped.translation; entry.captions = shaped.captions; entry.engine = result.engine
           entry.status = 'done'; entry.error = ''; bumpEntry(entry)
           translationStatus.active = result.engine
@@ -731,7 +778,7 @@ export function mount(ctx, desktop = false) {
           }
           bumpEntry(entry)
         } finally {
-          if (activeAbort === controller) { activeAbort = null; activeEntryId = 0 }
+          if (activeAbort === controller) { activeAbort = null; activeEntryId = 0; runningDraft=null }
           bump()
         }
       }
@@ -756,20 +803,11 @@ export function mount(ctx, desktop = false) {
     let entry = draftEntries.get(workerId) || null
     if (entry && !entries.includes(entry)) { draftEntries.delete(workerId); entry = null }
     if (entry?.draft && entry.source === shaped.source) return
-    // An earlier translation is still usable for a growing prefix, not for a correction.
-    if (entry?.translation && !shaped.source.startsWith(entry.source)) {
-      entry.translation = ''; entry.captions = []; entry.engine = ''
-    }
     if (entry) {
       entry.source = shaped.source; entry.sourceCaptions = shaped.sourceCaptions
       entry.draft = true; entry.error = ''
-      if (settings.translate) {
-        // Keep the last completed provisional translation on screen while its
-        // longer replacement is being generated. The first draft has none yet.
-        entry.status = entry.translation ? 'done' : 'translating'
-      } else {
-        entry.translation = ''; entry.captions = []; entry.engine = ''; entry.status = 'source'
-      }
+      entry.translation='';entry.captions=[];entry.engine=''
+      entry.status=settings.translate?'translating':'source'
       bumpEntry(entry)
     } else {
       const now = Date.now()
@@ -786,7 +824,7 @@ export function mount(ctx, desktop = false) {
     bump()
     // Do not abort the in-flight translation when the draft grows. Let it finish
     // and serve as the next visible prefix; the new bytes are queued below.
-    if (settings.translate) queueEntry(entry)
+    if (settings.translate && usefulDraft(draftRequests.get(entry),entry.source))queueEntry(entry)
   }
 
   function onFinal(msg, text) {
@@ -836,9 +874,11 @@ export function mount(ctx, desktop = false) {
     }
     bump()
     if (!settings.translate) return
-    // A draft translation may still be in flight. Abort that old controller,
-    // then queue the final request; the version check discards the old response.
-    if (previousAbort) { try { previousAbort.abort(new Error('entry_finalized')) } catch {} }
+    // Keep a matching translation in flight. The final still passes through
+    // the queue to apply any new context or terminology and record it once.
+    const reuseInFlight=runningDraft?.entry===entry && !entry.songTitle &&
+      runningDraft.key===cacheKey(draftKey(entry.source))
+    if (previousAbort && !reuseInFlight) { try { previousAbort.abort(new Error('entry_finalized')) } catch {} }
     queueEntry(entry)
   }
 

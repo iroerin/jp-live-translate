@@ -123,4 +123,5 @@
 !/tests/update-test.ps1
 !/tests/roster-network-test.mjs
 !/tests/context-test.mjs
+!/tests/live-captions.mjs
 !/desktop/notices/ncm-audio-recognize.txt

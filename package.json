@@ -1,6 +1,6 @@
 {
   "name": "@local/jp-live-translate",
-  "version": "0.23.0",
+  "version": "0.24.0",
   "private": true,
   "type": "module",
   "description": "Japanese live captions and Chinese translation for Windows.",

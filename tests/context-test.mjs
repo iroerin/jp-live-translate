@@ -193,7 +193,7 @@ try {
   const api = last.base + '/api/jp-live-translate'
   const state = async () => (await fetch(api + '/state')).json()
   assert.equal((await state()).settings.contextLines, 3)
-  assert.equal((await (await fetch(api + '/health')).json()).version, '0.23.0')
+  assert.equal((await (await fetch(api + '/health')).json()).version, '0.24.0')
   const post = body => fetch(api + '/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
   for (const bad of [1, 7, 0, -1, 2.5, '3', null, true]) {
     assert.equal((await post({ contextLines: bad })).status, 400)
@@ -208,8 +208,10 @@ try {
   send('context 9'); send('context 2.5'); send('context nope'); await pause(350)
   assert.equal(last.contextLines, 2, 'host command ignores out-of-range values')
   assert.equal((await state()).settings.contextLines, 2)
-  data({ action: 'preferences', engine: 'compact', song: 'local', contextLines: 5 })
+  data({ action: 'preferences', engine: 'compact', song: 'local', contextLines: 5, captionMode: 'live' })
   await wait(s => s.contextLines === 5)
+  assert.equal(last.mode, 'live', 'selected caption mode is restored')
+  send('mode'); await wait(s => s.mode === 'final')
   assert.equal((await state()).settings.contextLines, 5, 'saved preferences restore the chosen count')
   data({ action: 'captions', lines: 4 })
   await pause(350)

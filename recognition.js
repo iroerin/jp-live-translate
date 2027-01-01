@@ -193,7 +193,7 @@ export class Recognition {
       this.bytes -= pcm.length
       this.inFlight = { seq: ++this.seq, at: Date.now(), bytes: pcm.length }
       const songEnd=Number.isFinite(this.songEnd) ? this.songEnd-this.bytes/BYTES_PER_MS : undefined
-      if (!this.send({ type: 'audio', seq: this.seq, songEnd, pcm: pcm.toString('base64') }) && this.inFlight) {
+      if (!this.send({ type: 'audio', seq: this.seq, songEnd, catchUp:this.bytes>=700*BYTES_PER_MS, pcm: pcm.toString('base64') }) && this.inFlight) {
         this.failed('识别器暂时无法接收音频。')
       }
     } else if (this.flushPending) {

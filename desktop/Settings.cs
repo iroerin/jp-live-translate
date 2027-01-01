@@ -29,6 +29,7 @@ internal static partial class DesktopApp {
         public string song {get;set;}
         public string engine {get;set;}
         public string speech {get;set;}
+        public string captionMode {get;set;}
         public int contextLines {get;set;}
         public bool updateCheck {get;set;}
         public bool autoUpdate {get;set;}
@@ -116,7 +117,7 @@ internal static partial class DesktopApp {
             canWrite=true;
             sendObject(new{action="preferences",lines=Math.Min(6,Math.Max(1,options.lines)),contextLines=options.contextLines,
                   showSource=options.showSource,captionStyle=options.captionStyle,song=options.song,engine=options.engine,
-                  speech=options.speech,api=selected,personal=options.personal,scenes=options.scenes});
+                  speech=options.speech,captionMode=options.captionMode,api=selected,personal=options.personal,scenes=options.scenes});
         } catch {
             canWrite=false;
             options=new Options();

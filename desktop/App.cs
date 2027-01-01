@@ -16,7 +16,7 @@ using System.Runtime.InteropServices;
 
 [assembly:System.Reflection.AssemblyTitle("日语同传")]
 [assembly:System.Reflection.AssemblyProduct("JP Live Translate")]
-[assembly:System.Reflection.AssemblyVersion("0.23.0.0")]
+[assembly:System.Reflection.AssemblyVersion("0.24.0.0")]
 
 internal static partial class DesktopApp {
     static readonly string root = AppDomain.CurrentDomain.BaseDirectory;
@@ -57,6 +57,7 @@ internal static partial class DesktopApp {
         bool native = yes("native"), system = text("deviceMode") == "system";
         bool downloading = yes("installing"), ready = yes("ready");
         bool stable = text("mode") == "final";
+        if(yes("receivedPreferences")) options.captionMode = text("mode");
         bool hasText = text("text").Length > 0;
         refreshModels(d);
         refreshPersonal(d);
@@ -91,7 +92,7 @@ internal static partial class DesktopApp {
           (native ? (yes("inputReady") ? "正在听系统播放声" : "正在连接音频设备") : "正在听标签页") : "待机");
         field<System.Windows.Shapes.Ellipse>("Dot").Fill = paint(!ready ? "#F7C67C" : active ? "#56EBC5" : "#95B5FF");
         label("Headline", text("title").Length > 0 ? (yes("tentative") ? "候选   " : "♫   ") + text("title") + (text("artist").Length > 0 ? "  ·  " + text("artist") : "") : yes("singing") ? "♫   歌声转写" : yes("draft") ? "实时草稿" : hasText && !active ? "上次字幕" : "实时字幕");
-        string main = hasText ? text("text") : !ready ? "先下载识别和翻译模型" : active ? "正在聆听，等待第一句日语…" : system ? "准备好听日语了" : "只听一个 Chrome 标签页";
+        string main = hasText ? text("text") : !ready ? "先下载识别和翻译模型" : active ? (yes("pendingText")?"正在翻译第一句…":"正在聆听，等待第一句日语…") : system ? "准备好听日语了" : "只听一个 Chrome 标签页";
         bool wave=!hasText && !active && ready;
         field<Viewbox>("IdleWave").Visibility=wave?Visibility.Visible:Visibility.Collapsed;
         field<ScrollViewer>("Scroll").Margin=new Thickness(0,6,wave?160:0,8);
@@ -101,10 +102,10 @@ internal static partial class DesktopApp {
         }
         label("Source", hasText ? text("sub") : !ready ? "下载到当前目录，已有的文件会保留。" :
               !active && usingWindows && !localSpeech ? "已可用 Windows 听写日文。下载所需模型后可使用离线翻译、语音复核和歌回辅助。" : active ?
-              "可将主窗口最小化，字幕会在语音停顿后出现。" : system ?
+              (stable?"可将主窗口最小化，字幕会在语音停顿后出现。":"可将主窗口最小化，字幕会随说话更新，句尾定稿。") : system ?
               "播放直播后点「开始翻译」。系统声音会混入其他应用的音频。" : "需要 Chrome 确认分享，适合同一时间播放多个直播。");
         field<Border>("Level").Width = Math.Min(92, Convert.ToDouble(d["level"]) * .92);
-        button("Mode").Content = stable ? "稳定字幕 · 只出定稿" : "实时草稿 · 会修订";
+        button("Mode").Content = stable ? "稳定字幕 · 只出定稿" : text("translation")=="source"?"实时听写 · 会修订":"边听边翻 · 句尾定稿";
         button("Input").Content = system ? "音源 · 系统播放声" : "音源 · Chrome 标签页";
         button("Translate").Content = modelLabel(text("translation"));
         button("Translate").IsEnabled = button("Models").IsEnabled = !downloading;

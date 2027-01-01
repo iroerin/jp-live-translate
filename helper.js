@@ -565,7 +565,8 @@
 
   function renderSubtitles() {
     const translate = !appState || !appState.settings || appState.settings.translate !== false
-    const last = latestEntry()
+    const raw = latestEntry()
+    const last = raw?.status === 'translating' && translate ? appState.liveCaption || raw : raw
     const count = appState && Array.isArray(appState.entries) ? appState.entries.length : 0
     const captionMode = (appState && appState.settings && appState.settings.captionMode) || 'final'
     el.subtitleMeta.textContent = count ? `第 ${last.id} 句${last && last.draft ? ' · 草稿' : ''}` : '等待第一句日语'
@@ -579,7 +580,7 @@
       el.subtitleStatus.textContent = '正在监听，识别完成后会自动出现字幕'
       return
     }
-    if (!translate || last.status === 'source') {
+    if (!translate || last.sound || (last.songTitle && last.status === 'source')) {
       el.subtitleKicker.textContent = '日语原文'
       setCaptionBeats(el.latestZh, captionBeats(last, 'source'), last.source)
       el.latestZh.classList.add('from-source'); el.latestZh.lang = 'ja'
@@ -591,10 +592,10 @@
     if (last.status === 'done') {
       setCaptionBeats(el.latestZh, captionBeats(last, 'translation'), last.translation)
       el.subtitleStatus.textContent = (last.draft ? '草稿译文已更新' : '中文译文已更新') + (last.engine && ENGINE_SHORT[last.engine] ? ' · ' + ENGINE_SHORT[last.engine] : '')
-    } else if (last.status === 'error') {
-      setCaptionBeats(el.latestZh, captionBeats(last, 'source'), last.source)
-      el.latestZh.classList.add('from-source'); el.latestZh.lang = 'ja'
-      el.subtitleStatus.textContent = '翻译服务暂时不可用，先显示日语原文'
+    } else if (last.status === 'error' || last.status === 'source') {
+      el.latestZh.textContent = last.status === 'error' ? '翻译暂时不可用' : '本句暂无译文'
+      el.latestZh.classList.add('waiting')
+      el.subtitleStatus.textContent = '日语原文保留在下方'
     } else {
       el.latestZh.textContent = last.draft ? '正在生成草稿译文…' : '正在翻译…'
       el.latestZh.classList.add('translating')

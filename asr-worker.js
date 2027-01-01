@@ -45,8 +45,8 @@ const FRAME_MS = WINDOW * 1000 / SAMPLE_RATE
 // Silero takes ~0.2 s to fire on a soft initial vowel. Keep enough history to
 // include the actual onset; this also gives ReazonSpeech a little leading silence.
 const PRE_ROLL_FRAMES = 14 // 448 ms
-const DRAFT_EVERY_MS = 550
-const MIN_DRAFT_MS = 420
+const DRAFT_EVERY_MS = 700
+const MIN_DRAFT_MS = 600
 // Allow the VAD to confirm a soft restart before committing a breath as a cut.
 const END_SILENCE_MS = 480
 const LONG_END_SILENCE_MS = 384
@@ -80,11 +80,15 @@ try {
   const mode=speechMode(process.env.JP_ASR_MODE)
   const windows=new WindowsSpeech()
   const native=mode!=='local' && await windows.open()
+  // Windows hypotheses carry no confidence scores and often revise even the
+  // first words. In auto mode use a single local draft source, not both.
+  // The Windows stream still decides the final when its confidence is high.
+  let senseDrafts=native && mode==='auto' && canReview
   if(!native && !canReview)throw new Error('缺少日语识别组件。请安装 Windows 日语语音识别或下载所需模型。')
   let reported=!!native
   const engine=()=>windows.available ?
-    {backend:'windows',model:'Windows 语音识别 · ja-JP',draftModel:'Windows 语音识别 · ja-JP'} :
-    {backend:'local',model:'SenseVoiceSmall int8',draftModel:canDraft?'ReazonSpeech ja-en int8':''}
+    {backend:'windows',model:'Windows 语音识别 · ja-JP',draftModel:senseDrafts?'SenseVoiceSmall int8':'Windows 语音识别 · ja-JP'} :
+    {backend:'local',model:'SenseVoiceSmall int8',draftModel:canDraft?'ReazonSpeech ja-en int8':'SenseVoiceSmall int8'}
   const checkEngine=()=>{
     if(reported && !windows.available){
       reported=false
@@ -106,6 +110,12 @@ try {
     },
   })
 
+  if(senseDrafts && process.env.JP_ASR_PRELOAD==='1'){
+    try{getFinalRecognizer()}catch{
+      senseDrafts=false
+      emit({type:'warning',message:'本机模型未能加载，草稿改用 Windows 听写。'})
+    }
+  }
   if (!native) {
     getFinalRecognizer()
     if (canDraft && process.env.JP_ASR_PRELOAD !== '0') getDraftRecognizer()
@@ -132,6 +142,7 @@ try {
   let framesSinceDraft = 0
   let startedAt = 0
   let lastDraftText = ''
+  let catchingUp=false, lastPartial
   let sentFrames = 0
   let frameEnd
 
@@ -186,9 +197,10 @@ try {
   }
   const beginWindows = () => {
     sentFrames=0
+    lastPartial=undefined
     if(!windows.available)return
-    windows.begin(liveDrafts?value=>{
-      if(!liveDrafts || !inUtterance || frames.length*FRAME_MS<MIN_DRAFT_MS ||
+    windows.begin(liveDrafts && !senseDrafts?value=>{
+      if(catchingUp || !liveDrafts || !inUtterance || speechFrames*FRAME_MS<MIN_DRAFT_MS ||
           (lastDraftText && framesSinceDraft*FRAME_MS<DRAFT_EVERY_MS))return
       const item=filterSound(value)
       if(item.kind==='speech')draftText(item.text,'windows')
@@ -199,21 +211,24 @@ try {
     windows.push(concat(frames.slice(sentFrames,count)))
     sentFrames=count
   }
-  const emitDraft = () => {
+  const emitDraft = (review=false) => {
     framesSinceDraft = 0
     if (!liveDrafts || !frames.length) return
     let text = ''
     try {
       draftAttempted = true
       const info={}
-      const value=filterSound(decode(getDraftRecognizer(), concat(frames),info),info)
+      const raw=decode(review?getFinalRecognizer():getDraftRecognizer(),concat(frames),info)
+      if(review && raw)lastPartial={raw,info,count:frames.length}
+      const value=filterSound(raw,info)
       text=value.kind==='speech'?value.text:''
     } catch (error) {
       // A failed provisional pass must never interrupt audio processing or the final.
       emit({ type: 'warning', message: `快速草稿识别失败：${error instanceof Error ? error.message : String(error)}` })
       return
     }
-    draftText(text,'reazon')
+    if(review)text=text.replace(/[、。]+$/u,'')
+    draftText(text,review?'sensevoice':'reazon')
   }
 
   const chooseForcedCut = () => {
@@ -257,7 +272,12 @@ try {
     if(canReview && (timed || needsReview(result,mode))){
       const info={}
       try {
-        const fallback=decode(getFinalRecognizer(),samples,info,timed)
+        // A completed partial is also the final if nothing audible was
+        // added to its PCM. Never substitute it for a timed song probe.
+        const reuse=!timed && lastPartial && lastPartial.count<=part.length &&
+          part.slice(lastPartial.count).every(f=>f.quiet && (!f.speech || f.pcm.every(s=>Math.abs(s)<.0001)))
+        if(reuse)Object.assign(info,lastPartial.info)
+        const fallback=reuse?lastPartial.raw:decode(getFinalRecognizer(),samples,info,timed)
         if(fallback || !text || /Laughter|Cough|Sneeze|Applause|Breath/iu.test(info.event)){
           text=fallback
           selected='sensevoice'
@@ -323,7 +343,7 @@ try {
     if (!inUtterance) {
       // The detector can stay open across an early cut. Silence at the
       // tail of the last word must not start a second, empty utterance.
-      if (!speech || (!liveDrafts && quietFrame(frame))) {
+      if (!speech || quietFrame(frame)) {
         preRoll.push(new Float32Array(frame))
         if (preRoll.length > PRE_ROLL_FRAMES) preRoll.shift()
         return
@@ -343,7 +363,7 @@ try {
       return
     }
 
-    const quiet = !liveDrafts && quietFrame(frame)
+    const quiet = quietFrame(frame)
     lowFrames = quiet ? lowFrames + 1 : 0
     frames.push({ pcm: new Float32Array(frame), speech, quiet })
     framesSinceDraft++
@@ -353,7 +373,8 @@ try {
     const speechMs = speechFrames * FRAME_MS
     const endSilence = durationMs >= LONG_UTTERANCE_MS ? LONG_END_SILENCE_MS : END_SILENCE_MS
     const holdingShort = speechMs < SHORT_FRAGMENT_MS && silentMs < HOLD_SILENCE_MS
-    const stablePause = !liveDrafts && speechMs >= 400 && (
+    const stablePause = liveDrafts ? durationMs>=LONG_UTTERANCE_MS && speechMs>=400 && lowFrames>=6 :
+      speechMs >= 400 && (
       lowFrames >= (durationMs >= 3200 ? 4 : durationMs >= 1500 ? 5 : 8) ||
       (silentMs >= (durationMs >= 2400 ? 256 : 320) && lowFrames >= 2))
     if (stablePause || (silentMs >= endSilence && !holdingShort)) return finalize(frames.length, false)
@@ -365,14 +386,16 @@ try {
       // Keep a short tail until the VAD chooses the exact boundary.
       const until=frames.length-Math.max(4,Math.min(PRE_ROLL_FRAMES,Math.max(lowFrames,silentFrames)))
       if(until-sentFrames>=3)pushWindows(until)
-      return
+      if(!senseDrafts)return
     }
     // Emit the first draft as soon as there is enough speech, then refresh at a
     // steady cadence. Waiting DRAFT_EVERY_MS before the first pass adds needless
     // latency to the words at the start of every sentence.
     // Empty decodes used to re-run a full pass on every 32 ms frame.
-    const interval = lastDraftText ? DRAFT_EVERY_MS : 192
-    if (canDraft && liveDrafts && speech && durationMs >= MIN_DRAFT_MS && (!draftAttempted || framesSinceDraft * FRAME_MS >= interval)) emitDraft()
+    const useSense=windows.busy || !canDraft
+    const interval = lastDraftText ? DRAFT_EVERY_MS : useSense ? 350 : 192
+    if (!catchingUp && (useSense ? canReview : canDraft) && liveDrafts && speech && !quiet && speechMs>=MIN_DRAFT_MS &&
+        (!draftAttempted || framesSinceDraft * FRAME_MS >= interval))emitDraft(useSense)
   }
 
   const feed = async (pcm, songEnd) => {
@@ -428,6 +451,7 @@ try {
     try {
       const msg = JSON.parse(line)
       if (msg.type === 'audio') {
+        catchingUp=!!msg.catchUp
         await feed(Buffer.from(msg.pcm || '', 'base64'),msg.songEnd)
         if (msg.seq) emit({ type: 'ack', seq: msg.seq })
       }

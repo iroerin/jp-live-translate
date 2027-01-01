@@ -29,7 +29,7 @@ internal static class ModelEntry {
                 return 0;
             }
             if(!matches(file,sha)){
-                var where=new OpenFileDialog{Title="选择已解压的日语同传 0.23.0 主程序",Filter="日语同传|日语同传.exe",CheckFileExists=true};
+                var where=new OpenFileDialog{Title="选择已解压的日语同传 0.24.0 主程序",Filter="日语同传|日语同传.exe",CheckFileExists=true};
                 if(where.ShowDialog()!=true)return 0;
                 file=where.FileName;
                 if(!matches(file,sha))throw new InvalidDataException();

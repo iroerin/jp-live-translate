@@ -114,7 +114,8 @@ function status() {
     translation: s.settings.translate ? s.settings.engine : 'source',
     mode: s.settings.captionMode, overlay: s.lyrics.running, song: s.capture.active ? s.song.mode : scenes.songDisabled?'off':songMode, synced: s.song.synced,
     title: s.song.title, artist: s.song.artist, message: s.song.message, level: s.capture.level,
-    text: e?.translation || e?.source || '', sub: e?.translation ? e.source : '', draft: !!e?.draft,
+    text: e?.translation || (!s.settings.translate || e?.sound || e?.songTitle ? e?.source : '') || '',
+    sub: e?.translation ? e.source : '', draft: !!e?.draft, pendingText:!e && s.settings.translate && s.translation.pending>0,
     error: s.asr.phase === 'error' ? s.asr.message : s.lyrics.phase === 'error' ? s.lyrics.message :
       s.settings.engine === 'compact' && s.translation.compact.phase === 'error' ? s.translation.compact.message :
       ['hy','qwen','sakura'].includes(s.settings.engine) && local.phase === 'error' ? local.message : s.translation.lastError,
@@ -211,6 +212,7 @@ async function command(cmd) {
     if (args.action==='preferences' && !receivedPreferences && !s.capture.active) {
       receivedPreferences=true
       selectSpeech(speechMode(args.speech))
+      if(args.captionMode==='live'||args.captionMode==='final')await post('/settings',{captionMode:args.captionMode})
       personal.restore(args.personal)
       scenes.restore(args.scenes,process.env.JP_INITIAL_SCENE)
       if(songModes.includes(args.song))songMode=args.song

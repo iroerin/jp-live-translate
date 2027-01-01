@@ -4,7 +4,7 @@ Windows x64 独立桌面应用。程序可以直接听电脑的播放声，识�
 
 [下载桌面版](https://github.com/iroerin/jp-live-translate/releases/latest) · [使用说明](desktop/使用说明.txt)
 
-**0.23.0 更新**：默认使用 Windows 自带日语听写，低把握时由本机 SenseVoice 复核，定稿只显示一次；新增可调 **2–6 句** 的上下文分析；CPU 高配混元模型升级为 **Hy-MT3 1.8B**；观看偏好可从公开名单同步联动关系并自动预选可能联动的主播；场景支持导入、自定义和删除，基础场景不可删；启动时可检查并可选自动安装更新。
+**0.24.0 更新**  修复 CPU 边听边翻时原文占用译文行的问题。说话时先看中文，停顿后定稿。主窗口与悬浮字幕同步保留成对的译文和原文。
 
 ## 桌面版快速开始
 
@@ -36,7 +36,7 @@ Windows 语音识别直接接收程序已有的声卡回环音频，不需要麦
 
 ## 桌面版场景包
 
-首次启动时可以选择通用直播、VTuber 直播、日语学习或日企会议。更新会沿用原设置。停止翻译后点 **场景 → 观看偏好** 可重新设置。桌面版自带七个不可删除的基础场景，也可以[单独下载基础 JSON 词表](https://github.com/iroerin/jp-live-translate/releases/download/v0.23.0/JP-Scene-Packs-v0.23.0.zip)。需要其他主播或专门领域时，可以自行添加自定义场景。
+首次启动时可以选择通用直播、VTuber 直播、日语学习或日企会议。更新会沿用原设置。停止翻译后点 **场景 → 观看偏好** 可重新设置。桌面版自带七个不可删除的基础场景，也可以[单独下载基础 JSON 词表](https://github.com/iroerin/jp-live-translate/releases/download/v0.24.0/JP-Scene-Packs-v0.24.0.zip)。需要其他主播或专门领域时，可以自行添加自定义场景。
 
 ### 设置「我的主播」
 
@@ -117,14 +117,14 @@ Windows 语音识别直接接收程序已有的声卡回环音频，不需要麦
 
 ## 四档离线翻译与悬浮字幕
 
-先解压 [Windows x64 主程序](https://github.com/iroerin/jp-live-translate/releases/download/v0.23.0/JP-Live-Translate-v0.23.0-windows-x64.zip)。下面是四个可选下载入口，均不含权重。
+先解压 [Windows x64 主程序](https://github.com/iroerin/jp-live-translate/releases/download/v0.24.0/JP-Live-Translate-v0.24.0-windows-x64.zip)。下面是四个可选下载入口，均不含权重。
 
 | 档位 | 模型与翻译权重大小 | GitHub 下载入口 |
 | --- | --- | --- |
-| CPU 轻量 | OPUS-MT INT8，约 80 MB | [下载 OPUS](https://github.com/iroerin/jp-live-translate/releases/download/v0.23.0/JP-Model-CPU-Lite-OPUS.exe) |
-| CPU 高配 | [混元 Hy-MT3 1.8B](https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF) Q4_K_M，约 1.3 GB | [下载 HY-MT](https://github.com/iroerin/jp-live-translate/releases/download/v0.23.0/JP-Model-CPU-High-HY-MT.exe) |
-| GPU 轻量 | [Qwen3 4B Instruct](https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF)，约 2.3 GB | [下载 Qwen3](https://github.com/iroerin/jp-live-translate/releases/download/v0.23.0/JP-Model-GPU-Lite-Qwen3.exe) |
-| GPU 高配 | Sakura GalTransl 7B，约 4.3 GB | [下载 Sakura](https://github.com/iroerin/jp-live-translate/releases/download/v0.23.0/JP-Model-GPU-High-Sakura.exe) |
+| CPU 轻量 | OPUS-MT INT8，约 80 MB | [下载 OPUS](https://github.com/iroerin/jp-live-translate/releases/download/v0.24.0/JP-Model-CPU-Lite-OPUS.exe) |
+| CPU 高配 | [混元 Hy-MT3 1.8B](https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF) Q4_K_M，约 1.3 GB | [下载 HY-MT](https://github.com/iroerin/jp-live-translate/releases/download/v0.24.0/JP-Model-CPU-High-HY-MT.exe) |
+| GPU 轻量 | [Qwen3 4B Instruct](https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF)，约 2.3 GB | [下载 Qwen3](https://github.com/iroerin/jp-live-translate/releases/download/v0.24.0/JP-Model-GPU-Lite-Qwen3.exe) |
+| GPU 高配 | Sakura GalTransl 7B，约 4.3 GB | [下载 Sakura](https://github.com/iroerin/jp-live-translate/releases/download/v0.24.0/JP-Model-GPU-High-Sakura.exe) |
 
 点主窗口的「悬浮字幕设置」即可预览和调整样式。每组上方是译文，下方是对应的日文原文，最多显示 6 组。可分别设置两种文字的字号与颜色、背景色和不透明度，也可隐藏原文、设置自动显示或恢复默认。长句和屏幕放不下的多行会适当缩小。正常退出桌面版会保留设置。
 
@@ -137,7 +137,11 @@ Windows 语音识别直接接收程序已有的声卡回环音频，不需要麦
 - **下载并安装**：程序下载新版 ZIP 和对应的 `.sha256`，核对文件大小与 SHA-256 后解压到本机更新缓存，再替换程序文件。安装过程保留 `models` 和你的本机设置，完成后自动重启到新版。也可以在设置中勾选 **发现新版本后自动下载并安装**，下次启动检查到新版时直接更新；**启动时检查一次更新** 默认开启，可关闭。
 - 更新只接受当前版本更高的 GitHub 正式版，以及同时提供 ZIP、校验文件和有效大小的发布。下载、校验或替换失败时会保留或回滚旧程序并说明原因。也可以仍从发布页手动下载完整包。
 
-稳定字幕只显示定稿，实时草稿会在句尾修订。
+「边听边翻」在说话过程中先显示中文草稿，日语原文跟随对应的译文一起更新。下一次翻译尚未完成时保留上一对字幕。句尾只出一次定稿，定稿和草稿内容、语境一致时直接复用译文。想只看完整译文，请选「稳定字幕」。重开程序会沿用所选模式。
+
+使用 Windows 优先且已安装本机识别模型时，实时草稿使用 SenseVoice，Windows 同步听写，句尾优先采用高把握的 Windows 结果。草稿通常每 0.7 秒检查一次，变化很小或出现积压时会略过中间稿。实际延迟还取决于语速、设备和翻译模型。在线 API 模式下草稿及所选上下文也会发往配置的服务，可能增加用量。
+
+草稿合并、优先处理定稿与复用相同译文的思路参考了 [Simul Subtitle 的架构说明](https://github.com/KorenKrita/simul-subtitle/blob/main/docs/architecture.md)。
 
 在「模型与 API」里切换或下载离线模型。默认 CPU 轻量使用 OPUS-MT，CPU 高配使用混元 Hy-MT3 1.8B，GPU 轻量使用 Qwen3 4B，GPU 高配使用 Sakura 7B。Hy-MT3 面向日中翻译并支持最近 2–6 句上下文；它不需要默认 system 提示，程序会按模型卡推荐的采样参数和对话模板调用。GPU 模式需要 NVIDIA 显卡和支持 CUDA 12.4 的驱动。显存不足时 Qwen3 暂停，Sakura 可在已安装 CPU 推理组件时回退。打开应用不会预加载大模型。
 

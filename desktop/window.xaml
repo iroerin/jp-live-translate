@@ -179,7 +179,7 @@
         </Border>
         <StackPanel Margin="13,0,0,0" VerticalAlignment="Center">
           <TextBlock Text="日语同传" FontSize="20" FontWeight="DemiBold"/>
-          <TextBlock Text="JP LIVE TRANSLATE    ·    0.23.0" FontFamily="Segoe UI Semibold" FontSize="10" Foreground="#879DCB" Margin="1,2,0,0"/>
+          <TextBlock Text="JP LIVE TRANSLATE    ·    0.24.0" FontFamily="Segoe UI Semibold" FontSize="10" Foreground="#879DCB" Margin="1,2,0,0"/>
         </StackPanel>
       </StackPanel>
       <StackPanel HorizontalAlignment="Right" Orientation="Horizontal" VerticalAlignment="Center">
@@ -246,7 +246,7 @@
         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="10"/><ColumnDefinition Width="*"/><ColumnDefinition Width="10"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
         <Button x:Name="Input" Content="音源 · 系统声音" ToolTip="切换系统播放声和单独分享 Chrome 标签页"/>
         <Button x:Name="Translate" Grid.Column="2" Style="{StaticResource PickerButton}" Content="本地轻量" ToolTip="选择翻译引擎"/>
-        <Button x:Name="Mode" Grid.Column="4" Content="稳定字幕 · 定稿" ToolTip="切换定稿和实时草稿"/>
+        <Button x:Name="Mode" Grid.Column="4" Content="稳定字幕 · 定稿" ToolTip="边听边翻会先显示中文草稿，句尾定稿。稳定字幕只显示定稿。下次启动沿用所选模式。"/>
       </Grid>
       <Grid>
         <Grid.ColumnDefinitions><ColumnDefinition Width="1.55*"/><ColumnDefinition Width="10"/><ColumnDefinition Width="*"/><ColumnDefinition Width="10"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
