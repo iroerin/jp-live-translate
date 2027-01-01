@@ -2,7 +2,7 @@
 
 Windows x64 独立桌面应用。程序可以直接听电脑的播放声，识别日语并显示中日双语悬浮字幕，不依赖 DeepSeek Harness 或浏览器插件。默认在本机处理音频和文字。
 
-[下载桌面版](https://github.com/iroerin/jp-live-translate/releases/latest) · [72 秒介绍视频](https://github.com/iroerin/jp-live-translate/releases/download/v1.0.0/JP-Live-Translate-v1.0.0-intro-zh.mp4) · [使用说明](desktop/使用说明.txt)
+[下载桌面版](https://github.com/iroerin/jp-live-translate/releases/latest) · [72 秒介绍视频（哔哩哔哩）](https://b23.tv/1mIb5EF) · [使用说明](desktop/使用说明.txt)
 
 **1.0 正式版**  日语识别统一为 Windows 优先，主界面移除识别方式选择栏。支持双语悬浮字幕、歌回识别与跟词、七个内置场景和 VTuber 个性化称呼。
 
