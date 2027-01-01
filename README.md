@@ -1,226 +1,202 @@
+&lt;div align=&quot;center&quot;&gt;
+
+&lt;img src=&quot;icon.svg&quot; alt=&quot;JP Live Translate Logo&quot; width=&quot;88&quot; height=&quot;88&quot; /&gt;
+
 # 日语同传 · JP Live Translate
 
-Windows x64 独立桌面应用。程序可以直接听电脑的播放声，识别日语并显示中日双语悬浮字幕，不依赖 DeepSeek Harness 或浏览器插件。默认在本机处理音频和文字。
+**Windows x64 独立桌面日语实时同传工具**  
+系统声卡回环 / 指定设备采集 · 原生双语悬浮字幕 · 网易云歌回识曲跟词 · VTuber 场景与个性化称呼
 
-[下载桌面版](https://github.com/iroerin/jp-live-translate/releases/latest) · [72 秒介绍视频（哔哩哔哩）](https://b23.tv/1mIb5EF) · [使用说明](desktop/使用说明.txt)
+[Release](https://www.google.com/search?q=https%3A%2F%2Fgithub.com%2Firoerin%2Fjp-live-translate%2Freleases%2Flatest)
+[Platform](https://www.google.com/search?q=https%3A%2F%2Fgithub.com%2Firoerin%2Fjp-live-translate%2Freleases%2Flatest)
+[Runtime](https://www.google.com/search?q=https%3A%2F%2Fdotnet.microsoft.com%2F)
+[](https://b23.tv/pvG1C66)
 
-**1.0.1 正式版**  日语识别固定为 Windows 优先，支持最近 2–6 句上下文分析、原生双语悬浮字幕与本场字幕导出。歌回辅助精简为「网易云 · 翻唱 / 仅本机 / 关闭」，手动搜歌默认折叠；同时支持下载镜像与代理、音频设备选择以及全局热键和托盘控制。
+[⬇️ 下载最新桌面版 (v1.0.1)](https://www.google.com/search?q=https%3A%2F%2Fgithub.com%2Firoerin%2Fjp-live-translate%2Freleases%2Flatest) · [**🎬 1.0 正式版发布视频（B站）**](https://b23.tv/pvG1C66) · [⚡ 72 秒快速介绍](https://www.google.com/search?q=https%3A%2F%2Fb23.tv%2F1mIb5EF) · [📖 使用说明](https://www.google.com/search?q=desktop%2F%E4%BD%BF%E7%94%A8%E8%AF%B4%E6%98%8E.txt)
 
-## 桌面版快速开始
+&lt;/div&gt;
 
-1. 把压缩包完整解压到可写目录，双击 **日语同传.exe**。默认模式无需浏览器、扩展或 DeepSeek。运行环境为 Windows x64、.NET Framework 4.8 和 Microsoft Visual C++ x64 运行库。
-2. 首次启动时选择使用场景，也可跳过。公开包不含模型。点 **下载所需模型**，确认后从 Hugging Face 和 GitHub 下载约 490 MB。程序按 SHA-256 校验下载内容，重试时保留已完成的文件。已有模型不会被覆盖。
-3. 播放直播，点 **开始翻译**。默认打开原生置顶悬浮字幕，主窗口可以最小化到系统托盘。可拖动字幕、调节背景、开关鼠标穿透。点 **停止翻译** 可停止采集并收起自动打开的字幕。
-4. 默认的 **系统播放声** 通过 Windows WASAPI 读取默认播放设备，不使用麦克风。它也会听到其他应用和通知，请留意私人通话等声音。需要单独听某个网页时，停止采集，点音源切到 **Chrome / Edge 标签页**，选择要分享的标签页并勾选分享音频。该模式有浏览器的授权和共享提示。
+> **v1.0.1 正式版**：完全独立运行，不依赖 DeepSeek Harness 或浏览器插件，默认在本机处理音频和文字。日语识别固定为 Windows 优先 + SenseVoice 本机复核，支持最近 2–6 句上下文分析、原生双语悬浮字幕、全局热键与系统托盘、本场字幕导出（`.txt` / `.srt`）、国内下载镜像与代理、指定音频输出设备与 Chrome / Edge 标签页采集，以及精简后的「网易云 · 翻唱」歌回识曲与跟词。
 
-## 日语识别与上下文分析
+&lt;!--
+📸 建议在此处放入 2~3 张界面截图（可使用 `.\日语同传.exe --check &quot;$env:TEMP\jp-check.png&quot;` 快速生成并放到 docs/images/ 目录）：
+&lt;p align=&quot;center&quot;&gt;
+  &lt;img src=&quot;docs/images/overlay-preview.png&quot; alt=&quot;双语悬浮字幕效果&quot; width=&quot;760&quot; /&gt;
+&lt;/p&gt;
+--&gt;
 
-### 日语识别
+---
 
-日语识别固定为 Windows 优先，无需选择。系统听写把握较高时直接定稿，结果可疑、过短或把握较低时由已安装的 SenseVoice 在本机复核。同一句只出一次定稿。若系统听写不可用，已安装的本机模型会自动接替。旧版的识别偏好不再生效。
+## ✨ 核心特性
 
-Windows 语音识别直接接收程序已有的声卡回环音频，不需要麦克风，不需要打开 Windows 的实时字幕或语音访问窗口，也不要求 Windows 11。如需安装日语听写，请在 Windows 语言设置中找到日语，安装语音识别组件后重启本应用。Windows 听写的置信度不是校准概率，唱歌、混响、多人同时说话仍可能出错。
+- **原生双语悬浮字幕 + 热键与托盘**：基于 Windows 原生 WPF 的置顶悬浮字幕，支持拖动、调宽、自定义字号/透明度、一键锁定、全局热键开关鼠标穿透/显隐字幕，以及主窗口最小化到系统托盘。
+- **灵活音频采集**：默认通过 Windows WASAPI 听取系统播放声（支持选择指定输出设备，不占麦克风）；也可切换为 **Chrome / Edge 标签页**，只采集单个网页音频。
+- **混合日语识别 + 上下文同传**：Windows 桌面听写优先、SenseVoice 本机复核，同一句只出一次定稿；支持参考最近 **2–6 句**（默认 3 句）对话上下文，并支持一键导出本场双语字幕（`.txt` / `.srt`）。
+- **精简高效的歌回识曲与跟词**：专注 **「网易云 · 翻唱」**（音频指纹 + 唱词检索双保险），内置本机歌声检测与人声/伴奏分离，自动试跟、时间轴校时、手动微调（±0.5s / ±1s）、可折叠手动搜歌，唱完自动回到杂谈。
+- **四档离线模型 + 主流在线 API**：从 80 MB 轻量 CPU 模型到 7B 本地 GPU 模型任选，支持国内镜像源回退与代理下载（全程 SHA-256 校验）；也支持 DeepSeek、OpenAI、Gemini、Claude、通义千问、Ollama 等兼容接口，密钥通过 Windows DPAPI 本机加密存储。
+- **七大场景包 & VTuber 个性化**：内置通用直播、我的主播、彩虹社、hololive、VSPO!、日语学习、日企会议（强制纯本地），支持自定义 JSON 词表、简称映射与可选的本机口癖学习。
 
-### 上下文分析
+---
 
-主窗口底部点 **上下文 · N 句**，可选择参考最近 **2–6 句**，默认 **3 句**。翻译每一句非歌曲对白时，程序会把本次会话中最近 N 条已完成的中日对白交给支持上下文的翻译引擎，先判断指代、省略的主语或宾语、称呼与译名、语气接续和术语，再只输出当前句的译文，不显示额外的分析文字。
+## 🚀 3 步快速开始
 
-- 支持上下文分析：CPU 高配 **混元 Hy-MT3**、GPU 高配 **Sakura**、GPU 轻量 **Qwen3**，以及在线 API。
-- 不使用上下文：CPU 轻量 **OPUS-MT**、内置固定短语直译，以及歌回歌词。歌曲期间不会把聊天或歌词混入上下文。
-- 修改句数会立即生效并保存；正在翻译的当前句会按新的参考句数重新请求。切换翻译引擎、清空字幕或开始新的翻译会话会清空已记录的上下文。
-- 选择在线 API 时，最近 N 条对白的日文原文和中文译文会随当前句一起发送给该服务商，用于保持上下文一致；这些内容不发送给名单更新网站或识曲服务。
+### 运行环境要求
+- **系统**：Windows 10 / 11（x64）
+- **依赖**：.NET Framework 4.8、Microsoft Visual C++ x64 运行库（如使用 GPU 本地翻译，需 NVIDIA 显卡及支持 CUDA 12.4 的驱动）
 
-## 桌面版场景包
+### 安装与使用
+1. **解压启动**：从 [Releases 页面](https://www.google.com/search?q=https%3A%2F%2Fgithub.com%2Firoerin%2Fjp-live-translate%2Freleases%2Flatest) 下载 `JP-Live-Translate-v1.0.1-windows-x64.zip`，完整解压到可写目录后双击 **`日语同传.exe`**。
+2. **下载基础模型**：首次启动按向导选择场景（可跳过），点击 **「下载所需模型」**（约 490 MB，支持镜像与代理，按 SHA-256 校验，中断保留已完成文件，不覆盖已有模型）。
+3. **开始同传**：播放直播或视频，点击 **「开始翻译」**，原生置顶双语悬浮字幕会自动弹出，主窗口可最小化到系统托盘。
+   - **仅听单个网页**：停止翻译后将音源切为 **Chrome / Edge 标签页**，选择目标标签页并勾选共享音频即可隔离其他软件声音。
 
-首次启动时可以选择通用直播、VTuber 直播、日语学习或日企会议。更新会沿用原设置。停止翻译后点 **场景 → 观看偏好** 可重新设置。桌面版自带七个不可删除的基础场景，也可以[单独下载基础 JSON 词表](https://github.com/iroerin/jp-live-translate/releases/download/v1.0.1/JP-Scene-Packs-v1.0.1.zip)。需要其他主播或专门领域时，可以自行添加自定义场景。
+---
 
-### 设置「我的主播」
+## 🧠 翻译引擎与档位选择
 
-1. 选择 **VTuber 直播**，多选常看社团和主播。只选社团会加载该社团的本机名单，指定成员后只保留该社团中选中的人。按原名、读音或译名搜索，也可手动添加原名。需要更多成员时，点 **更新名单与关系** 读取所选社团的公开名单和联动关系。
-2. 进入 **联动与语境** 时，程序会根据常看主播自动预选最多 8 位可能联动的对象。候选来自公开联动记录、官方同组合分组和内置组合，优先考虑较近的同台日期。预选仅供参考，可以逐位取消，也可以跨社团搜索、手动添加。联动对象只补充称呼，不触发自动切换。
-3. **加载专有语境** 默认关闭，保留姓名和组合。开启后会结合当前主播处理简称、自称和直播用语。偏好保存在本机，个人学习仍由单独的开关控制。
-4. 只有一位常看主播时默认用该主播。多选时，翻译期间根据定稿的日语自我介绍切换，只匹配常看名单，不读取浏览器或识别声纹。中途进直播、漏听开场或遇到联动时，点主窗口 **自动 · 等待自我介绍** 或当前主播名手动指定。点 **自动判断** 或停止翻译可解除指定。
+先解压 [Windows x64 主程序](https://www.google.com/search?q=https%3A%2F%2Fgithub.com%2Firoerin%2Fjp-live-translate%2Freleases%2Fdownload%2Fv1.0.1%2FJP-Live-Translate-v1.0.1-windows-x64.zip)，如需更高翻译质量，可在主程序「模型与 API」内下载，或运行下方独立下载入口（均按 SHA-256 校验并支持断点续传）：
 
-### 添加和删除自定义场景
+| 档位 | 模型 | 权重大小 | 上下文分析 | 适用硬件 | 独立下载入口 |
+| :--- | :--- | :---: | :---: | :--- | :---: |
+| **CPU 轻量** | OPUS-MT INT8 | ~80 MB | ❌ | 任意 CPU，低延迟直译 | [下载 OPUS](https://www.google.com/search?q=https%3A%2F%2Fgithub.com%2Firoerin%2Fjp-live-translate%2Freleases%2Fdownload%2Fv1.0.1%2FJP-Model-CPU-Lite-OPUS.exe) |
+| **CPU 高配** | [混元 Hy-MT3 1.8B](https://www.google.com/search?q=https%3A%2F%2Fhuggingface.co%2Ftencent%2FHy-MT3-1.8B-GGUF) Q4_K_M | ~1.3 GB | ✅ (2–6句) | 主流多核 CPU | [下载 HY-MT](https://www.google.com/search?q=https%3A%2F%2Fgithub.com%2Firoerin%2Fjp-live-translate%2Freleases%2Fdownload%2Fv1.0.1%2FJP-Model-CPU-High-HY-MT.exe) |
+| **GPU 轻量** | [Qwen3 4B Instruct](https://www.google.com/search?q=https%3A%2F%2Fhuggingface.co%2Funsloth%2FQwen3-4B-Instruct-2507-GGUF) | ~2.3 GB | ✅ (2–6句) | NVIDIA GPU (CUDA 12.4) | [下载 Qwen3](https://www.google.com/search?q=https%3A%2F%2Fgithub.com%2Firoerin%2Fjp-live-translate%2Freleases%2Fdownload%2Fv1.0.1%2FJP-Model-GPU-Lite-Qwen3.exe) |
+| **GPU 高配** | Sakura GalTransl 7B | ~4.3 GB | ✅ (2–6句) | 高显存 NVIDIA GPU | [下载 Sakura](https://www.google.com/search?q=https%3A%2F%2Fgithub.com%2Firoerin%2Fjp-live-translate%2Freleases%2Fdownload%2Fv1.0.1%2FJP-Model-GPU-High-Sakura.exe) |
+| **在线 API** | DeepSeek / OpenAI / Gemini / Claude / Qwen / Ollama 等 | 0 MB | ✅ (2–6句) | 无硬件门槛，按量计费 | 应用内配置 |
 
-打开 **场景**，点 **添加自定义场景**，选择 UTF-8 JSON 场景文件。程序会校验格式，把它作为独立场景加密保存在本机并自动切换过去，不需要修改安装目录。自定义场景最多 24 个，名称不能与基础场景或已有自定义场景重复。
+> GPU 两档共用约 657 MB 的 [llama.cpp b11541](https://www.google.com/search?q=https%3A%2F%2Fgithub.com%2Fggml-org%2Fllama.cpp%2Freleases%2Ftag%2Fb11541) CUDA 运行库。显存不足时 Qwen3 自动暂停，Sakura 在已安装 CPU 组件时可回退至 CPU。打开应用不会预加载大模型。
 
-选中自定义场景后，**删除当前场景** 可用。确认后会删除该场景及其中保存的自定义词条；如果删除的是当前场景，会自动切回通用直播。七个基础场景的删除按钮始终不可用，只能增删其中的自定义词条。**移除所选词条** 只移除选中的一条词，**清空本场景自定义词** 只清空词条，都不会删除场景本身。
+---
 
-### 场景一览
+## 🎭 内置场景包
 
-| 场景 | 用途 |
-| --- | --- |
-| [通用直播](packs/live.json) | 公开版默认。直播术语、游戏杂谈、个人势和其他社团。 |
-| [我的主播](packs/vtuber.json) | 跨社团常看名单、联动对象和可选专有语境。 |
-| [彩虹社](packs/niji.json) | 优先使用常用中文名，没有可靠译名时保留官方名。结合读音、称呼和联动语境辨别主播与组合。 |
-| [hololive](packs/holo.json) | 主播、组合、读音和常用昵称。 |
-| [VSPO!](packs/vspo.json) | 成员姓名、日语读音和社团名称。 |
-| [日语学习](packs/study.json) | 侧重敬语、时态、否定和疑问。主窗口提示常见句型，可配合中日对照字幕。 |
-| [日企会议](packs/meeting.json) | 商务礼貌表达、会议纪要、交期和报价等术语。仅允许本地模型或日文识别，不调用在线翻译和识曲。 |
+桌面版自带七个不可删除的基础场景，也可[单独下载基础 JSON 词表](https://www.google.com/search?q=https%3A%2F%2Fgithub.com%2Firoerin%2Fjp-live-translate%2Freleases%2Fdownload%2Fv1.0.1%2FJP-Scene-Packs-v1.0.1.zip)，或导入最多 24 个自定义 UTF-8 JSON 场景。
 
-学习和会议会停用歌回辅助，暂停直播口癖的学习与应用。切回直播包会恢复之前的歌回偏好。会议包沿用选定音源，默认只听电脑播放的声音，不会自动加入会议或收录自己的麦克风。轻量翻译模型主要依靠词表和固定译法，大模型还会调整翻译指令。请核对会议中的金额、日期、责任人等重要内容。
+| 场景 | 用途说明 |
+| :--- | :--- |
+| [通用直播](https://www.google.com/search?q=packs%2Flive.json) | 公开版默认。覆盖直播常用术语、游戏杂谈、个人势与其他社团。 |
+| [我的主播](https://www.google.com/search?q=packs%2Fvtuber.json) | 跨社团常看名单、自动预选近期联动对象、支持自我介绍自动切换主播。 |
+| [彩虹社](https://www.google.com/search?q=packs%2Fniji.json) | 优先常用中文名，结合读音、称呼与联动语境辨别成员与组合；支持每日联动同步。 |
+| [hololive](https://www.google.com/search?q=packs%2Fholo.json) | 成员、期生组合、读音与常用昵称。 |
+| [VSPO\!](https://www.google.com/search?q=packs%2Fvspo.json) | 成员姓名、日语读音与社团名称。 |
+| [日语学习](https://www.google.com/search?q=packs%2Fstudy.json) | 侧重敬语、时态、否定与疑问，主窗口提示常见句型（自动停用歌回与口癖学习）。 |
+| [日企会议](https://www.google.com/search?q=packs%2Fmeeting.json) | 商务礼貌表达与会议术语，**强制仅使用本机模型/识别，禁用在线翻译与识曲**。 |
 
-### 本场主播与简称
+---
 
-如果从直播中途开始听，在「场景」中选中主播，点「设为本场主播」。停止翻译或切换场景后重置。也可以选中词条，在「简称」里用 | 分开填写常见叫法，点「保存词条」。例如町田ちま的简称可填 ちま|まちた。程序会结合称呼、自我介绍和留言语境判断，重名时优先本场主播。日文原文保留识别结果，个人学习关闭时也能用。
+## 📖 进阶功能与机制说明（点击展开）
 
-### 更新主播名单
+&lt;details&gt;
+&lt;summary&gt;&lt;b&gt;🎙️ 日语识别、边听边翻与断句机制&lt;/b&gt;&lt;/summary&gt;
 
-在「场景」里可打开「彩虹社每日联动更新」。公开版默认关闭。启用后立即检查，以后每天首次打开应用时后台检查一次。通常只读取已播列表，首次同步、基础名单或关系缺失及每周更新时还会读取彩虹社官网和公开 Wiki 目录。只请求固定页面，主播选择、搜索内容、字幕和音频不会发给名单网站。关闭后保留本机缓存。可随时手动更新。
+- **混合识别**：默认固定为 Windows 系统听写优先（直接接收声卡回环音频，无需麦克风、无需开启 Windows 实时字幕，不限 Windows 11）。把握高时直接定稿；可疑、过短或把握低时由本机 SenseVoice 复核，每句只出一次定稿。若未安装 Windows 日语语音识别组件，本机模型自动接替。
+- **边听边翻 vs 稳定字幕**：「边听边翻」约每 0.7 秒输出实时草稿，句尾定稿与草稿一致时直接复用译文；想只看完整译文可切换「稳定字幕」。异常输出（日文回显、沿用上句、专名编号丢失）会被自动拦截并最多尝试一次本地补译。
+- **日语断句优化**：单独切出的「で」「て」「と」不会直接送译，会结合前后句判断是否承接，仅在确认独立疑问且持续安静时单独显示「然后呢？」。
+- **上下文分析**：主窗口底部点击 **上下文 · N 句** 可在 2–6 句间实时调整；切换引擎、清空字幕或新会话会自动重置上下文。歌回歌词与固定短语不混入对话上下文。
 
-彩虹社按近期同台、同台次数与组合关系排序。同一组人在同一天的多视角记录只计一次，人数较少、时间较近的联动权重更高。仅保存近 90 天内已同步到的日期与成员，首次更新只覆盖公开页面列出的近期记录。回到「观看偏好」的联动页可查看新推荐并确认，手动增选和取消的结果保留。旧版未记录勾选来源，升级后已保存的选择按手动选择保留。
+&lt;/details&gt;
 
-社团包或观看偏好中点 **联网更新名单与关系**。程序只请求对应社团的公开页面，在本机匹配姓名和联动记录，不把字幕、音频、用户词条或 API 密钥发给名单网站。更新失败时继续使用之前的缓存或内置词表。名单与关系网仅缓存在当前 Windows 用户的本机目录，不随公开包分发。此操作独立于在线翻译和联网识曲。
+&lt;details&gt;
+&lt;summary&gt;&lt;b&gt;🎵 歌回识曲、试跟与时间轴校准&lt;/b&gt;&lt;/summary&gt;
 
-- [彩虹社官网](https://www.nijisanji.jp/talents)提供原名和英文名。中文名用[彩虹社 Wiki 中文表记](https://wikiwiki.jp/nijisanji/メンバーデータ一覧/中国語表記)与官网姓名匹配，[组合索引](https://wikiwiki.jp/nijisanji/ユニットページの最終更新日時一覧)只作为候选，出现组合或联动线索时才使用。联动参考[已播记录](https://wikiwiki.jp/nijisanji/配信済みリスト)和[联动一览](https://wikiwiki.jp/nijisanji/コラボ一覧表)。[黑梦町](https://wikiwiki.jp/nijisanji/黒夢町)为内置组合，保留 [Nornis](https://www.nornis.com/news/l-qgm4j0cv4/) 的名称翻译。社区记录可能缺漏。
-- [hololive 官网](https://hololive.hololivepro.com/talents/)提供名单，官方各期生、组合和企划页面用于生成同组关系；[VSPO! 官网](https://vspo.jp/member/)提供名单，目前没有公开的分组关系页，因此只沿用内置组合。部分日语读音由罗马字推算，昵称和同音词仍可能漏认或误判。
-- 开启个人学习后，仅在日常对话中统计匹配到的常见名字，最多 64 个。重复 3 次后可结合其他称呼线索辅助判断简称。清空档案会清除这些计数。个人词表和翻译档案保存在当前账户的加密设置中，独立于公开名单。
+- **精简识曲模式**：歌回辅助提供 **「网易云 · 翻唱（推荐）」「仅本机 · 不识曲」「歌回关闭」** 三档（旧版配置会自动迁移至网易云 · 翻唱）。网易云翻唱模式先查 6 秒音频指纹，未命中时用最近 1–2 句不超过 18 字的日文唱词检索网易云，不上传原始录音。
+- **试跟与自动校时**：候选基本确定但未完全锁定时进入「试跟」（最长 24 秒），期间最多自动纠错一次；锁定后在 20 秒内（长前奏最多延长 20 秒）用本机识别字词时间自动对齐进度。
+- **手动微调与折叠搜歌**：支持 ±0.5 秒 / ±1 秒连续微调、「归零」、「从首句」重放、一键「回到杂谈」；需要手动搜歌时点击 **「手动搜歌」** 展开输入框查歌词，选定后自动收起。
 
-### 制作或分享词表
+&lt;/details&gt;
 
-先选对应场景，填写 **日文或识别写法** 和 **指定中文或保留原名**，点 **保存词条**。也可搜索一个名字直接修改。自定义词优先于公开名单。**重置本包** 只会移除当前场景的自定义词。
+&lt;details&gt;
+&lt;summary&gt;&lt;b&gt;🛠️ 我的主播、联网更新名单与自定义 JSON 词表&lt;/b&gt;&lt;/summary&gt;
 
-**导入词表** 接受 UTF-8 JSON，最多 128 KB，每个场景最多 128 条自定义词。导入只合并词条，同名以新值为准，不改变场景功能，不运行第三方代码。**导出自定义** 保存当前场景的自定义词条明文，分享前请检查机密信息。
+- **「我的主播」与联动预选**：在「场景 → 观看偏好」中选择社团与常看主播后，程序会结合公开联动记录与官方分组预选最多 8 位可能联动对象（仅补充称呼，不触发自动切换）。多选主播时可根据日语自我介绍自动切换，也可在主窗口手动指定本场主播。
+- **名单来源**：联网更新仅请求固定公开页面（[彩虹社官网](https://www.google.com/search?q=https%3A%2F%2Fwww.nijisanji.jp%2Ftalents) / [彩虹社 Wiki](https://www.google.com/search?q=https%3A%2F%2Fwikiwiki.jp%2Fnijisanji%2F%E3%83%A1%E3%83%B3%E3%83%90%E3%83%BC%E3%83%87%E3%83%BC%E3%82%BF%E4%B8%80%E8%A6%A7%2F%E4%B8%AD%E5%9B%BD%E8%AA%9E%E8%A1%A8%E8%A8%98) / [hololive 官网](https://www.google.com/search?q=https%3A%2F%2Fhololive.hololivepro.com%2Ftalents%2F) / [VSPO\! 官网](https://www.google.com/search?q=https%3A%2F%2Fvspo.jp%2Fmember%2F)），不上传任何字幕、音频、用户词条或 API 密钥。
+- **自定义词表 / 场景格式**（UTF-8 JSON，最大 128 KB，单场景最多 128 条）：
 
-同一个 JSON 格式也可用于 **添加自定义场景**。此时 `format` 和 `title` 必填，`description` 可选（最多 160 字），`terms` 至少一条。添加的是新场景，不会合并到当前场景。把主播的名字、称呼和专属术语写进自己的场景文件，即可完全由用户自行配置；公开包不内置原先的专用游戏场景。
-
-~~~json
+```json
 {
   "format": "jp-live-pack/1",
-  "title": "示例",
+  "title": "示例场景",
+  "description": "可选简介，最多 160 字",
   "terms": [
     ["こめつぶ先生", "米粒老师", "コメツブ先生", "", "name"],
     ["定例会", "例会"],
     ["承知いたしました", "明白了。", "", "", "exact"]
   ]
 }
-~~~
+```
+> 数组字段依次为：`[原文, 译文, 别名(|分隔), 需线索别名, 类型]`。类型支持 `term`、`name`、`group`、`unit`、`exact`、`hint`。
 
-数组前两项依次为原文和译文。后面三项可选，依次为别名、需要称呼等线索的别名、类型。多个别名用竖线分隔。类型包括普通词 `term`、人名 `name`、组合 `group`、需要上下文的组合 `unit`、整句 `exact` 和学习提示 `hint`。其他场景的提示词不会改变当前翻译风格。
+&lt;/details&gt;
 
-## 日语断句
+&lt;details&gt;
+&lt;summary&gt;&lt;b&gt;😂 笑声过滤、个人学习与悬浮字幕操作&lt;/b&gt;&lt;/summary&gt;
 
-翻译时，单独切出来的「で」「で。」「で？」不立即送给模型。若主播紧接着说下去，程序会根据上一句的结尾和下一句判断是否承接。离线模式可把附近的常见地点、工具等短词接回原句，例如「学校」＋「で」＋「待ち合わせしよう」。在线模式不会为判断「で」额外追加前句；若已开启上下文分析并选择在线 API，最近 N 句会按上一节的规则随请求发送。只有前文像完整陈述、识别出的「で？」后又持续安静时，才会单独显示「然后呢？」。
+- **非语音过滤**：默认过滤咳嗽、静音和短促敲击，连续笑声只出一次 **（笑）**，边笑边说时保留对白。
+- **个人学习（默认关闭）**：主窗口底部点击「个人学习 · 关」可开启。仅统计日常对话定稿中重复出现 ≥3 次且译法稳定的短语与句尾语气（最多 96 条），支持手动覆盖或清空，随设置通过 Windows DPAPI 加密存储在本地，不存录音也不上传。
+- **悬浮字幕快捷操作**：点击字幕或齿轮展开工具栏，支持 `A− / A+` 调字号、调节背景不透明度、切换原文显示与行数（最多 6 组）、拖动右侧双向箭头调宽、右键单独调日文字号。支持全局快捷键快速切换鼠标穿透与显隐悬浮字幕，也可通过系统托盘右键菜单控制。
 
-单独断开的「て」「と」也会跳过。只有一个音的旧自动学习条目会标为「已忽略」，保留原记录和手动指定的译法。已确认字幕保持原样，普通句子不增加等待时间。该处理默认开启，独立于个人学习。仅识别日文、歌声转写和已匹配的歌词保持原有处理方式。
+&lt;/details&gt;
 
-## 笑声、杂音与个人学习
+&lt;details&gt;
+&lt;summary&gt;&lt;b&gt;🔒 数据处理、隐私与自动更新&lt;/b&gt;&lt;/summary&gt;
 
-桌面版默认处理非语音片段。连续的明确笑声只出一次 **（笑）**，尽量过滤咳嗽、静音和短促敲击，不送去翻译。边笑边说时保留对白。歌回跟词时优先显示歌词。直播混音、很轻的人声和连续拟声词可能误判。
+- **本地优先**：音频采集仅在点击「开始翻译」后启动，不保存录音，支持导出本场双语字幕（`.txt` / `.srt`）；本地服务仅监听 `127.0.0.1` 随机端口。
+- **外发边界**：仅在选用在线 API 时将待译文字（及开启上下文后的最近 N 句）发送给所选服务商；联网识曲仅发送音频指纹（未命中时发送最多 2 句短唱词给网易云）；API 密钥与个人配置加密保存在 `%LOCALAPPDATA%\JP-Live-Translate`。
+- **安全自动更新**：每次启动静默检查一次 GitHub 最新正式版（可在设置中关闭或开启自动更新），下载后严格校验文件大小与 `.sha256`，保留 `models` 与本地设置，失败自动回滚。
 
-桌面版底部点 **个人学习 · 关**，勾选 **跨场学习口癖和语气，应用个人译法** 后生效。默认关闭。每个 Windows 账户一份本机档案，所有直播共用。系统播放声也可能混入别的应用，请按需暂停。
+&lt;/details&gt;
 
-- 只用开启后识别并翻译的日常对话定稿，跳过草稿、识别出的歌声、歌词与非语音。自动短语最长 12 个字符，首次见到只暂存在内存。重复且译法一致时记录，出现至少 3 次且译法稳定后优先复用。程序也会统计常见日语句尾，达到 3 次后尝试保留相应语气。
-- 可选中短语修正，或填一组日文短语和指定译法，点 **保存译法**。以后整句匹配时直接使用，已显示的定稿保持原样。**忘记选中** 可重置一条，包括句尾。取消勾选会暂停学习和应用。**清空档案** 会删除档案内容、重置统计并关闭学习。
-- 最多 96 条，优先保留手动指定的译法。仅将短语、译法、句尾和统计随设置用当前用户的 Windows DPAPI 加密保存，不存录音或整场转写，不上传档案，不修改模型权重。使用在线翻译时，未命中个人译法的原文仍按所选服务处理。档案采用短语复用和语气提示，不识别说话人。
+&lt;details&gt;
+&lt;summary&gt;&lt;b&gt;📦 模型路径清单与上游来源&lt;/b&gt;&lt;/summary&gt;
 
-## 四档离线翻译与悬浮字幕
+以下路径均相对于程序目录（详细哈希见 [desktop/models.js](https://www.google.com/search?q=desktop%2Fmodels.js) 与 [desktop/offline.js](https://www.google.com/search?q=desktop%2Foffline.js)）：
 
-先解压 [Windows x64 主程序](https://github.com/iroerin/jp-live-translate/releases/download/v1.0.1/JP-Live-Translate-v1.0.1-windows-x64.zip)。下面是四个可选下载入口，均不含权重。
+| 相对路径 | 用途与上游来源 |
+| :--- | :--- |
+| `models/sensevoice-onnx` | [SenseVoice](https://www.google.com/search?q=https%3A%2F%2Fhuggingface.co%2Fcsukuangfj%2Fsherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17) 本机日语识别、低把握复核与定稿 |
+| `models/silero` | [Silero VAD](https://www.google.com/search?q=https%3A%2F%2Fgithub.com%2Fk2-fsa%2Fsherpa-onnx%2Freleases%2Ftag%2Fasr-models) 语音活动检测 |
+| `models/reazon-ja` | [ReazonSpeech](https://www.google.com/search?q=https%3A%2F%2Fhuggingface.co%2Freazon-research%2Freazonspeech-k2-v2) 日语草稿 |
+| `models/song-tags` | [Zipformer Audio Tagging](https://www.google.com/search?q=https%3A%2F%2Fhuggingface.co%2Fk2-fsa%2Fsherpa-onnx-zipformer-small-audio-tagging-2024-04-15) 本机歌声检测 |
+| `models/opus-ja-zh` | [OPUS-MT 日中直译 INT8](https://www.google.com/search?q=https%3A%2F%2Fhuggingface.co%2Fguxiangzhuier%2Fopus-mt-ja-zh-ct2-int8) 默认本地翻译 |
+| `models/llm` | [混元 Hy-MT3 1.8B](https://www.google.com/search?q=https%3A%2F%2Fhuggingface.co%2Ftencent%2FHy-MT3-1.8B-GGUF)、[Qwen3 4B](https://www.google.com/search?q=https%3A%2F%2Fhuggingface.co%2Funsloth%2FQwen3-4B-Instruct-2507-GGUF)、[Sakura-GalTransl-7B-v3.7](https://www.google.com/search?q=https%3A%2F%2Fhuggingface.co%2FSakuraLLM%2FSakura-GalTransl-7B-v3.7) |
+| `runtime/llama/{cpu,cuda}` | [llama.cpp Windows x64](https://www.google.com/search?q=https%3A%2F%2Fgithub.com%2Fggml-org%2Fllama.cpp%2Freleases) 推理组件 |
 
-模型下载默认先访问 Hugging Face 官方站点，连接失败、超时或返回错误时自动回退到 `https://hf-mirror.com`。在「模型与 API → 离线模型 → 下载网络」中可以把国内镜像设为首选、填写 GitHub Release 镜像前缀，以及可选的 HTTP/HTTPS 代理；代理只用于模型和运行库下载，不影响在线翻译 API。所有候选都继续使用 HTTPS 并逐一核对 SHA-256，断点续传的 `.part` 文件在失败时保留，已有模型不会被覆盖。
+> 混元 Hy-MT3 许可见其上游仓库；Sakura 模型须遵守其上游非商业许可。第三方运行组件声明见 [desktop/notices](https://www.google.com/search?q=desktop%2Fnotices)。
 
-| 档位 | 模型与翻译权重大小 | GitHub 下载入口 |
-| --- | --- | --- |
-| CPU 轻量 | OPUS-MT INT8，约 80 MB | [下载 OPUS](https://github.com/iroerin/jp-live-translate/releases/download/v1.0.1/JP-Model-CPU-Lite-OPUS.exe) |
-| CPU 高配 | [混元 Hy-MT3 1.8B](https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF) Q4_K_M，约 1.3 GB | [下载 HY-MT](https://github.com/iroerin/jp-live-translate/releases/download/v1.0.1/JP-Model-CPU-High-HY-MT.exe) |
-| GPU 轻量 | [Qwen3 4B Instruct](https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF)，约 2.3 GB | [下载 Qwen3](https://github.com/iroerin/jp-live-translate/releases/download/v1.0.1/JP-Model-GPU-Lite-Qwen3.exe) |
-| GPU 高配 | Sakura GalTransl 7B，约 4.3 GB | [下载 Sakura](https://github.com/iroerin/jp-live-translate/releases/download/v1.0.1/JP-Model-GPU-High-Sakura.exe) |
+&lt;/details&gt;
 
-点主窗口的「悬浮字幕设置」即可预览和调整样式。每组上方是译文，下方是对应的日文原文，最多显示 6 组。可分别设置两种文字的字号与颜色、背景色和不透明度，也可隐藏原文、设置自动显示或恢复默认。长句和屏幕放不下的多行会适当缩小。正常退出桌面版会保留设置。
+---
 
-悬浮字幕由桌面程序原生绘制，不再依赖 PowerShell 脚本。点一下字幕或齿轮展开工具栏，再点一次收起。用 A− 和 A+ 改字号，点「背景」旁的加减号调不透明度，也能切换原文、组数和配色。拖动字幕可以移动位置，拖动工具栏右端的双向箭头可调宽度。锁定后仍能点按解锁，窗口高度随文字自动调整。右键可单独设置日文字号。开启穿透后，请在主窗口的「悬浮字幕设置」中关闭穿透。
+## ❓ 常见问题
 
-全局快捷键 **Ctrl+Shift+T** 切换鼠标穿透，**Ctrl+Shift+H** 显示或隐藏悬浮字幕。主窗口最小化后仍驻留系统托盘；托盘右键菜单可恢复主窗口、开始或停止翻译、显示或隐藏字幕、切换穿透或退出。点托盘「退出」或关闭主窗口会结束程序。
+- **没有安装 Windows 日语语音包能用吗？**  
+  可以。下载基础模型后，本机 SenseVoice 会自动接替识别；如需启用更快的 Windows 听写优先模式，可在「Windows 设置 → 时间和语言 → 语言」中为日语安装语音识别组件后重启应用。
+- **国内下载模型速度慢或失败怎么办？**  
+  在设置中开启下载镜像源（如 `hf-mirror.com`）或填写本地代理地址即可，所有下载均强制校验 SHA-256。
+- **开启鼠标穿透后点不到悬浮字幕怎么办？**  
+  按全局快捷键一键关闭穿透，或通过系统托盘右键菜单 / 主窗口「悬浮字幕设置」关闭。
+- **系统播放声把微信提示音/游戏声音也录进去了怎么办？**  
+  停止翻译后可切换为指定输出设备，或切换音源为 **Chrome / Edge 标签页**，仅共享直播所在的标签页音频。
 
-### 导出本场字幕
+---
 
-主窗口底部的 **导出字幕** 可在本场有定稿字幕后保存 UTF-8 文件，提供 TXT 和 SRT 两种格式。导出只包含已完成的非歌曲对白，跳过草稿、识别提示音和失败条目，按相对本次开播的起止时间排序。时间戳来自每句定稿音频的起点和终点，暂停或切换音源不改变已记录的时间轴。每次会话最多在内存中保留 500 条字幕；清空字幕会同时清空导出记录。TXT 按 `[分:秒]` 或 `[时:分:秒]` 显示日文和中文，SRT 使用标准 `HH:MM:SS,mmm` 时间轴并输出双语行。
+## 🙏 方案参考与致谢
 
-主窗口的模型菜单显示当前选择和安装状态，点未安装的模型可进入下载页。
+- [Simul-Subtitle](https://www.google.com/search?q=https%3A%2F%2Fgithub.com%2FKorenKrita%2Fsimul-subtitle)：草稿合并、定稿优先、译文复用及悬浮字幕交互设计参考
+- [Music Lyrics](https://www.google.com/search?q=https%3A%2F%2Fgithub.com%2Fyuerana%2Fmusic-lyrics) & [Auto-Song-Cutter](https://www.google.com/search?q=https%3A%2F%2Fgithub.com%2Fngrict%2FAuto-Song-Cutter)：直播翻唱语音对词与多片段指纹轮换思路
+- [Ameya-Clips](https://www.google.com/search?q=https%3A%2F%2Fgithub.com%2Falprazolam-odv%2FAmeya-Clips) & [CoverHunter](https://www.google.com/search?q=https%3A%2F%2Fgithub.com%2FLiu-Feng-deeplearning%2FCoverHunter)：歌声/伴奏/人声区分与跨版本检索参考
+- [ncm-audio-recognize 1.4.0](https://www.google.com/search?q=https%3A%2F%2Fgithub.com%2Fakinazuki%2FNeteaseCloudMusic-Audio-Recognize)：网易云音频指纹编码器
 
-右上角「使用指南」提供快速开始、歌回识曲、场景与隐私和版本更新入口。**每次打开应用时**会自动访问 GitHub 最新正式版一次，没有新版或网络不可用时静默跳过。发现新版会询问是否更新；也可在「使用指南 → 版本更新」手动检查。
+---
 
-- **下载并安装**：程序下载新版 ZIP 和对应的 `.sha256`，核对文件大小与 SHA-256 后解压到本机更新缓存，再替换程序文件。安装过程保留 `models` 和你的本机设置，完成后自动重启到新版。也可以在设置中勾选 **发现新版本后自动下载并安装**，下次启动检查到新版时直接更新；**启动时检查一次更新** 默认开启，可关闭。
-- 更新只接受当前版本更高的 GitHub 正式版，以及同时提供 ZIP、校验文件和有效大小的发布。下载、校验或替换失败时会保留或回滚旧程序并说明原因。也可以仍从发布页手动下载完整包。
+## 💻 开发与构建
 
-遇到整句日文回显、明显沿用上一句、专名编号丢失等情况，程序会拦下异常输出。定稿最多尝试一次本地补译，不额外调用在线服务。使用在线翻译且已安装 OPUS 时，异常结果可由本机 OPUS 补译。仍没有有效译文时略过这一句，避免原文占用中文行。用户指定的译名和官方专名可以保留日文。
+&lt;details&gt;
+&lt;summary&gt;&lt;b&gt;展开查看本地开发环境、测试套件与打包命令&lt;/b&gt;&lt;/summary&gt;
 
-「边听边翻」在说话过程中先显示中文草稿，日语原文跟随对应的译文一起更新。下一次翻译尚未完成时保留上一对字幕。句尾只出一次定稿，定稿和草稿内容、语境一致时直接复用译文。想只看完整译文，请选「稳定字幕」。重开程序会沿用所选模式。
+在 Windows x64 上准备 **Node.js 24**、**pnpm**、带 `pip` 的 **Python 3** 和 **.NET Framework 4.8**，在 PowerShell 中运行：
 
-已安装本机识别模型且 Windows 听写可用时，实时草稿使用 SenseVoice，Windows 同步听写，句尾优先采用高把握的 Windows 结果。草稿通常每 0.7 秒检查一次，变化很小或出现积压时会略过中间稿。实际延迟还取决于语速、设备和翻译模型。在线 API 模式下草稿及所选上下文也会发往配置的服务，可能增加用量。
-
-草稿合并、优先处理定稿与复用相同译文的思路参考了 [Simul Subtitle 的架构说明](https://github.com/KorenKrita/simul-subtitle/blob/main/docs/architecture.md)。
-
-在「模型与 API」里切换或下载离线模型。默认 CPU 轻量使用 OPUS-MT，CPU 高配使用混元 Hy-MT3 1.8B，GPU 轻量使用 Qwen3 4B，GPU 高配使用 Sakura 7B。Hy-MT3 面向日中翻译并支持最近 2–6 句上下文；它不需要默认 system 提示，程序会按模型卡推荐的采样参数和对话模板调用。GPU 模式需要 NVIDIA 显卡和支持 CUDA 12.4 的驱动。显存不足时 Qwen3 暂停，Sakura 可在已安装 CPU 推理组件时回退。打开应用不会预加载大模型。
-
-GitHub 发布页也提供四个 JP-Model 开头的入口。先打开同一版本的日语同传，再运行所需入口，确认后即可下载。程序从模型原站和 GitHub 获取文件，核对 SHA-256，支持 GGUF 与推理组件的断点续传。首次还需下载共享的语音模型和运行库。
-
-## 在线 API
-
-选择服务商，核对地址，填写模型 ID 和 API Key。请以各平台控制台中的可用模型为准。点「测试连接」会发送一句固定日语，可能按量收费。「保存并使用」会把待译文字交给此服务，「仅保存」可保留本地翻译。在线 API 只用于字幕翻译，不参与识曲或推测歌名。
-
-支持 DeepSeek、OpenAI、通义千问、智谱、Kimi、豆包、硅基流动、Gemini、Claude、OpenRouter、Ollama 及自定义 OpenAI Chat Completions 或 Anthropic Messages 兼容地址。远程接口必须使用 HTTPS，本机回环地址可用 HTTP。不要在网址里放密钥。配置用当前 Windows 账户加密保存在 %LOCALAPPDATA%\JP-Live-Translate，可在设置中逐个删除。
-
-## 歌回辅助
-
-主窗口在「歌回辅助」右侧点开菜单，只有「网易云 · 翻唱（推荐）」「仅本机 · 不识曲」「歌回关闭」三档。新安装默认只在本机检测歌声，正常退出会记住选择，旧版的联网模式会迁移为「网易云 · 翻唱」。只有开启「网易云 · 翻唱」时才会在检测到连续歌声后联网识曲，也可以点「识曲一次」。未命中会换一段重试，期间照常翻译。
-
-- 前一句聊天声较响时，程序会单独分析随后变轻的声音，结合连续歌声和音高变化判断开唱。只调整本机分析音量。轻唱连续出现后也能按唱词检索。前奏或间奏中有人讲话时继续同传，静音和纯伴奏不强行出字。
-- 快速唱念会结合节奏和连续人声判断。识别结果与时间轴分句不一致时，在本机最多合并四个相邻片段核对。需要手动换歌时，点歌回操作行的「手动搜歌」展开输入框，输入任意曲名后点「查歌词」或按 Enter 搜索，再从候选中选择版本。输入框默认折叠，选定歌曲或停止翻译后会自动收起。
-- 开唱后的前 30 秒优先识别。网易云最快在积累 6 秒有效唱段后开始核对，未命中时会换段重试。前奏清晰时可利用开唱前的音乐，立体声会尝试提取左右声道的差异，单声道会尝试保留重复出现的声音。原混音仍用于转写。伴奏命中后需由混音、唱词或报出的歌名进一步确认。30 秒是目标，受曲库、网络、混音和翻唱版本影响，不能保证每次命中。证据不足时保留候选并继续同传。
-- 联网识曲只使用网易云 · 翻唱，仅向网易云音乐发送混音与伴奏的指纹，不发送录音。额外的伴奏核对最多三轮，锁定歌曲后停止。「仅本机 · 不识曲」不联网识曲。
-- 网易云 · 翻唱先尝试指纹。未命中时，程序在本机挑选最近的日文唱词，用网易云歌词检索找歌，每次最多两条，每条不超过 18 个字，间隔至少 20 秒。没有可用分句时会复用本机语音模型补听最近 5 秒。系统混音可能夹入其他应用的声音。该模式不发送原始录音，也不支持导入本地歌词文件。翻译服务仍由你单独选择。
-- 唱词明确对上时直接锁定。同一曲目的现场版、不同编曲版等会一起核对歌名，时间轴保留各自的版本。网易云模式下，首选有混音或唱词依据但还不够确定时，先按首选滚动，显示「试跟」和剩余秒数。单独的伴奏命中仍需其他线索。
-- 网易云 · 翻唱试跟最长 24 秒。试跟期间最多再查两次混音指纹，并可在原有间隔后再查一次唱词。有更可靠的结果时最多自动纠正一次，确认或倒计时结束就锁定。重复出现同一个候选不会重置进度。
-- 试跟时可点「提前锁定或更换歌曲」选择当前曲目，网页端可直接点「锁定」。手动选歌、校时或从首句开始也会结束自动纠错。起点不明时按开唱时间估算。
-- 自动锁定或手动选定歌曲后，显示「已锁定 · 校时中」。歌词继续滚动，程序用本机识别的字词时间核对正在唱的句子。遇到重复副歌时，会结合前后句判断段落。这一步只检查已选歌词，不联网，也不会换歌。
-- 通常在锁定后 20 秒内核对，前奏较长时最多延长 20 秒。确认后显示「已锁定 · 已对齐」，最多自动调整一次。偏差小于 0.3 秒时维持原进度。如果无法确定位置，会沿用原时间轴。之后按收到的音频时长继续滚动。
-- 需要手动调整时，每点一次可提前或推迟 0.5 秒或 1 秒，可以连续点击。中间数字显示手动偏移。字幕出现太晚就点「提前」，太早就点「推迟」。「归零」恢复本次定位，「从首句」从第一句重新开始。手动校时或从首句开始会停止本次自动校准。
-- 认错歌时，在候选里换歌或换版本。也可以点「手动搜歌」，输入歌名后点「查歌词」或按 Enter。当前歌词会一直滚动到你选中新版本。锁定期间不再自动发指纹或检索唱词。
-- 完整演唱按曲库给出的时长结束。时长缺失或与歌词冲突时，依次参考歌词时间轴的长度、结尾空白时间戳，最后才按末句后 8 秒估算。只唱一段后开始持续说话，会提前回到杂谈。识别出结束语并有说话声时会更快切换。想立即结束可点「回到杂谈」，下一首仍会自动检测。
-- 网易云 · 翻唱接收本机生成的 6 秒音频指纹。命中后优先按歌曲编号查找日文和中文时间轴；联网模式也可能用主播明确报出的曲名查词，不上传原始音频。识曲为非官方接入，可能受地区、曲库或服务变更影响。
-
-翻唱、变调或清唱不保证识别成功。双语歌词可直接显示中文，日文歌词用所选引擎翻译。
-
-## 模型和本地翻译
-
-以下路径均相对于程序目录。发布包仅含运行环境，模型从各自上游另行取得。
-
-| 相对路径 | 用途和来源 |
-| --- | --- |
-| models/sensevoice-onnx | [SenseVoice](https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17) 本机日语识别、低把握复核和句尾定稿 |
-| models/silero | [Silero VAD](https://github.com/k2-fsa/sherpa-onnx/releases/tag/asr-models) 语音活动检测 |
-| models/reazon-ja | [ReazonSpeech](https://huggingface.co/reazon-research/reazonspeech-k2-v2) 日语草稿 |
-| models/song-tags | [Zipformer Audio Tagging](https://huggingface.co/k2-fsa/sherpa-onnx-zipformer-small-audio-tagging-2024-04-15) 本机检测歌声 |
-| models/opus-ja-zh | [OPUS-MT 日中直译 INT8](https://huggingface.co/guxiangzhuier/opus-mt-ja-zh-ct2-int8) 默认本地翻译 |
-| models/llm | 可选的 [混元 Hy-MT3 1.8B](https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF)、[Qwen3 4B](https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF) 和 [Sakura-GalTransl-7B-v3.7](https://huggingface.co/SakuraLLM/Sakura-GalTransl-7B-v3.7) 日中翻译权重 |
-| runtime/llama/cpu、runtime/llama/cuda | 可选的 [llama.cpp Windows x64 运行环境](https://github.com/ggml-org/llama.cpp/releases) |
-
-文件版本及摘要见 [语音和轻量模型](desktop/models.js) 及 [离线模型和运行库](desktop/offline.js)。混元 Hy-MT3 与 Qwen3 的 GGUF 文件也放在 models/llm。推理组件来自 [llama.cpp b11541](https://github.com/ggml-org/llama.cpp/releases/tag/b11541)，GPU 两档共用的运行库需额外下载约 657 MB。混元 Hy-MT3 的上游许可见其模型仓库，Sakura 的使用须遵守其上游非商业许可。
-
-Windows 自带日语听写由系统的 System.Speech 桌面识别器在本机执行，不需要额外下载模型；缺少组件时可在 Windows 语言设置中安装。程序限制音频缓冲和翻译队列，后台识别进程异常时会尝试重启。跳过过旧音频可能漏字。使用 Sakura 时会检查内存、提交余量和显存，资源紧张时尝试 CPU 或暂时显示日文。
-
-## 数据处理
-
-- 桌面版在点击开始后才采集系统播放声。应用只监听本机随机端口，桌面系统音频的启动命令通过本地进程管道发送。
-- 识别在本机完成（Windows 桌面听写或 SenseVoice），不保存音频。每次最多保留 500 条字幕，点 **清空字幕** 可清除；导出字幕由用户手动选择保存位置。
-- 选择在线 API 时，识别文字、需要翻译的歌词，以及开启上下文分析后的最近 N 条中日对白会交给所选的同一服务商。自动选择也可能用到在线服务。CPU 轻量、固定短语、歌曲歌词不会附带上下文。
-- 歌回辅助在内存中保留最近最多 12 秒声音。仅在开启「网易云 · 翻唱」后，向网易云音乐发送本机生成的音频指纹，查词使用歌曲编号、歌名或歌手；指纹未命中时，网易云歌词检索还会收到本机识别的至多两句日文短句。联网服务可以看到请求来源 IP。
-- 个人数据、密钥、直播音频、歌词库、模型权重和 llama.cpp 均未打包发布。第三方服务和模型各自适用其使用条件。使用者应自行取得必要的许可。
-
-## 方案参考
-
-[Music Lyrics](https://github.com/yuerana/music-lyrics) 使用语音转写辅助直播翻唱对词。[Auto-Song-Cutter](https://github.com/ngrict/Auto-Song-Cutter) 对不同位置的音频片段分别尝试指纹匹配。本项目在直播中轮换片段，使用网易云歌词索引查询候选，并在本机核对时间轴。自动测试使用自编的车站播报文字、模拟响应和可选的本地日语语音，不代表真实曲库命中率。
-
-[Ameya-Clips](https://github.com/alprazolam-odv/Ameya-Clips) 区分歌声、伴奏和说话。[CoverHunter](https://github.com/Liu-Feng-deeplearning/CoverHunter) 研究跨版本歌曲检索。本程序复用本机声音分类器和已选曲库，没有打包参考录音或这两个项目的模型。[Simul-Subtitle](https://github.com/KorenKrita/simul-subtitle) 的点按展开、拖动和锁定交互为悬浮字幕提供了设计参考。
-
-## 开发和验证
-
-在 Windows x64 上准备 Node.js 24、pnpm、带 pip 的 Python 3 和 .NET Framework 4.8。PowerShell 中运行以下命令。
-
-~~~powershell
+```powershell
 pnpm install --frozen-lockfile
 node tests/captioning-test.mjs
 node tests/sound-filter.mjs
@@ -244,10 +220,6 @@ node tests/song-trial.mjs
 node tests/song-realign.mjs
 node tests/song-trial-desktop.mjs
 node tests/soft-voice.mjs
-node tests/download-test.mjs
-node tests/audio-test.mjs
-node tests/export-test.mjs
-node tests/overlay-native-test.mjs
 powershell.exe -NoProfile -STA -File tests/timing-buttons.ps1
 powershell.exe -NoProfile -File tests/playback-layout.ps1
 node tests/api-test.mjs
@@ -255,12 +227,14 @@ node tests/pressure-test.mjs
 node tests/windows-speech.mjs
 powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File tests/update-test.ps1
 .\desktop\package.ps1
-~~~
+```
 
-打包脚本从上游准备 Node.js、嵌入版 Python、固定版本的推理依赖、NAudio 和 undici。网易云指纹编码器来自 [ncm-audio-recognize 1.4.0](https://github.com/akinazuki/NeteaseCloudMusic-Audio-Recognize)。准备脚本会校验压缩包和两个运行文件。`node tests/netease-test.mjs` 使用随机噪声和模拟接口，增加 `--probe` 可将一次随机噪声指纹发给网易云测试连通性。用系统 C# 编译器构建窗口、系统音频采集、Windows 听写组件、自动更新组件与资源监控程序，按白名单生成 ZIP 和 SHA-256 文件。第三方运行组件说明见 [desktop/notices](desktop/notices)。
+**扩展/硬件测试**：
+- 界面回归离屏截图：`& .\日语同传.exe --check "$env:TEMP\jp-check.png"`
+- 原生悬浮窗自检：`& .\日语同传.exe --overlay-check`
+- 悬浮窗行数测试：`powershell.exe -STA -File tests/overlay-test.ps1`
+- 完整桌面档案与隐私边界：`node tests/desktop-profiles.mjs`
+- 声音事件过滤全链路：设置 `JP_TEST_EVENTS` 指向 16 kHz 单声道 PCM16 WAV 后运行 `node tests/sound-filter.mjs`
+- 实际声卡回环硬件测试：`node tests/native-session.mjs --play-sample`（请在无其他声音干扰时运行）
 
-安装模型并提供本地语音后，运行 `node tests/desktop-profiles.mjs` 测试桌面控制、个人译法、API 和隐私边界。可将 JP_TEST_EVENTS 指向只含一阵笑声与短促敲击的 16 kHz 单声道 PCM16 WAV，再运行 `node tests/sound-filter.mjs` 测试完整的音频与字幕流程。`node tests/overlay-native-test.mjs` 启动真实桌面宿主和原生悬浮窗，验证设置往返与关闭；旧脚本仍可用 `powershell.exe -STA -File tests/overlay-test.ps1` 单独检查。系统播放声设备可用 `runtime\wasapi\SystemAudio.exe --list-devices` 列出，通过环境变量 `JP_TRANSLATE_AUDIO_DEVICE` 指定设备 ID；设置 `JP_TRANSLATE_DOWNLOAD_PROXY`、`JP_TRANSLATE_GITHUB_MIRROR` 或 `HF_ENDPOINT` 也可为模型下载配置代理和镜像。
-
-`node tests/windows-speech.mjs` 在装有日语桌面识别组件的 Windows 上测试 Windows 听写、旧设置迁移、自动接替与定稿唯一性，可用 `JP_TEST_WAV` 指定 16 kHz 单声道 WAV。`tests/context-test.mjs` 检查 2–6 句设置、提示中的上下文边界、缓存隔离与在线 API 请求，不会调用真实付费接口。`tests/api-test.mjs` 还覆盖 OpenAI/Anthropic 默认温度、瞬时错误最多一次重试、取消和脱敏错误分类；`tests/download-test.mjs` 用本地模拟服务器检查镜像回退、代理、校验与续传。`tests/export-test.mjs` 检查双语 TXT/SRT 的过滤、排序和时间格式。`tests/update-test.ps1` 用本机模拟服务器测试自动更新的下载、SHA-256 校验、解包、保留模型、失败回滚与重启步骤。桌面界面回归可运行 `& .\日语同传.exe --check "$env:TEMP\jp-check.png"` 与 `& .\日语同传.exe --overlay-check "$env:TEMP\jp-overlay"`，会离屏生成主界面、设置、场景、观看偏好、版本更新和悬浮字幕的截图。
-
-硬件测试 `node tests/native-session.mjs --play-sample` 会在默认设备实际播放自备的日语语音并测试回环、定稿、自动悬浮与内存释放，请只在没有其他声音且方便播放时运行。
+&lt;/details&gt;
