@@ -28,12 +28,11 @@ internal static partial class DesktopApp {
         public CaptionStyle captionStyle {get;set;}
         public string song {get;set;}
         public string engine {get;set;}
-        public string speech {get;set;}
         public string captionMode {get;set;}
         public int contextLines {get;set;}
         public bool updateCheck {get;set;}
         public bool autoUpdate {get;set;}
-        public Options(){profiles=new Dictionary<string,ApiProfile>();lines=2;showSource=true;song="local";engine="compact";speech="auto";contextLines=3;updateCheck=true;autoUpdate=false;}
+        public Options(){profiles=new Dictionary<string,ApiProfile>();lines=2;showSource=true;song="local";engine="compact";contextLines=3;updateCheck=true;autoUpdate=false;}
     }
     static readonly string configFile=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
           "JP-Live-Translate","settings-v1.dat");
@@ -117,7 +116,7 @@ internal static partial class DesktopApp {
             canWrite=true;
             sendObject(new{action="preferences",lines=Math.Min(6,Math.Max(1,options.lines)),contextLines=options.contextLines,
                   showSource=options.showSource,captionStyle=options.captionStyle,song=options.song,engine=options.engine,
-                  speech=options.speech,captionMode=options.captionMode,api=selected,personal=options.personal,scenes=options.scenes});
+                  captionMode=options.captionMode,api=selected,personal=options.personal,scenes=options.scenes});
         } catch {
             canWrite=false;
             options=new Options();
@@ -296,7 +295,7 @@ internal static partial class DesktopApp {
         foreach(var remote in new[]{false,true}) {
             buildPanel(remote);
             panel.Measure(new Size(548,624));panel.Arrange(new Rect(0,0,548,624));panel.UpdateLayout();
-            var bmp=new RenderTargetBitmap(548,624,96,96,PixelFormats.Pbgra32);
+            var bmp=checkBitmap(548,624);
             bmp.Render(panel);
             var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(bmp));
             using(var stream=File.Create(output+(remote?".api.png":".models.png")))png.Save(stream);

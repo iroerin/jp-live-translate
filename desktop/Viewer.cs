@@ -303,7 +303,7 @@ internal static partial class DesktopApp {
             waitFor(()=>ui.catalog.people.Length>20);
             Action capture=()=>{
                 ui.grid.Measure(new Size(620,638));ui.grid.Arrange(new Rect(0,0,620,638));ui.grid.UpdateLayout();
-                var bitmap=new RenderTargetBitmap(620,638,96,96,PixelFormats.Pbgra32);bitmap.Render(ui.grid);
+                var bitmap=checkBitmap(620,638);bitmap.Render(ui.grid);
                 var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(bitmap));
                 using(var stream=File.Create(output+".setup"+ui.page+".png"))png.Save(stream);
             };

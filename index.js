@@ -23,7 +23,7 @@ const API = '/api/jp-live-translate'
 const MAX_ITEMS = 40
 const MAX_BODY = 256 * 1024
 const CAPTION_MODES = ['live', 'final']
-const VERSION = '0.25.0'
+const VERSION = '1.0.0'
 // These limits fit the widest subtitle surfaces without soft-wrapping a beat:
 // the desktop lyrics use 30px type, the helper 28px, the DSH panel 14px/320px.
 const CAPTION_MAX = 22
@@ -457,7 +457,7 @@ export function mount(ctx, desktop = false) {
         ...(existsSync(join(HERE,'models','llm','Qwen3-4B-Instruct-2507-IQ4_XS.gguf')) && existsSync(join(HERE,'runtime','llama','cuda','llama-server.exe')) ? ['qwen'] : []),
       ],
       asr: {
-        mode:asr.mode,backend:asr.backend,lastSource:asr.lastSource,
+        backend:asr.backend,lastSource:asr.lastSource,
         phase: asr.phase, message: asr.message, lastError: asr.lastWorkerError || '',
         model: asr.model || '', draftModel: asr.draftModel || '',
         draftEveryMs: asr.draftEveryMs || 0, endSilenceMs: asr.endSilenceMs || 0,
@@ -1237,10 +1237,7 @@ export function mount(ctx, desktop = false) {
 
   ctx.effect(() => {
     disposed = false
-    if (desktop) ctx.connect(() => publicState(true), acceptPcm, applySpeaker, mode=>{
-      if(capture.active)throw Error('停止翻译后再切换日语识别。')
-      asr.select(mode)
-    })
+    if (desktop) ctx.connect(() => publicState(true), acceptPcm, applySpeaker)
     const disposeRoute = webServer.register({ kind: 'prefix', path: API, handler: guarded, auth: 'anonymous' })
     const reaper = setInterval(() => {
       const now = Date.now()

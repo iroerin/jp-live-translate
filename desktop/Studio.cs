@@ -220,9 +220,9 @@ internal static partial class DesktopApp {
                 step(2,"选择要听的声音",systemSource?"当前听系统播放声。只听一个直播时，可切到 Chrome 并分享指定标签页。":"当前听 Chrome 标签页。需要同时分享声音，系统播放声模式无需分享。",systemSource?"切到标签页":"切到系统声");
                 btn("Link2").IsEnabled=!active;
                 step(3,"播放直播，开始翻译","在主窗口点「开始翻译」。悬浮字幕默认自动打开，可调字号、颜色和显示组数。","悬浮字幕");
-                txt("GuideTip").Text=active?"切换日语识别方式或音源前，请先停止当前翻译。":windowsReady?
-                    "点字幕区左下角的「识别」可切换 Windows 听写和原版识别。无需开启系统字幕。":
-                    "Windows 日语听写不可用。可安装日语语音组件，或下载所需模型使用原版识别。";
+                txt("GuideTip").Text=windowsReady?
+                    "优先用 Windows 听写日语，低把握时由已安装的本机模型复核。无需打开系统字幕。":
+                    "未检测到 Windows 日语听写，安装本机模型后会自动接替。可在 Windows 语言设置中安装日语语音识别，随后重启应用。";
             } else if(n==1) {
                 btn("Link2").IsEnabled=true;
                 step(1,"选择识曲方式","直播翻唱推荐用「网易云 · 翻唱」。未命中时每次最多发送两句日文短语。","识曲模式");
@@ -331,7 +331,7 @@ internal static partial class DesktopApp {
         public void capture(string fileName,int height){
             var size=new Size(614,height);
             page.Measure(size);page.Arrange(new Rect(size));page.UpdateLayout();
-            var bitmap=new RenderTargetBitmap(614,height,96,96,PixelFormats.Pbgra32);
+            var bitmap=checkBitmap(614,height);
             bitmap.Render(page);
             var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(bitmap));
             using (var stream=File.Create(fileName))png.Save(stream);
@@ -403,6 +403,17 @@ internal static partial class DesktopApp {
         var saved=captionStyle;
         var sub=new Studio(null,true,false);
         sub.capture(output+".captions.png",666);
+        sub.control<Slider>("FontSize").Value=34;
+        sub.capture(output+".size.png",666);
+        var tile=(Button)sub.control<StackPanel>("FontSwatches").Children[2];
+        tile.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        sub.capture(output+".color.png",666);
+        var through=sub.control<CheckBox>("Through");
+        through.IsChecked=true;
+        through.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
+        sub.capture(output+".through.png",666);
+        if(!captionStyle.clickThrough || captionStyle.fontSize!=34 || captionStyle.fontColor!="#82F0D4")
+            throw new Exception("Subtitle appearance controls failed");
         sub.control<Slider>("FontSize").Value=52;
         sub.control<Slider>("SourceSize").Value=36;
         sub.control<Slider>("Lines").Value=6;

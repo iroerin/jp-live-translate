@@ -13,7 +13,7 @@
 import { createRequire } from 'node:module'
 import { filterSound, soundShape, VoiceLevel, liftSoftClip } from './sound-events.js'
 import { soundText } from './song-lines.js'
-import { WindowsSpeech, needsReview, speechMode } from './windows-speech.js'
+import { WindowsSpeech, needsReview } from './windows-speech.js'
 import { existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -77,13 +77,12 @@ try {
   const nativePath = candidates.find((candidate) => existsSync(candidate))
   if (!nativePath) throw new Error('缺少 sherpa-onnx-node 本地依赖，请在插件目录执行 pnpm install')
   const sherpa = createRequire(nativePath)('sherpa-onnx-node')
-  const mode=speechMode(process.env.JP_ASR_MODE)
   const windows=new WindowsSpeech()
-  const native=mode!=='local' && await windows.open()
+  const native=await windows.open()
   // Windows hypotheses carry no confidence scores and often revise even the
-  // first words. In auto mode use a single local draft source, not both.
+  // first words. Use one local draft source when available.
   // The Windows stream still decides the final when its confidence is high.
-  let senseDrafts=native && mode==='auto' && canReview
+  let senseDrafts=native && canReview
   if(!native && !canReview)throw new Error('缺少日语识别组件。请安装 Windows 日语语音识别或下载所需模型。')
   let reported=!!native
   const engine=()=>windows.available ?
@@ -259,7 +258,7 @@ try {
       // with words belonging to the following utterance.
       if(part.length<sentFrames){
         await windows.finish()
-        if(!canReview || (mode==='windows' && !timed))beginWindows()
+        if(!canReview)beginWindows()
       }
       pushWindows(part.length)
       result=await windows.finish()
@@ -271,7 +270,7 @@ try {
     // Do not run two complete speech models in parallel or revise a final.
     const recent=lastPartial && lastPartial.count<=part.length && lastPartial.count>=part.length*.65 &&
       (part.length-lastPartial.count)*FRAME_MS<=1150 ? lastPartial.raw : ''
-    if(canReview && (timed || needsReview(result,mode,recent))){
+    if(canReview && (timed || needsReview(result,recent))){
       const info={}
       try {
         // A completed partial is also the final if nothing audible was
@@ -290,7 +289,7 @@ try {
     if(!meta.shape)meta.shape=soundShape(samples)
     if(result){
       meta.windowsConfidence=result.confidence
-      meta.uncertain=selected==='windows' && needsReview(result,'auto')
+      meta.uncertain=selected==='windows' && needsReview(result)
       meta.reviewed=selected!=='windows'
     }
     // If the accurate pass fails or returns empty, keep a nonempty provisional result.
@@ -443,7 +442,7 @@ try {
   }
 
   emit({
-    type: 'ready', ...engine(), mode,
+    type: 'ready', ...engine(),
     vad: detector?'Silero VAD':'level', liveDrafts, draftEveryMs: DRAFT_EVERY_MS, endSilenceMs: END_SILENCE_MS,
   })
 

@@ -2,9 +2,9 @@
 
 Windows x64 独立桌面应用。程序可以直接听电脑的播放声，识别日语并显示中日双语悬浮字幕，不依赖 DeepSeek Harness 或浏览器插件。默认在本机处理音频和文字。
 
-[下载桌面版](https://github.com/iroerin/jp-live-translate/releases/latest) · [使用说明](desktop/使用说明.txt)
+[下载桌面版](https://github.com/iroerin/jp-live-translate/releases/latest) · [72 秒介绍视频](https://github.com/iroerin/jp-live-translate/releases/download/v1.0.0/JP-Live-Translate-v1.0.0-intro-zh.mp4) · [使用说明](desktop/使用说明.txt)
 
-**0.25.0 更新**  悬浮字幕会过滤原文回显，优化直播口语、否定和数字。彩虹社新增按近期同台记录推荐联动对象，可选每日后台刷新。
+**1.0 正式版**  日语识别统一为 Windows 优先，主界面移除识别方式选择栏。支持双语悬浮字幕、歌回识别与跟词、七个内置场景和 VTuber 个性化称呼。
 
 ## 桌面版快速开始
 
@@ -17,13 +17,9 @@ Windows x64 独立桌面应用。程序可以直接听电脑的播放声，识�
 
 ### 日语识别
 
-主窗口的 **识别** 按钮可在三种模式间切换，选择会随设置保存。翻译进行中不能切换，需要先停止翻译。
+日语识别固定为 Windows 优先，无需选择。系统听写把握较高时直接定稿，结果可疑、过短或把握较低时由已安装的 SenseVoice 在本机复核。同一句只出一次定稿。若系统听写不可用，已安装的本机模型会自动接替。旧版的识别偏好不再生效。
 
-- **Windows 优先**（默认）：优先使用 Windows 自带的日语桌面听写，在 CPU 上本机运行。把握较低、结果过短或明显可疑时，用本机 SenseVoice 复核后再定稿；两者只显示一条定稿，不会重复出字幕。缺少其中一套组件时自动使用可用的引擎。
-- **Windows 直出**：直接采用 Windows 听写结果，不再用 SenseVoice 复核，适合希望更低延迟且已确认系统听写准确的电脑。
-- **SenseVoice**：使用原版离线识别模型，不依赖 Windows 听写组件。
-
-Windows 语音识别直接接收程序已有的声卡回环音频，不需要麦克风，不需要打开 Windows 的实时字幕或语音访问窗口，也不要求 Windows 11。若系统没有安装日语桌面语音识别组件，菜单会提供 **打开 Windows 语言设置** 的入口；安装日语语音识别后重新打开应用即可。Windows 听写的置信度不是校准概率，唱歌、混响、多人同时说话仍可能出错。
+Windows 语音识别直接接收程序已有的声卡回环音频，不需要麦克风，不需要打开 Windows 的实时字幕或语音访问窗口，也不要求 Windows 11。如需安装日语听写，请在 Windows 语言设置中找到日语，安装语音识别组件后重启本应用。Windows 听写的置信度不是校准概率，唱歌、混响、多人同时说话仍可能出错。
 
 ### 上下文分析
 
@@ -36,7 +32,7 @@ Windows 语音识别直接接收程序已有的声卡回环音频，不需要麦
 
 ## 桌面版场景包
 
-首次启动时可以选择通用直播、VTuber 直播、日语学习或日企会议。更新会沿用原设置。停止翻译后点 **场景 → 观看偏好** 可重新设置。桌面版自带七个不可删除的基础场景，也可以[单独下载基础 JSON 词表](https://github.com/iroerin/jp-live-translate/releases/download/v0.25.0/JP-Scene-Packs-v0.25.0.zip)。需要其他主播或专门领域时，可以自行添加自定义场景。
+首次启动时可以选择通用直播、VTuber 直播、日语学习或日企会议。更新会沿用原设置。停止翻译后点 **场景 → 观看偏好** 可重新设置。桌面版自带七个不可删除的基础场景，也可以[单独下载基础 JSON 词表](https://github.com/iroerin/jp-live-translate/releases/download/v1.0.0/JP-Scene-Packs-v1.0.0.zip)。需要其他主播或专门领域时，可以自行添加自定义场景。
 
 ### 设置「我的主播」
 
@@ -121,14 +117,14 @@ Windows 语音识别直接接收程序已有的声卡回环音频，不需要麦
 
 ## 四档离线翻译与悬浮字幕
 
-先解压 [Windows x64 主程序](https://github.com/iroerin/jp-live-translate/releases/download/v0.25.0/JP-Live-Translate-v0.25.0-windows-x64.zip)。下面是四个可选下载入口，均不含权重。
+先解压 [Windows x64 主程序](https://github.com/iroerin/jp-live-translate/releases/download/v1.0.0/JP-Live-Translate-v1.0.0-windows-x64.zip)。下面是四个可选下载入口，均不含权重。
 
 | 档位 | 模型与翻译权重大小 | GitHub 下载入口 |
 | --- | --- | --- |
-| CPU 轻量 | OPUS-MT INT8，约 80 MB | [下载 OPUS](https://github.com/iroerin/jp-live-translate/releases/download/v0.25.0/JP-Model-CPU-Lite-OPUS.exe) |
-| CPU 高配 | [混元 Hy-MT3 1.8B](https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF) Q4_K_M，约 1.3 GB | [下载 HY-MT](https://github.com/iroerin/jp-live-translate/releases/download/v0.25.0/JP-Model-CPU-High-HY-MT.exe) |
-| GPU 轻量 | [Qwen3 4B Instruct](https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF)，约 2.3 GB | [下载 Qwen3](https://github.com/iroerin/jp-live-translate/releases/download/v0.25.0/JP-Model-GPU-Lite-Qwen3.exe) |
-| GPU 高配 | Sakura GalTransl 7B，约 4.3 GB | [下载 Sakura](https://github.com/iroerin/jp-live-translate/releases/download/v0.25.0/JP-Model-GPU-High-Sakura.exe) |
+| CPU 轻量 | OPUS-MT INT8，约 80 MB | [下载 OPUS](https://github.com/iroerin/jp-live-translate/releases/download/v1.0.0/JP-Model-CPU-Lite-OPUS.exe) |
+| CPU 高配 | [混元 Hy-MT3 1.8B](https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF) Q4_K_M，约 1.3 GB | [下载 HY-MT](https://github.com/iroerin/jp-live-translate/releases/download/v1.0.0/JP-Model-CPU-High-HY-MT.exe) |
+| GPU 轻量 | [Qwen3 4B Instruct](https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF)，约 2.3 GB | [下载 Qwen3](https://github.com/iroerin/jp-live-translate/releases/download/v1.0.0/JP-Model-GPU-Lite-Qwen3.exe) |
+| GPU 高配 | Sakura GalTransl 7B，约 4.3 GB | [下载 Sakura](https://github.com/iroerin/jp-live-translate/releases/download/v1.0.0/JP-Model-GPU-High-Sakura.exe) |
 
 点主窗口的「悬浮字幕设置」即可预览和调整样式。每组上方是译文，下方是对应的日文原文，最多显示 6 组。可分别设置两种文字的字号与颜色、背景色和不透明度，也可隐藏原文、设置自动显示或恢复默认。长句和屏幕放不下的多行会适当缩小。正常退出桌面版会保留设置。
 
@@ -145,7 +141,7 @@ Windows 语音识别直接接收程序已有的声卡回环音频，不需要麦
 
 「边听边翻」在说话过程中先显示中文草稿，日语原文跟随对应的译文一起更新。下一次翻译尚未完成时保留上一对字幕。句尾只出一次定稿，定稿和草稿内容、语境一致时直接复用译文。想只看完整译文，请选「稳定字幕」。重开程序会沿用所选模式。
 
-使用 Windows 优先且已安装本机识别模型时，实时草稿使用 SenseVoice，Windows 同步听写，句尾优先采用高把握的 Windows 结果。草稿通常每 0.7 秒检查一次，变化很小或出现积压时会略过中间稿。实际延迟还取决于语速、设备和翻译模型。在线 API 模式下草稿及所选上下文也会发往配置的服务，可能增加用量。
+已安装本机识别模型且 Windows 听写可用时，实时草稿使用 SenseVoice，Windows 同步听写，句尾优先采用高把握的 Windows 结果。草稿通常每 0.7 秒检查一次，变化很小或出现积压时会略过中间稿。实际延迟还取决于语速、设备和翻译模型。在线 API 模式下草稿及所选上下文也会发往配置的服务，可能增加用量。
 
 草稿合并、优先处理定稿与复用相同译文的思路参考了 [Simul Subtitle 的架构说明](https://github.com/KorenKrita/simul-subtitle/blob/main/docs/architecture.md)。
 
@@ -198,7 +194,7 @@ GitHub 发布页也提供四个 JP-Model 开头的入口。先打开同一版本
 
 文件版本及摘要见 [语音和轻量模型](desktop/models.js) 及 [离线模型和运行库](desktop/offline.js)。混元 Hy-MT3 与 Qwen3 的 GGUF 文件也放在 models/llm。推理组件来自 [llama.cpp b11541](https://github.com/ggml-org/llama.cpp/releases/tag/b11541)，GPU 两档共用的运行库需额外下载约 657 MB。混元 Hy-MT3 的上游许可见其模型仓库，Sakura 的使用须遵守其上游非商业许可。
 
-Windows 自带日语听写由系统的 System.Speech 桌面识别器在本机执行，不需要额外下载模型；未安装时可在识别菜单打开 Windows 语言设置。程序限制音频缓冲和翻译队列，后台识别进程异常时会尝试重启。跳过过旧音频可能漏字。使用 Sakura 时会检查内存、提交余量和显存，资源紧张时尝试 CPU 或暂时显示日文。
+Windows 自带日语听写由系统的 System.Speech 桌面识别器在本机执行，不需要额外下载模型；缺少组件时可在 Windows 语言设置中安装。程序限制音频缓冲和翻译队列，后台识别进程异常时会尝试重启。跳过过旧音频可能漏字。使用 Sakura 时会检查内存、提交余量和显存，资源紧张时尝试 CPU 或暂时显示日文。
 
 ## 数据处理
 
@@ -255,6 +251,6 @@ powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File tests/update-tes
 
 安装模型并提供本地语音后，运行 `node tests/desktop-profiles.mjs` 测试桌面控制、个人译法、API 和隐私边界。可将 JP_TEST_EVENTS 指向只含一阵笑声与短促敲击的 16 kHz 单声道 PCM16 WAV，再运行 `node tests/sound-filter.mjs` 测试完整的音频与字幕流程。用 `powershell.exe -STA -File tests/overlay-test.ps1` 测试悬浮窗行数。
 
-`node tests/windows-speech.mjs` 在装有日语桌面识别组件的 Windows 上测试 Windows 听写、auto/windows/local 三种模式和定稿唯一性，可用 `JP_TEST_WAV` 指定 16 kHz 单声道 WAV。`tests/context-test.mjs` 检查 2–6 句设置、提示中的上下文边界、缓存隔离与在线 API 请求，不会调用真实付费接口。`tests/update-test.ps1` 用本机模拟服务器测试自动更新的下载、SHA-256 校验、解包、保留模型、失败回滚与重启步骤。桌面界面回归可运行 `& .\日语同传.exe --check "$env:TEMP\jp-check.png"`，会离屏生成主界面、设置、场景、观看偏好和版本更新的截图。
+`node tests/windows-speech.mjs` 在装有日语桌面识别组件的 Windows 上测试 Windows 听写、旧设置迁移、自动接替与定稿唯一性，可用 `JP_TEST_WAV` 指定 16 kHz 单声道 WAV。`tests/context-test.mjs` 检查 2–6 句设置、提示中的上下文边界、缓存隔离与在线 API 请求，不会调用真实付费接口。`tests/update-test.ps1` 用本机模拟服务器测试自动更新的下载、SHA-256 校验、解包、保留模型、失败回滚与重启步骤。桌面界面回归可运行 `& .\日语同传.exe --check "$env:TEMP\jp-check.png"`，会离屏生成主界面、设置、场景、观看偏好和版本更新的截图。
 
 硬件测试 `node tests/native-session.mjs --play-sample` 会在默认设备实际播放自备的日语语音并测试回环、定稿、自动悬浮与内存释放，请只在没有其他声音且方便播放时运行。

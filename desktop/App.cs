@@ -16,7 +16,7 @@ using System.Runtime.InteropServices;
 
 [assembly:System.Reflection.AssemblyTitle("日语同传")]
 [assembly:System.Reflection.AssemblyProduct("JP Live Translate")]
-[assembly:System.Reflection.AssemblyVersion("0.25.0.0")]
+[assembly:System.Reflection.AssemblyVersion("1.0.0.0")]
 
 internal static partial class DesktopApp {
     static readonly string root = AppDomain.CurrentDomain.BaseDirectory;
@@ -25,8 +25,7 @@ internal static partial class DesktopApp {
     static Grid view;
     static Process service;
     static bool closing, rendering, hasSakura, light, active, online;
-    static bool windowsReady,localSpeech;
-    static string speechMode="auto";
+    static bool windowsReady;
     static int contextLines=3;
     static ContextMenu openPicker;
     static string pickerClosedTarget="";
@@ -67,23 +66,11 @@ internal static partial class DesktopApp {
             modelLabel(text("translation")) + (text("local") == "ready" ? " · " + text("device").ToUpperInvariant() :
             text("local") == "paused" ? " · 资源紧张，已暂停" : text("local") == "starting" ? " · 正在加载" : "");
         windowsReady=yes("windowsReady");
-        localSpeech=yes("localSpeech");
-        speechMode=text("speechMode");
+        bool localSpeech=yes("localSpeech");
         int requestedContext=3;
         if(d.ContainsKey("contextLines"))int.TryParse(text("contextLines"),out requestedContext);
         contextLines=Math.Min(6,Math.Max(2,requestedContext));
-        bool usingWindows=text("speechBackend")=="windows" || (text("speechBackend")=="" && windowsReady && speechMode!="local");
-        bool standby=speechMode!="local" && !usingWindows;
-        var speech=button("Speech");
-        speech.Content=usingWindows?(speechMode=="windows" || !localSpeech?"识别 · Windows 直出":"识别 · Windows 优先"):
-            !localSpeech?"配置日语识别":standby?"识别 · 本机备用":"识别 · SenseVoice";
-        speech.IsEnabled=canWrite && !active && !downloading && !yes("tabWindow");
-        string method=usingWindows?"Windows 日语听写直接接收所选音源，无需打开系统字幕。":
-            standby?"Windows 日语听写不可用。可在系统语言选项中安装日语语音识别，然后重开应用。":"使用本地 SenseVoice 识别日语。";
-        if(usingWindows && speechMode=="auto" && localSpeech)method+="低把握时用 SenseVoice 复核后再定稿。";
-        if(usingWindows && active && text("speechSource").Length>0)
-            method+=text("speechSource")=="windows"?"上一句由 Windows 定稿。":"上一句由本机模型定稿。";
-        speech.ToolTip=method+(active?"\n停止翻译后可切换识别方式。":"\n点击切换识别方式。");
+        bool usingWindows=text("speechBackend")=="windows" || (text("speechBackend")=="" && windowsReady);
         var contextButton=button("Context");
         contextButton.Content="上下文 · "+contextLines+" 句";
         contextButton.ToolTip="翻译时参考最近 "+contextLines+" 句完整对话，帮助理解指代、省略、专名和语气。\n点击可改为参考 2–6 句。歌词不参考上下文；OPUS 轻量与 Bing 不支持上下文分析。";
@@ -283,31 +270,7 @@ internal static partial class DesktopApp {
         };
         m.Items.Add(item);
     }
-    static ContextMenu speechMenu(){
-        var menu=picker("Speech");
-        Action<string,string,string,bool> add=(mode,name,note,enabled)=>{
-            var item=new MenuItem{Header=name,Tag=note,IsChecked=mode==speechMode,IsEnabled=enabled,
-                Padding=new Thickness(10,6,12,6)};
-            item.Click+=(s,e)=>{
-                if(active || !canWrite || mode==speechMode)return;
-                options.speech=mode;
-                send("speech "+mode);
-                if(!savePreferences(false))label("Hint","未能保存日语识别偏好，请检查磁盘空间。");
-            };
-            menu.Items.Add(item);
-        };
-        add("auto","Windows 优先",localSpeech?"低把握时本机复核":"自动选择可用引擎",true);
-        add("windows","Windows 直出",windowsReady?"直接采用听写结果":"缺少日语语音组件",windowsReady);
-        add("local","SenseVoice",localSpeech?"原版离线识别":"需下载识别模型",localSpeech);
-        if(!windowsReady){
-            var link=new MenuItem{Header="打开 Windows 语言设置",Tag="安装日语语音",Padding=new Thickness(10,6,12,6)};
-            link.Click+=(s,e)=>open("ms-settings:regionlanguage");
-            menu.Items.Add(link);
-        }
-        return stylePicker(menu);
-    }
     static void wire() {
-        button("Speech").Click+=(s,e)=>togglePicker("Speech",speechMenu);
         button("Context").Click+=(s,e)=>togglePicker("Context",contextMenu);
         button("Scenes").Click+=(s,e)=>showScenes();
         button("Presenter").Click+=(s,e)=>chooseSpeaker();
@@ -387,6 +350,10 @@ internal static partial class DesktopApp {
     }
     // The build checks use the actual executable and real host with an offscreen
     // visual tree. No interactive window, browser, audio device or tray icon.
+    static RenderTargetBitmap checkBitmap(int width, int height) {
+        int scale = Environment.GetEnvironmentVariable("JP_TRANSLATE_TEST_HIDPI")=="1" ? 2 : 1;
+        return new RenderTargetBitmap(width*scale,height*scale,96*scale,96*scale,PixelFormats.Pbgra32);
+    }
     static void check(string output) {
         var read = service.StandardOutput.ReadLineAsync();
         if (!read.Wait(12000) || read.Result == null) throw new Exception("Host failed to start. " + lastError);
@@ -397,23 +364,36 @@ internal static partial class DesktopApp {
         render(domestic.Result);
         if (!online || songOption!="netease-cover" || !button("SongMode").Content.ToString().Contains("翻唱"))
             throw new Exception("Domestic provider unavailable");
-        view.Measure(new Size(682,652)); view.Arrange(new Rect(0,0,682,652)); view.UpdateLayout();
-        var pixels = new RenderTargetBitmap(682,652,96,96,PixelFormats.Pbgra32);
-        pixels.Render(view);
-        var png = new PngBitmapEncoder(); png.Frames.Add(BitmapFrame.Create(pixels));
-        using (var stream = File.Create(output)) png.Save(stream);
+        Action<string> capture=suffix=>{
+            view.Measure(new Size(682,652)); view.Arrange(new Rect(0,0,682,652)); view.UpdateLayout();
+            var pixels=checkBitmap(682,652); pixels.Render(view);
+            var png=new PngBitmapEncoder(); png.Frames.Add(BitmapFrame.Create(pixels));
+            using(var stream=File.Create(output+suffix))png.Save(stream);
+        };
+        capture("");
         var songCheck=json.Deserialize<Dictionary<string,object>>(domestic.Result);
-        foreach (string key in new [] {"native","active","synced","singing","ready"}) songCheck[key]=true;
-        songCheck["inputReady"]=true; songCheck["text"]="请注意脚下。"; songCheck["sub"]="足元にご注意ください。";
-        songCheck["title"]="案内放送"; songCheck["elapsed"]=67; songCheck["duration"]=189;
+        foreach (string key in new [] {"native","active","ready","inputReady","overlay","songReady"}) songCheck[key]=true;
+        songCheck["level"]=63; songCheck["text"]="大家晚上好，听得到吗？"; songCheck["sub"]="皆さん、こんばんは。聞こえますか？";
+        render(json.Serialize(songCheck));
+        capture(".chat.png");
+        if(field<TextBlock>("Source").Text!=songCheck["sub"].ToString() || field<TextBlock>("Translation").Text!=songCheck["text"].ToString())
+            throw new Exception("Bilingual caption layout failed");
+        songCheck["singing"]=true; songCheck["searchSeconds"]=12; songCheck["attempts"]=2; songCheck["backingAttempts"]=1;
+        songCheck["text"]="纸飞机乘着风飞向夜空。"; songCheck["sub"]="紙飛行機が風に乗って夜空へ。";
+        songCheck["message"]="正在核对混音与伴奏。";
+        render(json.Serialize(songCheck));
+        capture(".search.png");
+        if(!field<TextBlock>("Detail").Text.Contains("识曲中"))throw new Exception("Song search display failed");
+        songCheck["synced"]=true; songCheck["title"]="夜空のポスト"; songCheck["elapsed"]=67; songCheck["duration"]=189;
         songCheck["lineNumber"]=15; songCheck["lineCount"]=48;
         songCheck["adjustment"]=-1500;
-        songCheck["currentIndex"]=0; songCheck["message"]="已锁定歌曲，按时间轴滚动。唱完或持续说话后回到杂谈。";
-        songCheck["results"]=new [] {new {title="案内放送",artist="試験"},new {title="別の案内",artist=""}};
+        songCheck["currentIndex"]=0; songCheck["message"]="已按首选跟词，最多自动纠正一次。手动校时或选歌会立即锁定。";
+        songCheck["results"]=new [] {new {title="夜空のポスト",artist="示例"},new {title="紙の翼",artist=""}};
         songCheck["reviewSeconds"]=24;
         render(json.Serialize(songCheck));
         if(!field<TextBlock>("Detail").Text.Contains("试跟  24 秒") || !button("ResetTiming").IsEnabled)
             throw new Exception("Trial follow display failed");
+        capture(".trial.png");
         songCheck["reviewSeconds"]=0;
         songCheck["stage"]="已锁定 · 校时中";
         render(json.Serialize(songCheck));
@@ -426,18 +406,14 @@ internal static partial class DesktopApp {
             field<TextBlock>("Offset").Text!="推迟 1.5 秒" || !button("ResetTiming").IsEnabled ||
             !field<TextBlock>("Detail").Text.Contains("01:07 / 03:09") || button("FinishSong").ActualWidth<60)
             throw new Exception("Locked song controls missing");
-        var songPreview=new RenderTargetBitmap(682,652,96,96,PixelFormats.Pbgra32);
-        songPreview.Render(view);
-        var songPng=new PngBitmapEncoder(); songPng.Frames.Add(BitmapFrame.Create(songPreview));
-        using (var stream=File.Create(output+".song.png")) songPng.Save(stream);
+        capture(".song.png");
+        songCheck["text"]="你能收到这封信吗？"; songCheck["sub"]="この手紙、君に届くかな。";
+        songCheck["elapsed"]=71; songCheck["lineNumber"]=16; songCheck["adjustment"]=-1000;
+        render(json.Serialize(songCheck)); capture(".next.png");
+        if(field<TextBlock>("Offset").Text!="推迟 1.0 秒" || !field<TextBlock>("Detail").Text.Contains("16 / 48"))
+            throw new Exception("Song line progression or nudge failed");
         render(domestic.Result);
-        var speechList=speechMenu();
-        if(speechList.Items.Count<3 || speechMode!="auto" || !((MenuItem)speechList.Items[0]).IsChecked)throw new Exception("Speech selector default");
-        speechList.Measure(new Size(380,460));speechList.Arrange(new Rect(0,0,380,speechList.DesiredSize.Height));speechList.UpdateLayout();
-        var speechImage=new RenderTargetBitmap((int)Math.Ceiling(speechList.ActualWidth),(int)Math.Ceiling(speechList.ActualHeight),96,96,PixelFormats.Pbgra32);
-        speechImage.Render(speechList);
-        var speechPng=new PngBitmapEncoder();speechPng.Frames.Add(BitmapFrame.Create(speechImage));
-        using(var stream=File.Create(output+".speech.png"))speechPng.Save(stream);
+        if(view.FindName("Speech")!=null)throw new Exception("Unexpected speech selector");
         var modelList=makeModelMenu();
         modelList.Measure(new Size(380,460));modelList.Arrange(new Rect(0,0,modelList.DesiredSize.Width,modelList.DesiredSize.Height));modelList.UpdateLayout();
         if(modelList.ActualHeight<160 || modelList.ActualWidth<300)throw new Exception("Model menu layout failed");
@@ -448,7 +424,7 @@ internal static partial class DesktopApp {
         var contextList=contextMenu();
         if(contextLines!=3 || contextList.Items.Count!=5 || !((MenuItem)contextList.Items[1]).IsChecked
             || !button("Context").Content.ToString().Contains("3 句")
-            || button("Context").FocusVisualStyle!=null || button("Speech").FocusVisualStyle!=null)
+            || button("Context").FocusVisualStyle!=null)
             throw new Exception("Context selector default or button focus style failed");
         contextList.Measure(new Size(380,260));contextList.Arrange(new Rect(0,0,380,contextList.DesiredSize.Height));contextList.UpdateLayout();
         var contextImage=new RenderTargetBitmap((int)Math.Ceiling(contextList.ActualWidth),(int)Math.Ceiling(contextList.ActualHeight),96,96,PixelFormats.Pbgra32);

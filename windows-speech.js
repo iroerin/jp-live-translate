@@ -6,8 +6,6 @@ import {existsSync} from 'node:fs'
 import {fileURLToPath} from 'node:url'
 
 const binary=fileURLToPath(new URL('./runtime/WindowsSpeech.exe',import.meta.url))
-export const speechModes=['auto','windows','local']
-export const speechMode=id=>speechModes.includes(id)?id:'auto'
 
 // The recognizer receives one bounded utterance at a time while VAD is
 // still collecting it. Only the end-of-utterance barrier waits for a result.
@@ -95,9 +93,8 @@ export async function probeWindowsSpeech(){
 
 // Classic Windows dictation scores can be low on casual Japanese, music
 // and competing voices. A second opinion must precede the single final.
-export function needsReview(result,mode,partial=''){
+export function needsReview(result,partial=''){
   if(!result)return true
-  if(mode==='windows')return false
   // A preview already exists in live mode. Compare only complete runs of
   // digits with a unit, or a substantial prefix of a borderline result.
   // No additional speech pass is needed to make this comparison.

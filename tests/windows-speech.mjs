@@ -9,14 +9,13 @@ import {readFileSync,existsSync} from 'node:fs'
 import {setTimeout as wait} from 'node:timers/promises'
 import {createInterface} from 'node:readline'
 const root=resolve(process.env.JP_APP_ROOT||'.')
-const {WindowsSpeech,needsReview,probeWindowsSpeech,speechMode}=await import(pathToFileURL(resolve(root,'windows-speech.js')))
+const {WindowsSpeech,needsReview,probeWindowsSpeech}=await import(pathToFileURL(resolve(root,'windows-speech.js')))
 const strong={text:'おはようございます',confidence:.49}
-assert.equal(speechMode('unknown'),'auto')
-assert.equal(needsReview(strong,'auto'),false)
+assert.equal(needsReview(strong),false)
 for(const diff of [{confidence:.31},{text:''},{weak:true},{rejected:true},{text:'12345'}])
-  assert.ok(needsReview({...strong,...diff},'auto'))
-assert.ok(!needsReview({...strong,confidence:.31},'windows') && needsReview(null,'windows'))
-console.log('Windows priority, confidence checks and direct mode PASS')
+  assert.ok(needsReview({...strong,...diff}))
+assert.ok(needsReview(null))
+console.log('Windows priority, confidence checks and missing results PASS')
 const sample=process.env.JP_TEST_WAV||'tests/ja-sample.wav'
 const supported=await probeWindowsSpeech()
 if(process.argv.includes('--require-windows'))assert.ok(supported,'Install Japanese Windows dictation first')
@@ -53,14 +52,14 @@ if(supported){
 }
 const noPack=process.argv.includes('--no-speech-pack')
 const child=spawn(resolve(root,'runtime/node.exe'),['desktop/host.js'],{cwd:root,windowsHide:true,stdio:['pipe','pipe','inherit'],
-  env:{...process.env,JP_TRANSLATE_TEST_OFFSCREEN:'1',JP_TRANSLATE_CAPTION_MODE:'final',JP_ASR_MODE:'auto',
+  env:{...process.env,JP_TRANSLATE_TEST_OFFSCREEN:'1',JP_TRANSLATE_CAPTION_MODE:'final',JP_ASR_MODE:'local', // Old environment overrides must be ignored.
     JP_TRANSLATE_MODEL_DIR:resolve(root,'models/sensevoice-onnx'),JP_TRANSLATE_VAD_MODEL:resolve(root,'models/silero/silero_vad.onnx')}})
 const closed=once(child,'exit')
 let last
 createInterface({input:child.stdout}).on('line',line=>last=JSON.parse(line))
 const until=async fn=>{
   for(let i=0;i<180;i++){if(last && await fn(last))return;await wait(60)}
-  throw Error('Timed out '+last?.asr+' '+last?.speechMode+' '+last?.speechBackend)
+  throw Error('Timed out '+last?.asr+' '+last?.speechBackend)
 }
 const send=line=>child.stdin.write(line+'\n')
 try{
@@ -75,19 +74,18 @@ try{
     assert.ok(response.ok)
     await response.body.cancel()
   }
-  send('data '+Buffer.from(JSON.stringify({action:'preferences',engine:'source',song:'local',lines:2,showSource:true})).toString('base64'))
-  await until(s=>s.receivedPreferences && s.speechMode==='auto' && s.translation==='source')
-  for(const mode of ['auto',...(supported?['windows']:[]),...(noPack?[]:['local'])]){
-    send('speech '+mode)
-    await until(s=>s.speechMode===mode)
-    const sessionId='windowsspeech_test_'+mode
+  send('data '+Buffer.from(JSON.stringify({action:'preferences',speech:'local',engine:'source',song:'local',lines:2,showSource:true})).toString('base64'))
+  await until(s=>s.receivedPreferences && s.translation==='source')
+  assert.ok(!('speechMode' in last))
+  for(const legacy of ['local','windows']){
+    send('speech '+legacy)
+    const sessionId='windowsspeech_test_'+legacy
     await post('/capture/register',{sessionId,songMode:noPack?'local':'off'})
     await until(s=>s.asr==='ready' && s.active)
-    const backend=supported && mode!=='local'?'windows':'local'
+    const backend=supported?'windows':'local'
     assert.equal(last.speechBackend,backend)
     assert.equal(last.song,'off')
     assert.ok(!last.native && !last.overlay)
-    send('speech '+(mode==='local'?'windows':'local'))
     for(let i=0;i<pcm.length;i+=9600){
       const response=await fetch(api+'/audio',{method:'POST',headers:{'x-jp-session':sessionId,'x-jp-sample-rate':'16000'},body:pcm.subarray(i,i+9600)})
       assert.ok(response.ok)
@@ -98,10 +96,11 @@ try{
     // Final-only display intentionally holds adjacent lines for up to 1.15 s.
     await wait(1550)
     const s=await state()
-    assert.equal(s.asr.mode,mode)
+    assert.ok(!('mode' in s.asr))
+    assert.equal(s.asr.backend,backend)
     assert.equal(s.asr.droppedMs,0)
     assert.equal(s.asr.restarts,0)
-    if(mode==='windows' || noPack)assert.equal(s.asr.lastSource,'windows')
+    if(noPack)assert.equal(s.asr.lastSource,'windows')
     if(backend==='local')assert.equal(s.asr.lastSource,'sensevoice')
     assert.ok(s.entries.every(e=>!e.draft && e.source))
     assert.equal(new Set(s.entries.map(e=>e.id)).size,s.entries.length)
@@ -110,7 +109,7 @@ try{
     await post('/capture/stop',{sessionId})
     await wait(350)
     assert.ok(JSON.stringify(saved)===JSON.stringify((await state()).entries.map(e=>[e.id,e.source])))
-    console.log(mode,backend,s.entries.length,'stable final(s), no audio loss and no in-session switch PASS')
+    console.log(legacy,backend,s.entries.length,'stable final(s), no audio loss and ignored legacy mode PASS')
   }
 }finally{
   send('quit')

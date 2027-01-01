@@ -179,7 +179,7 @@
         </Border>
         <StackPanel Margin="13,0,0,0" VerticalAlignment="Center">
           <TextBlock Text="日语同传" FontSize="20" FontWeight="DemiBold"/>
-          <TextBlock Text="JP LIVE TRANSLATE    ·    0.25.0" FontFamily="Segoe UI Semibold" FontSize="10" Foreground="#879DCB" Margin="1,2,0,0"/>
+          <TextBlock Text="JP LIVE TRANSLATE    ·    1.0.0" FontFamily="Segoe UI Semibold" FontSize="10" Foreground="#879DCB" Margin="1,2,0,0"/>
         </StackPanel>
       </StackPanel>
       <StackPanel HorizontalAlignment="Right" Orientation="Horizontal" VerticalAlignment="Center">
@@ -230,11 +230,9 @@
           </StackPanel>
         </ScrollViewer>
         <Grid Grid.Row="2">
-          <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="92"/></Grid.ColumnDefinitions>
-          <Button x:Name="Speech" Style="{StaticResource PickerButton}" Content="日语识别" FontSize="12" Margin="0,0,14,0"
-                  AutomationProperties.Name="日语识别方式" ToolTipService.ShowOnDisabled="True"/>
-          <TextBlock Grid.Column="1" x:Name="Engine" FontSize="12" Foreground="#9FB2D9" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-          <Grid Grid.Column="2" HorizontalAlignment="Right" Width="92" Height="4">
+          <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="92"/></Grid.ColumnDefinitions>
+          <TextBlock x:Name="Engine" Margin="0,0,12,0" FontSize="12" Foreground="#9FB2D9" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+          <Grid Grid.Column="1" HorizontalAlignment="Right" Width="92" Height="4">
             <Border Background="#3C4F77" CornerRadius="2"/>
             <Border x:Name="Level" Background="#61DEBC" Width="0" HorizontalAlignment="Left" CornerRadius="2"/>
           </Grid>

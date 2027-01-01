@@ -1,7 +1,6 @@
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
-import { speechMode } from './windows-speech.js'
 
 const WORKER = fileURLToPath(new URL('./asr-worker.js', import.meta.url))
 const BYTES_PER_MS = 32 // mono, 16 kHz, signed 16-bit
@@ -10,9 +9,8 @@ const MAX_BACKLOG = 3000 * BYTES_PER_MS
 // A single acknowledged write bounds the native decoder's stdin backlog.
 // Only the newest few seconds are useful if a game stalls the CPU or disk.
 export class Recognition {
-  constructor({ onResult, onGap, onChange, live, worker = WORKER, mode = process.env.JP_ASR_MODE }) {
+  constructor({ onResult, onGap, onChange, live, worker = WORKER }) {
     Object.assign(this, { onResult, onGap, onChange, live, worker })
-    this.mode=speechMode(mode)
     this.backend=''
     this.lastSource=''
     this.phase = 'idle'
@@ -37,15 +35,6 @@ export class Recognition {
     this.gap = false
   }
 
-  select(mode) {
-    const next=speechMode(mode)
-    if(this.mode===next)return
-    this.stop()
-    this.mode=next
-    this.lastWorkerError=''
-    this.onChange()
-  }
-
   start() {
     if (this.child || this.retry) return
     this.phase = 'starting'
@@ -58,7 +47,7 @@ export class Recognition {
     let child
     try {
       child = spawn(process.execPath, ['--max-old-space-size=160', this.worker], {
-        env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', JP_ASR_MODE:this.mode, JP_ASR_PRELOAD: this.live() ? '1' : '0' },
+        env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', JP_ASR_PRELOAD: this.live() ? '1' : '0' },
         stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true,
       })
     } catch (error) { this.failed('无法启动识别进程。' + error.message); return }

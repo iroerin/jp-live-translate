@@ -193,7 +193,7 @@ try {
   const api = last.base + '/api/jp-live-translate'
   const state = async () => (await fetch(api + '/state')).json()
   assert.equal((await state()).settings.contextLines, 3)
-  assert.equal((await (await fetch(api + '/health')).json()).version, '0.25.0')
+  assert.equal((await (await fetch(api + '/health')).json()).version, '1.0.0')
   const post = body => fetch(api + '/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
   for (const bad of [1, 7, 0, -1, 2.5, '3', null, true]) {
     assert.equal((await post({ contextLines: bad })).status, 400)

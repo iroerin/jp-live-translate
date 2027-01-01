@@ -13,11 +13,10 @@ import { missing, install } from './models.js'
 import { available, installPack, packs } from './offline.js'
 import { Cloud, cloudSettings } from './cloud.js'
 import { randomUUID } from 'node:crypto'
-import {probeWindowsSpeech,speechModes,speechMode} from '../windows-speech.js'
+import {probeWindowsSpeech} from '../windows-speech.js'
 const windowsReady=await probeWindowsSpeech()
 let needed=missing()
 const songReady=()=>!needed.some(([p])=>p.startsWith('song-tags/') || p.startsWith('sensevoice-onnx/'))
-let selectSpeech
 const privateToken=randomUUID()
 const cloud=new Cloud()
 const personal=new PersonalStyle()
@@ -84,7 +83,7 @@ const localInstalled = existsSync(process.env.JP_TRANSLATE_SAKURA_MODEL || DEFAU
    existsSync(process.env.JP_TRANSLATE_SAKURA_CPU_ENGINE || CPU_SAKURA_ENGINE))
 mount({
   cloud, personal, scenes, packs:()=>offline, songReady, defaultSong:()=>scenes.songDisabled||!songReady()?'off':songMode, localInstalled, trusted:req=>req.headers['x-jp-control']===privateToken,
-  connect: (get, accept, change, select) => { snapshot=get;acceptPcm=accept;applySpeaker=change;selectSpeech=select },
+  connect: (get, accept, change) => { snapshot=get;acceptPcm=accept;applySpeaker=change },
   webServer: { getOrigin: () => origin, register(spec) { route = spec; return () => { route = null } } },
   effect(fn) { dispose = fn() },
 }, true)
@@ -98,9 +97,9 @@ function status() {
   if(s.capture.active && notice && Date.now()-noticeTime>6500)notice=lastNotice=''
   const e = s.entries[0], local = s.translation.local
   const localSpeech=!needed.some(([p])=>p.startsWith('sensevoice-onnx/'))
-  const asrOK = localSpeech || (s.asr.mode!=='local' && windowsReady)
+  const asrOK = localSpeech || windowsReady
   const detail = {
-    windowsReady,localSpeech,songReady:songReady(),speechMode:s.asr.mode,speechBackend:s.asr.backend,speechSource:s.asr.lastSource,
+    windowsReady,localSpeech,songReady:songReady(),speechBackend:s.asr.backend,
     contextLines:s.settings.contextLines??CONTEXT_DEFAULT,
     personalRevision:personal.revision, personalEdit, personalNote,
     sceneId:scenes.id,sceneTitle:scenes.title,sceneMessage:scenes.message,sceneError,sceneBusy:scenes.busy,
@@ -185,11 +184,6 @@ async function command(cmd) {
       cmd = 'helper'
     } finally { toggling = false; status() }
   }
-  if (cmd.startsWith('speech ')) {
-    const value=cmd.slice(7)
-    if(!speechModes.includes(value) || s.capture.active || toggling || windows.size)return
-    selectSpeech(value)
-  }
   if (cmd.startsWith('engine ')) {
     const engine = cmd.slice(7)
     if (scenes.meeting && ['bing','cloud'].includes(engine)){notice='日企会议只使用本地模型。';status();return}
@@ -220,7 +214,6 @@ async function command(cmd) {
     const args = JSON.parse(Buffer.from(cmd.slice(5),'base64').toString('utf8'))
     if (args.action==='preferences' && !receivedPreferences && !s.capture.active) {
       receivedPreferences=true
-      selectSpeech(speechMode(args.speech))
       if(args.captionMode==='live'||args.captionMode==='final')await post('/settings',{captionMode:args.captionMode})
       personal.restore(args.personal)
       scenes.restore(args.scenes,process.env.JP_INITIAL_SCENE)
