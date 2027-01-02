@@ -466,9 +466,9 @@ export class SakuraService {
     this.port = port
     this.apiKey = randomBytes(24).toString('hex')
     const args = [
-      '-m', this.modelPath, '-c', '2048', '-t', '4', '-tb', cpu ? '4' : '5', '-np', '1',
+      '-m', this.modelPath, '-c', '1024', '-t', '4', '-tb', cpu ? '4' : '5', '-np', '1',
       '-b', '192', '-ub', '96', '--poll', '0', '--poll-batch', '0', '--threads-http', '2',
-      ...(cpu ? ['-ngl', '0', '--fit', 'off'] : ['--fit-target', '2048', '-ngl', 'auto']),
+      ...(cpu ? ['-ngl', '0', '--fit', 'off'] : ['--fit-target', '1024', '-ngl', 'auto']),
       '--no-warmup', '--load-mode', 'mmap', '--cache-ram', '0', '--ctx-checkpoints', '0',
       '-fa', 'on', '-ctk', 'q8_0', '-ctv', 'q8_0', '--no-webui', '--no-slots',
       ...(this.profile==='hy'?['--jinja']:['--chat-template','chatml']), '--reasoning-format', 'none',

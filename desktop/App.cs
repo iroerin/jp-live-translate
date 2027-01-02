@@ -13,11 +13,12 @@ using System.Windows.Markup;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Interop;
+using System.Windows.Threading;
 using System.Runtime.InteropServices;
 
 [assembly:System.Reflection.AssemblyTitle("日语同传")]
 [assembly:System.Reflection.AssemblyProduct("JP Live Translate")]
-[assembly:System.Reflection.AssemblyVersion("1.0.1.0")]
+[assembly:System.Reflection.AssemblyVersion("1.0.2.0")]
 
 internal static partial class DesktopApp {
     static readonly string root = AppDomain.CurrentDomain.BaseDirectory;
@@ -32,6 +33,8 @@ internal static partial class DesktopApp {
     static ContextMenu openPicker;
     static string pickerClosedTarget="";
     static long pickerClosedAt;
+    static double levelTarget, levelShown;
+    static DispatcherTimer levelTimer;
     static string lastResults = "";
     static Application app;
     static string lastError = "";
@@ -55,6 +58,23 @@ internal static partial class DesktopApp {
 
     static string trackTime(int seconds) {
         return (seconds/60).ToString("00")+":"+(seconds%60).ToString("00");
+    }
+
+    static void animateLevel(double target) {
+        levelTarget=Math.Max(0,Math.Min(92,target));
+        if(levelTimer==null) {
+            levelShown=levelTarget;
+            field<Border>("Level").Width=levelShown;
+            levelTimer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(28)};
+            levelTimer.Tick+=(s,e)=>{
+                double difference=levelTarget-levelShown;
+                if(Math.Abs(difference)<.12) { levelShown=levelTarget; levelTimer.Stop(); }
+                else levelShown+=difference*.26;
+                if(view!=null) field<Border>("Level").Width=levelShown;
+            };
+            return;
+        }
+        if(Math.Abs(levelTarget-levelShown)>=.12 && !levelTimer.IsEnabled) levelTimer.Start();
     }
 
     static void render(string line) {
@@ -97,7 +117,7 @@ internal static partial class DesktopApp {
           (native ? (yes("inputReady") ? "正在听系统播放声" : "正在连接音频设备") : "正在听标签页") : "待机");
         field<System.Windows.Shapes.Ellipse>("Dot").Fill = paint(!ready ? "#F7C67C" : active ? "#56EBC5" : "#95B5FF");
         label("Headline", text("title").Length > 0 ? (yes("tentative") ? "候选   " : "♫   ") + text("title") + (text("artist").Length > 0 ? "  ·  " + text("artist") : "") : yes("singing") ? "♫   歌声转写" : yes("draft") ? "实时草稿" : hasText && !active ? "上次字幕" : "实时字幕");
-        string main = hasText ? text("text") : !ready ? "先下载识别和翻译模型" : active ? (yes("pendingText")?"正在翻译第一句…":"正在聆听，等待第一句日语…") : system ? "准备好听日语了" : "只听一个 Chrome 标签页";
+        string main = hasText ? text("text") : !ready ? "先下载识别和翻译模型" : active ? (yes("pendingText")?"正在翻译第一句…":"正在聆听，等待第一句日语…") : system ? "准备好听日语了" : "只听一个 Chrome / Edge 标签页";
         bool wave=!hasText && !active && ready;
         field<Viewbox>("IdleWave").Visibility=wave?Visibility.Visible:Visibility.Collapsed;
         field<ScrollViewer>("Scroll").Margin=new Thickness(0,6,wave?160:0,8);
@@ -108,10 +128,10 @@ internal static partial class DesktopApp {
         label("Source", hasText ? text("sub") : !ready ? "下载到当前目录，已有的文件会保留。" :
               !active && usingWindows && !localSpeech ? "已可用 Windows 听写日文。下载所需模型后可使用离线翻译、语音复核和歌回辅助。" : active ?
               (stable?"可将主窗口最小化，字幕会在语音停顿后出现。":"可将主窗口最小化，字幕会随说话更新，句尾定稿。") : system ?
-              "播放直播后点「开始翻译」。系统声音会混入其他应用的音频。" : "需要 Chrome 确认分享，适合同一时间播放多个直播。");
-        field<Border>("Level").Width = Math.Min(92, Convert.ToDouble(d["level"]) * .92);
+              "播放直播后点「开始翻译」。系统声音会混入其他应用的音频。" : "需要 Chrome / Edge 确认分享，适合同一时间播放多个直播。");
+        animateLevel(Convert.ToDouble(d["level"]) * .92);
         button("Mode").Content = stable ? "稳定字幕 · 只出定稿" : text("translation")=="source"?"实时听写 · 会修订":"边听边翻 · 句尾定稿";
-        button("Input").Content = system ? "音源 · 系统播放声" : "音源 · Chrome 标签页";
+        button("Input").Content = system ? "音源 · 系统播放声" : "音源 · Chrome / Edge 标签页";
         button("Translate").Content = modelLabel(text("translation"));
         button("Translate").IsEnabled = button("Models").IsEnabled = !downloading;
         if(trayCaptureItem!=null)trayCaptureItem.Text=active?"停止翻译":"开始翻译";
@@ -184,7 +204,7 @@ internal static partial class DesktopApp {
         else if (!online && active && yes("soft")) detail="轻声或间奏 · 保持歌回";
         field<TextBlock>("Headline").ToolTip = text("title");
         string help = !ready ? "下载语音和本地翻译模型后即可使用，已有文件会保留。" :
-            !system ? "标签页模式请在 Chrome 分享页面调整歌回与字幕设置。" :
+            !system ? "标签页模式请在 Chrome / Edge 分享页面调整歌回与字幕设置。" :
             covers ? "开唱后自动核对混音和伴奏；认错时可点「手动搜歌」按歌名查词，或从候选中换歌。未命中时最多用两句日文向网易云找歌。" :
             text("song")=="off" ? "已关闭歌回辅助。可切换「网易云 · 翻唱」或「仅本机 · 不识曲」。" :
             "当前只检测歌声和翻译唱词。需要识曲时可切换「网易云 · 翻唱」。";
@@ -407,6 +427,10 @@ internal static partial class DesktopApp {
         var read = service.StandardOutput.ReadLineAsync();
         if (!read.Wait(12000) || read.Result == null) throw new Exception("Host failed to start. " + lastError);
         render(read.Result);
+        if(field<TextBlock>("VersionSubtitle").Text!="JP LIVE TRANSLATE    ·    "+localVersion)
+            throw new Exception("Dynamic version label mismatch");
+        if(!Convert.ToString(button("Input").ToolTip).Contains("Chrome / Edge 标签页"))
+            throw new Exception("Input tooltip is missing Chrome / Edge");
         send("song netease-cover");
         var domestic = service.StandardOutput.ReadLineAsync();
         if (!domestic.Wait(5000) || domestic.Result == null) throw new Exception("Song selection timed out");
@@ -675,6 +699,7 @@ internal static partial class DesktopApp {
             }
             using (var stream = typeof(DesktopApp).Assembly.GetManifestResourceStream("Window.xaml"))
                 view = (Grid)XamlReader.Load(stream);
+            label("VersionSubtitle","JP LIVE TRANSLATE    ·    "+localVersion);
             wire();
             launch();
             if (testing) { check(args[1]); return 0; }

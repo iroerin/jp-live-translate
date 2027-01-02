@@ -5,6 +5,7 @@ import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { createInterface } from 'node:readline'
 import { setTimeout as pause } from 'node:timers/promises'
+import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import {
   CONTEXT_MIN, CONTEXT_MAX, CONTEXT_DEFAULT, CONTEXT_GUIDE,
@@ -176,6 +177,7 @@ console.log('OpenAI and Anthropic requests include only configured recent pairs,
 
 // Desktop host: defaults, validation, live command and persisted preferences.
 const root = resolve(process.env.JP_APP_ROOT || '.')
+const packageVersion = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8')).version
 const child = spawn(resolve(root, 'runtime/node.exe'), ['--max-old-space-size=144', 'desktop/host.js'], {
   cwd: root, windowsHide: true, env: { ...process.env, JP_TRANSLATE_TEST_OFFSCREEN: '1' }, stdio: ['pipe', 'pipe', 'inherit'],
 })
@@ -193,7 +195,7 @@ try {
   const api = last.base + '/api/jp-live-translate'
   const state = async () => (await fetch(api + '/state')).json()
   assert.equal((await state()).settings.contextLines, 3)
-  assert.equal((await (await fetch(api + '/health')).json()).version, '1.0.0')
+  assert.equal((await (await fetch(api + '/health')).json()).version, packageVersion)
   const post = body => fetch(api + '/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
   for (const bad of [1, 7, 0, -1, 2.5, '3', null, true]) {
     assert.equal((await post({ contextLines: bad })).status, 400)

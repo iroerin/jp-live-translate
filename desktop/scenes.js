@@ -71,6 +71,26 @@ for(const [k,s] of Object.entries({'':'あいうえお',k:'かきくけこ',s:'�
   for(let i=0;i<5;i++)syllables[k+vowels[i]]=s[i]
   if(k)for(const [a,y] of [['a','ゃ'],['u','ゅ'],['o','ょ']])syllables[k+'y'+a]=s[1]+y
 }
+// Conservative sound-alike neighbours for a locked speaker's guarded short
+// name: voicing/handaku changes and vowel drift within the same mora row.
+// Shared-vowel pairs across unrelated rows (e.g. ま/は) are deliberately not
+// included, because those collide with far too many ordinary words.
+const kanaNeighbours=new Map()
+const linkKana=(a,b)=>{
+  for(const [x,y] of [[a,b],[b,a]]){
+    const set=kanaNeighbours.get(x)||new Set()
+    set.add(y);kanaNeighbours.set(x,set)
+  }
+}
+for(const row of ['あいうえお','かきくけこ','がぎぐげご','さしすせそ','ざじずぜぞ','たちつてと','だぢづでど','なにぬねの','はひふへほ','ばびぶべぼ','ぱぴぷぺぽ','まみむめも','やゆよ','らりるれろ','わをん'])
+  for(let i=0;i<row.length;i++)for(let j=i+1;j<row.length;j++)linkKana(row[i],row[j])
+for(const [a,b] of ['かが','きぎ','くぐ','けげ','こご','さざ','しじ','すず','せぜ','そぞ','ただ','ちぢ','つづ','てで','とど','はば','ひび','ふぶ','へべ','ほぼ','はぱ','ひぴ','ふぷ','へぺ','ほぽ','うゔ'])linkKana(a,b)
+// Ordinary words that a one-mora drift could otherwise turn into a streamer's
+// short name. Kept intentionally broad; it only applies to speculative near
+// matches, never to an exact guarded alias.
+const nearKanaWords=new Set(('あいま あきた あした あそび あなた あのね あぶない あんまり いいえ いえ いかが いけない いこう いそが いたい いただく いち いちばん いつ いつか いつも いま いまは いや いよいよ いらない いろいろ うえ うそ うた うたう うち うまい うみ うれしい えいご えがお ええ おいしい おおきい おかし おかしい おきる おく おくる おそい おちゃ おと おとな おなか おはよう おもう おもしろい おやすみ およぐ おりる かお かがい かがみ かがむ かかる かぎ かく かこ かす かぜ かぞく かたい かたち かなしい かならず かね かばん かみ から からだ かりる かわ かわいい かんがえる かんたん きいろ きく きこえる きず きた きのう きぼう きみ きもち きょう きる きれい くうき くさい くさ くすり くだもの くち くつ くに くび くま くも くらい くる くるま くろ けさ けしき けす けっこう けれど こえ こおり こく ここ こと ことば この こまかい こまる これ こんや さかな さがす さく さくら さけ ささやか さしみ さむい さようなら さがす さびしい さる さわぐ しかく しかた しごと しずか しぜん しつ しつもん しない しば しま しみ しめる しゃしん しゅみ しる しろ しんぱい すう すき すきま すぎる すくない すぐ すごい すし すず すずしい すてる すな すべる すむ する せいかつ せかい せき せなか せんせい そう そうだね そこ そと そば それ たいせつ たいへん たかい たから たけ ただ ただし たのしい たのむ たばこ たま たまご ためる だれ だんめん ちいさい ちか ちかい ちがう ちから ちず ちば ちゃ ちゅう ちゅうい ちょうど つかう つかれる つぎ つぐ つくる つける つま つめたい つよい つる であう でかける できる でぐち ですから でも でる とい という とうい とうや とうり とおい とき ときどき とけい ところ とし とだな とどく となり とぶ とまる ともだち とる どく どこ どちら とても どようび ない なおす なか なかなか ながい なぞ なつ なつかしい なに なにか なみ なみだ ならう ならぶ なる なれる にがい にがて にく にげる にじ にっき にています にほん にほんご にる にわ ぬるい ねこ ねだん ねむい ねる のこる のぞむ のど のどか のびる のぼる のみもの のむ はあ はい はがき はこ はし はしる はじめて はず はずかしい はた はたらく はち はっきり はな はなす はなみ はね はは はやい はやく はやて はら はる はれる はんたい ばあ ばか ばしょ ばんごはん ひ ひき ひぐれ ひこうき ひさしぶり ひじ ひだり ひどい ひま ひも ひゃく ひょう ひる ひるま ひるね ひろい ふう ふかい ふく ふくろ ふしぎ ふつう ふとい ふとる ふね ふゆ ふるい ふろ へいわ へた へや へる へん ほか ほし ほしい ほそい ほん ほんとう ほんやく まあ まいあさ まいにち まいばん まえ まがる まくら まける まご まさか まじめ まち まちがう まつ まつり まど まどぐち まなぶ まね まぶしい まま まもる まよう まわる みえる みかん みぎ みぎて みじかい みず みせ みせる みぞ みた みち みつ みっつ みて みと みどり みなさん みなと みなみ みみ みる みんな むかし むかう むく むし むしろ むずかしい むね むら むり めいわく めがね めずらしい めだつ めでたい めも もくてき もぐ もじ もつ もっと もどる もの もも もらう もる もん やおや やがて やきゅう やく やくそく やける やさい やさしい やすいい やすい やすみ やせる やつ やっと やね やはり やぶ やま やむ やめる やる やわらかい ゆうがた ゆうき ゆうびん ゆか ゆく ゆず ゆび ゆめ ゆるい ゆれる よあけ ようい ようき ようこそ よかった よく よこ よごす よし よてい よなか よのなか よぶ よむ より よる よわい らく らん りえき りかい りく りそう りと りに りま りゆう りょう りんご れい れきし れんしゅう ろく わから わかる わけ わすれる わたし わたり わらう わるい わかい わかす わく わける わざ わざわざ わが わら わん').split(' '))
+for(const word of ['どうや','どうやって','とうや','とおや'])nearKanaWords.add(word)
+const nearKanaStop=word=>nearKanaWords.has(word)
 // A reading derived from a romanized full name is only a candidate. No
 // approximate substitution of arbitrary short Japanese words.
 function kana(en,min=5) {
@@ -103,7 +123,7 @@ function shortNames(row) {
   return [...names].filter(s=>s.length>=2 && s.length<=14 && fold(s)!==fold(row.source))
 }
 const nameEnding=/^(?:さん|さま|様|ちゃん|ちゃま|くん|君|先輩|せんぱい|氏|殿|たん|ちゅわん)/u
-const selfSubject=/^(?:は(?:ね|さ|今日|今|もう|ちょっと|あの|やっぱ|[、。])|も(?:ね|さ|今日|今|そう|[、。])|的には|としては)/u
+const selfSubject=/^(?:は(?:ね|さ|今日|今|もう|ちょっと|あの|やっぱ|[、。])|も(?:ね|さ|今日|今|そう|[、。])|的には|としては|って(?:さ|ね|よ|は|も)?(?!(?:何|なに|誰|だれ|どこ|いつ|どう|どんな|なんで|言|いう|こと|のみ|ばかり))|(?:です|だよ|だね|とか|まで|から))/u
 const honor=/^(?:さん|ちゃん|くん|君|先輩|様|さま|せんぱい|です|だよ|と(?:一緒|コラボ|こらぼ|配信)|の(?:配信|枠|動画|切り抜き|歌枠|らいぶ|歌声|歌ってみた|すぱちゃ))/u
 const unitWords=/ユニット|コラボ|コンビ|メンバー|推し|グループ|組み合わせ|同時視聴/u
 const terminal=/^[。!！?？、, …]*$/u
@@ -115,7 +135,7 @@ function nijiReadings(text) {
     .replace(/(?:にじ|ニジ|虹)[ ・]*(?:さんじ|サンジ)(?!頃|ごろ|半|ぐらい|くらい|まで|あたり)/gu,'にじさんじ')
     .replace(/(?:二次|二時|2時|2次|にじ|ニジ|虹)[ 、・]*(?:(?:3|三)(?:次|時|じ)|惨事|さんじ|サンジ)(?=\s*(?:所属|公式|甲子園|フェス|プロジェクト|ライバー|(?:の|っていう|って|から|を|で|は|が)?(?:ライバー|配信|メンバー|みんな|皆|先輩|後輩|オーディション|事務所|デビュー|新人|オタク|推し|グッズ|ファン|切り抜き|卒業)))/gu,'にじさんじ')
     .replace(/にじさんじ[\s、]*(?:に?所属)[ 、]*/gu,'にじさんじ所属')
-    .replace(/(?:町田|まちた|まちだ)[ 、・]*(?:ちま|チマ|千麻)(?!ちま|チマ)/gu,'町田ちま')
+    .replace(/(?:町田|まちた|まちだ|松田|まつた|まつだ)[ 、・]*(?:ちま|チマ|千麻)(?!ちま|チマ)/gu,'町田ちま')
   const affiliation=/にじさんじ(?:プロジェクト)?所属/u.test(normalized)
   const pair=/(?:鏡隼人|加賀美|かがみはやと).{0,11}(?:兼持|剣持|けんもち)|(?:兼持|剣持|けんもち).{0,11}(?:鏡隼人|加賀美|かがみはやと)/u.test(normalized)
   let s=normalized
@@ -125,6 +145,23 @@ function nijiReadings(text) {
     s=s.replace(/鏡隼人/gu,'加賀美ハヤト').replace(/(?:兼持|剣持)(?:徹也|冬夜|東弥|刀也)/gu,'剣持刀也')
   if(affiliation)s=s.replace(/星川原(?=です|だよ|さん|と申します)/gu,'星川サラ')
   return s
+}
+// A locked Chima stream frequently hears the short self-reference "chima" as
+// the ordinary surname "Matsuda". Correct only a leading self-reference with
+// a clear topic/casual suffix, and leave questions and quotations untouched.
+const matsudaLead=/^[\s　、。,.…!?！？]*(?:(?:あのう?|あのー|えっと|ええと|えーと|ねえ|まあ|そのう?|あー|えー)[、, ]*)?/u
+function matsudaSelfReference(text,speaker){
+  if(speaker?.source!=='町田ちま')return text
+  const lead=text.match(matsudaLead)?.[0]||''
+  const rest=text.slice(lead.length)
+  const heard=rest.match(/^(?:松田|まつだ|まつた)(?=(?:的には|は|も|って))/u)
+  if(!heard)return text
+  const after=rest.slice(heard[0].length)
+  if(after.startsWith('って')) {
+    const tail=after.slice(2)
+    if(/^[\s　]*(?:何|なに|誰|だれ|どこ|いつ|どう|どんな|なんで|なぜ|言|いう|いっ|聞|き|教|おし|呼|よ|読|思|おも|考|かんが|知|し|分|わ|の|名前|なまえ|こと|意味|感じ|人|ひと|曲|歌|番組|動画|会社|事務所|歌手|「|『|"|“)/u.test(tail))return text
+  }
+  return lead+'町田ちま'+after
 }
 const agencies=['niji','holo','vspo']
 function viewerSettings(value) {
@@ -195,9 +232,11 @@ export function relationshipGraph(network=[],builtin=[],recent=[],now=Date.now()
   return {connections:groups,suggestions,latest}
 }
 
-function viewerTerms(viewer,people) {
+function viewerTerms(viewer,people,locked='') {
   const {groups,hosts,related,context}=viewer
   const terms=[], selected=new Set([...hosts,...related])
+  const explicitHosts=new Set(hosts)
+  if(locked)explicitHosts.add(locked)
   const included=new Set(groups)
   for (const name of selected) if (people.has(name)) included.add(people.get(name).group)
   for (const group of included) {
@@ -210,12 +249,37 @@ function viewerTerms(viewer,people) {
   for (const p of people.values()) if(groups.includes(p.group)&&!narrowed.has(p.group))selected.add(p.source)
   for (const name of selected){
     const p=people.get(name)
-    terms.push([name,p?.target||name,p?.alias||'',context?p?.guard||'':'','name',p?.fromRoster])
+    // A host the user explicitly picked keeps their guarded short name even
+    // when the broader proprietary-context switch is off. Other selected
+    // people (including automatic relationship suggestions) still respect it.
+    terms.push([name,p?.target||name,p?.alias||'',context||explicitHosts.has(name)?p?.guard||'':'','name',p?.fromRoster])
   }
-  if(context){
-    terms.push(...packs.vtuber.terms)
-  }
+  // General VOCALOID vocabulary is safe in every karaoke stream, so it stays
+  // active in the personalized scene even while proprietary context is off.
+  const sharedVocaloid=new Set(['VOCALOID','ボカロ','ボカロ曲','ボカロP'])
+  for(const row of packs.vtuber.terms) if(context||sharedVocaloid.has(row[0]))terms.push(row)
   return terms
+}
+
+// Speculative kana correction is limited to a locked speaker at the very start
+// of a self-reference. Returns {word,row} for the original spelling when one
+// guarded alias differs by exactly one permitted sound shift.
+function nearSpeakerPrefix(src,speaker){
+  if(!speaker||speaker.kind!=='name')return null
+  for(const alias of aliases(speaker.guard)){
+    const word=fold(alias)
+    if(word.length<2||word.length>14||!/^[ぁ-んー]+$/u.test(word))continue
+    const heard=src.slice(0,word.length)
+    if(heard.length!==word.length||heard===word||!/^[ぁ-んー]+$/u.test(heard)||nearKanaStop(heard))continue
+    if(!/^(?:的には|って(?!(?:何|なに|誰|だれ|どこ|いつ|どう|どんな|なんで|言|いう|こと|のみ|ばかり))|は|も)/u.test(src.slice(word.length)))continue
+    let diff=0
+    for(let i=0;i<word.length;i++)if(word[i]!==heard[i]){
+      diff++
+      if(diff>1||!kanaNeighbours.get(word[i])?.has(heard[i]))break
+    }
+    if(diff===1)return {word:heard,row:speaker}
+  }
+  return null
 }
 
 export class SceneBook {
@@ -316,7 +380,7 @@ export class SceneBook {
     }
     // Bundled packs and roster entries are compact tuples; user scenes are
     // stored as named rule objects in the preferences document.
-    const scoped=this.personalized ? viewerTerms(this.viewer,this.people??=directory(this.folder)) :
+    const scoped=this.personalized ? viewerTerms(this.viewer,this.people??=directory(this.folder),this.pinned?prior:'') :
       this.isCustom ? (this.pack?.terms||[]).map(r=>[r.source,r.target,r.alias,r.guard,r.kind]) :
       this.pack?.terms||[]
     for(const [source,target,alias='',guard='',kind='term',fromRoster] of scoped){
@@ -390,7 +454,10 @@ export class SceneBook {
     if(cmd.op==='focus'){
       const row=this.rows.find(r=>r.source===cmd.source && r.kind==='name')
       if(!row&&cmd.source)throw Error('请在名单中选择一位主播。')
-      if(row){if(this.personalized)this.rebuild(false,row.source);else this.speaker=row;this.pinned=true}
+      if(row){
+        if(this.personalized){this.pinned=true;this.rebuild(false,row.source)}
+        else {this.speaker=row;this.pinned=true}
+      }
       else this.resetSpeaker()
       this.message=row?'本场主播已设为'+row.target+'，停止翻译后恢复默认。':
         this.speaker?'已恢复默认主播'+this.speaker.target+'。':'本场恢复自动判断。'
@@ -490,7 +557,8 @@ export class SceneBook {
     if(direct)return {direct:direct.target,known:[]}
     if(/VT\s*\d/iu.test(text))return null
     const raw=text.normalize('NFKC')
-    const names=this.id==='niji'||this.id==='live'||this.personalized?nijiReadings(raw):raw
+    const corrected=matsudaSelfReference(raw,this.speaker)
+    const names=this.id==='niji'||this.id==='live'||this.personalized?nijiReadings(corrected):corrected
     const original=names,src=fold(original)
     if(src.length!==original.length)return null
     let input='',i=0
@@ -500,7 +568,7 @@ export class SceneBook {
     const inStream=/所属|らいばー|歌枠|配信|推し|こらぼ|切り抜き/u.test(src)
     let picked
     while(i<src.length&&targets.length<8) {
-      const token=this.match.get(src[i])?.find(({word,row,weak,others})=>{
+      let token=this.match.get(src[i])?.find(({word,row,weak,others})=>{
         if(!src.startsWith(word,i))return false
         const next=src.slice(i+word.length)
         const prev=src.slice(0,i)
@@ -522,13 +590,22 @@ export class SceneBook {
           const familiar=personal?.familiar(row.source)||row===this.speaker
           const vocative=/^(?:[、!?]|[ 　]|大好き|おはよう|こんにちは|こんばんは|かわいい|可愛い|頑張|ありがとう|お疲れ)/u.test(next)
           const context=start && row.kind==='name' &&
-            ((sc && vocative) || (row===this.speaker && (vocative || /^(?:は|も|が|の|です|だよ|[。]|$)/u.test(next))) ||
+            ((sc && vocative) || (row===this.speaker && (vocative || /^(?:は|も|が|の|に|を|って|と|で|から|まで|だって|じゃない|とか|です|だよ|的には|[。、！!？?]|$)/u.test(next))) ||
              (inStream && /^(?:が|の|と|に|も)/u.test(next)) || (selfSubject.test(next) && word.length>=2 && row.builtin))
           if(!address&&!context && !(familiar && /^(?:と話|が来|も来|と遊|の歌|を見)/u.test(next)))return false
         }
         picked=row
         return true
       })
+      if(!token && i===0 && !targets.length && !quote && (!this.personalized || this.viewer.context)){
+        const near=nearSpeakerPrefix(src,this.speaker)
+        if(near){
+          picked=near.row;i+=near.word.length
+          known.push(near.row.source);entities.push(near.row);targets.push('我')
+          input+='VT01'
+          continue
+        }
+      }
       if(!token){input+=original[i++];continue}
       const {word}=token,row=picked
       if(['name','group','unit'].includes(row.kind))known.push(row.source)

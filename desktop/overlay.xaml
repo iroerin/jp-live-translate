@@ -9,7 +9,7 @@
       <RowDefinition Height="Auto"/>
       <RowDefinition Height="Auto"/>
     </Grid.RowDefinitions>
-    <Grid Grid.Row="0" Height="18">
+    <Grid x:Name="TopBar" Grid.Row="0" Height="18" Opacity="1">
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center">
         <Ellipse x:Name="LiveDot" Width="7" Height="7" Fill="#FF7DD3FC" Margin="0,0,9,0"/>
         <TextBlock x:Name="ProductText" FontSize="11.5" FontWeight="SemiBold" Foreground="#F2FFFFFF">
@@ -86,17 +86,20 @@
             <TextBlock x:Name="SizeText" MinWidth="16" TextAlignment="Center"/>
             <Button x:Name="Larger" Content="A+"/>
           </StackPanel>
+          <Border x:Name="SepSize" Width="1" Height="22" Background="#335A7286" Margin="5,4,5,4" VerticalAlignment="Center"/>
           <StackPanel>
             <TextBlock x:Name="AlphaLabel"/>
             <Button x:Name="Fade" Content="&#x2212;"/>
             <TextBlock x:Name="AlphaText" MinWidth="32" TextAlignment="Center"/>
             <Button x:Name="Darken" Content="+"/>
           </StackPanel>
+          <Border x:Name="SepAlpha" Width="1" Height="22" Background="#335A7286" Margin="5,4,5,4" VerticalAlignment="Center"/>
           <StackPanel>
             <Button x:Name="LessRows" Content="&#x2212;"/>
             <TextBlock x:Name="RowsText" MinWidth="28" TextAlignment="Center"/>
             <Button x:Name="MoreRows" Content="+"/>
           </StackPanel>
+          <Border x:Name="SepRows" Width="1" Height="22" Background="#335A7286" Margin="5,4,5,4" VerticalAlignment="Center"/>
           <Button x:Name="OriginalToggle"/>
           <Button x:Name="PaletteToggle"/>
           <Button x:Name="PinToggle"/>

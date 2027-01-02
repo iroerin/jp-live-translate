@@ -14,7 +14,7 @@ body:
     attributes:
       label: 程序版本
       description: 可在主窗口右上角「使用指南 → 版本更新」中查看
-      placeholder: 例如：v1.0.0
+      placeholder: 例如：v1.0.2
     validations:
       required: true
 

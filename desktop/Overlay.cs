@@ -15,6 +15,7 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Markup;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Media.Effects;
 using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
@@ -37,6 +38,7 @@ internal sealed class OverlayWindow : Window {
     static readonly JavaScriptSerializer json=new JavaScriptSerializer { MaxJsonLength=2*1024*1024 };
     readonly string origin,pollUrl,settingsUrl;
     readonly Border backdrop;
+    readonly Grid topBar;
     readonly TextBlock productText,idle,engineText;
     readonly Border engineBadge,tools;
     readonly Button quickSettings;
@@ -51,11 +53,11 @@ internal sealed class OverlayWindow : Window {
     Dictionary<string,object> prefs,menu;
     List<ColorChoice> colors=new List<ColorChoice>();
     bool polling,closed,locked,clickThroughApplied,mouseDown,dragged,resizeTick;
-    bool testMode;
+    bool testMode,hasCaptions,topBarTarget=true,topBarReady=true;
     string lastSent="";
     int misses;
     string lastStyle="",lastTextKey="";
-    double lastHeight,lastTop,workTop,workBottom;
+    double lastHeight,lastTop;
     DateTime mouseAt;
     Point dragStart;
 
@@ -69,9 +71,10 @@ internal sealed class OverlayWindow : Window {
         FontFamily=new FontFamily("Microsoft YaHei UI");
         using(var stream=typeof(OverlayWindow).Assembly.GetManifestResourceStream("Overlay.xaml")) {
             if(stream==null) throw new InvalidOperationException("Overlay.xaml resource is missing.");
-            backdrop=(Border)XamlReader.Load(stream);
+        backdrop=(Border)XamlReader.Load(stream);
         }
         Content=backdrop;
+        topBar=Find<Grid>("TopBar");
         productText=Find<TextBlock>("ProductText"); idle=Find<TextBlock>("Idle"); engineText=Find<TextBlock>("EngineText");
         engineBadge=Find<Border>("EngineBadge"); tools=Find<Border>("Tools"); quickSettings=Find<Button>("QuickSettings");
         colorChoices=Find<WrapPanel>("ColorChoices"); pairs=Find<StackPanel>("Pairs");
@@ -79,6 +82,8 @@ internal sealed class OverlayWindow : Window {
             string key=name; var b=Find<Button>(name); controls[name]=b; b.Click+=(s,e)=>InvokeToolOption(key);
         }
         quickSettings.Click+=(s,e)=>SetToolsVisible(tools.Visibility!=Visibility.Visible);
+        backdrop.MouseEnter+=(s,e)=>SetTopBar(true,true);
+        backdrop.MouseLeave+=(s,e)=>SetTopBar(false,true);
         var grip=Find<Thumb>("Grip");
         grip.DragDelta+=(s,e)=>{
             if(locked||double.IsNaN(Width))return;
@@ -99,7 +104,7 @@ internal sealed class OverlayWindow : Window {
             rows.Add(new CaptionRow{Root=root,Main=main,Original=original,Zh=zh,Ja=ja});
         }
         ResetMenu(null);
-        Loaded+=OnLoaded; Closed+=OnClosed; SizeChanged+=OnSizeChanged;
+        Loaded+=OnLoaded; Closed+=OnClosed; SizeChanged+=OnSizeChanged; LocationChanged+=OnLocationChanged;
         PreviewMouseLeftButtonDown+=OnMouseDown; PreviewMouseMove+=OnMouseMove; PreviewMouseLeftButtonUp+=OnMouseUp; PreviewMouseRightButtonUp+=OnMouseRightUp;
         timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(140)};
         timer.Tick+=(s,e)=>BeginPoll();
@@ -153,7 +158,7 @@ internal sealed class OverlayWindow : Window {
     }
 
     void OnLoaded(object sender, RoutedEventArgs e) {
-        var work=SystemParameters.WorkArea; workTop=work.Top; workBottom=work.Bottom;
+        var work=SystemParameters.WorkArea;
         if(work.Width<1072)Width=Math.Max(360,work.Width-32); else Width=1040;
         MaxHeight=Math.Max(170,work.Height-80);
         Left=work.Left+(work.Width-Width)/2;
@@ -164,15 +169,50 @@ internal sealed class OverlayWindow : Window {
         try { Console.Out.WriteLine("READY "+new WindowInteropHelper(this).Handle.ToInt64()); Console.Out.Flush(); } catch { }
     }
     void OnClosed(object sender, EventArgs e) { closed=true; timer.Stop(); }
+    void OnLocationChanged(object sender, EventArgs e) {
+        if(!closed&&!resizeTick&&!double.IsNaN(Top)&&!double.IsInfinity(Top))lastTop=Top;
+    }
+    double AnchoredTop(double height) {
+        double bottom=lastTop+lastHeight;
+        double top=bottom-height;
+        // First keep the whole surface on the virtual desktop. A window dragged
+        // to another monitor must never be pulled back to the primary one.
+        double virtualTop=SystemParameters.VirtualScreenTop;
+        double virtualBottom=virtualTop+SystemParameters.VirtualScreenHeight;
+        top=Math.Max(virtualTop,Math.Min(top,virtualBottom-height));
+        // Only a surface centred on the primary work area follows its 8 px
+        // safety inset. Windows on another monitor keep the virtual clamp.
+        var work=SystemParameters.WorkArea;
+        double centerX=Left+ActualWidth/2.0, centerY=top+height/2.0;
+        if(centerX>=work.Left&&centerX<=work.Right&&centerY>=work.Top&&centerY<=work.Bottom) {
+            double low=work.Top+8, high=work.Bottom-height-8;
+            top=high>=low?Math.Max(low,Math.Min(top,high)):Math.Max(virtualTop,Math.Min(work.Top,virtualBottom-height));
+        }
+        return top;
+    }
+    void ResizeToHeight(double height) {
+        double top=AnchoredTop(height);
+        Top=top; lastTop=top; lastHeight=height;
+    }
     void OnSizeChanged(object sender, SizeChangedEventArgs e) {
         if(closed||resizeTick||lastHeight<=0||ActualHeight<=0)return;
         resizeTick=true;
-        try {
-            double bottom=lastTop+lastHeight;
-            double top=Math.Max(workTop+8,bottom-ActualHeight);
-            top=Math.Min(top,Math.Max(workTop+8,workBottom-ActualHeight-8));
-            Top=top; lastTop=top; lastHeight=ActualHeight;
-        } finally { resizeTick=false; }
+        try { ResizeToHeight(ActualHeight); } finally { resizeTick=false; }
+    }
+    void SetTopBar(bool hovering,bool animate) {
+        bool visible=!hasCaptions||hovering;
+        if(visible==topBarTarget)return;
+        topBarTarget=visible;
+        if(!animate||!topBarReady) {
+            topBar.BeginAnimation(UIElement.OpacityProperty,null);
+            topBar.Opacity=visible?1.0:0.0;
+            topBarReady=true;
+            return;
+        }
+        var fade=new DoubleAnimation(visible?1.0:0.0,TimeSpan.FromMilliseconds(visible?160:220)) {
+            EasingFunction=new QuadraticEase{EasingMode=visible?EasingMode.EaseOut:EasingMode.EaseIn}
+        };
+        topBar.BeginAnimation(UIElement.OpacityProperty,fade);
     }
 
     void BeginPoll() {
@@ -233,6 +273,11 @@ internal sealed class OverlayWindow : Window {
             }
             if(filtered.Count==0)return;
             items=filtered;
+        }
+        bool showing=items.Count>0;
+        if(showing!=hasCaptions) {
+            hasCaptions=showing;
+            SetTopBar(backdrop.IsMouseOver,true);
         }
         string engineLabel=latest!=null?S(latest,"engineLabel"):"";
         var key=new StringBuilder();
@@ -425,7 +470,12 @@ internal sealed class OverlayWindow : Window {
     void OnMouseMove(object sender,MouseEventArgs e) {
         if(!mouseDown||e.LeftButton!=MouseButtonState.Pressed||locked)return;
         var point=e.GetPosition(this);
-        if(Math.Abs(point.X-dragStart.X)>4||Math.Abs(point.Y-dragStart.Y)>4) { dragged=true;mouseDown=false;try{DragMove();}catch{} }
+        if(Math.Abs(point.X-dragStart.X)>4||Math.Abs(point.Y-dragStart.Y)>4) {
+            dragged=true;mouseDown=false;
+            try { DragMove(); } catch { }
+            if(!double.IsNaN(Top)&&!double.IsInfinity(Top))lastTop=Top;
+            if(ActualHeight>0)lastHeight=ActualHeight;
+        }
     }
     void OnMouseUp(object sender,MouseButtonEventArgs e) {
         if(!mouseDown)return;
@@ -446,8 +496,11 @@ internal sealed class OverlayWindow : Window {
         if(desired!=current)SetWindowLongPtr(hwnd,GWL_EXSTYLE,new IntPtr(desired));
         SetWindowPos(hwnd,IntPtr.Zero,0,0,0,0,SWP_FLAGS);
         clickThroughApplied=enabled;
+        SetTopBar(enabled?false:backdrop.IsMouseOver,true);
     }
     public long ExtendedStyleForTest() { return GetWindowLongPtr(new WindowInteropHelper(this).Handle,GWL_EXSTYLE).ToInt64(); }
+    public bool TopBarVisibleForTest() { return topBarTarget; }
+    public void SetTopBarHoverForTest(bool hovering) { SetTopBar(hovering,false); }
 
     // Offscreen layout and interaction checks using the same WPF tree as the
     // live overlay. No server, visible window or global input is required.
@@ -484,6 +537,36 @@ internal sealed class OverlayWindow : Window {
                     }
                 }
             }
+            // The top strip fades away while captions are visible, but returns
+            // on hover or when the surface is idle.
+            if(w.TopBarVisibleForTest())throw new Exception("Top bar should hide while captions are visible.");
+            w.SetTopBarHoverForTest(true);
+            if(!w.TopBarVisibleForTest())throw new Exception("Top bar did not return on hover.");
+            w.SetTopBarHoverForTest(false);
+            if(w.TopBarVisibleForTest())throw new Exception("Top bar did not hide after hover ended.");
+            foreach(string separator in new[]{"SepSize","SepAlpha","SepRows"})
+                if(w.backdrop.FindName(separator)==null)throw new Exception("Overlay toolbar separator missing: "+separator);
+            // A translated caption can change the surface height. It must grow
+            // or shrink around the last user position, never around the startup
+            // position or the primary monitor's bottom edge.
+            w.Width=1040;w.MaxHeight=540;w.SetToolsVisible(false);
+            var area=SystemParameters.WorkArea;
+            w.Left=area.Left+(area.Width-1040)/2.0;
+            Action measure=()=>{
+                w.backdrop.Measure(new Size(1040,540));
+                w.backdrop.Arrange(new Rect(0,0,1040,w.backdrop.DesiredSize.Height));
+                w.backdrop.UpdateLayout();
+            };
+            w.ApplyPayload(json.Serialize(fixture(3,true)));measure();
+            double beforeHeight=w.backdrop.DesiredSize.Height;
+            w.Top=180;w.lastTop=180;w.lastHeight=beforeHeight;
+            w.ApplyPayload(json.Serialize(fixture(4,true)));measure();
+            double afterHeight=w.backdrop.DesiredSize.Height;
+            if(afterHeight<=beforeHeight+2)throw new Exception("Overlay height did not change for the position regression check.");
+            w.ResizeToHeight(afterHeight);
+            double expectedBottom=180+beforeHeight;
+            if(Math.Abs((w.Top+afterHeight)-expectedBottom)>1.5||Math.Abs(w.Top-w.lastTop)>.01)
+                throw new Exception("Overlay jumped away from the moved bottom anchor after a height change.");
             // Interrupted polling/incomplete pairs must not replace a valid caption.
             w.ApplyPayload(json.Serialize(fixture(1,true)));
             string ja="\u3042\u3057\u305f";
@@ -505,6 +588,7 @@ internal sealed class OverlayWindow : Window {
             w.ApplyPayload(json.Serialize(fixture(1,true)));
             var idle=fixture(1,true);idle["latest"]=null;w.ApplyPayload(json.Serialize(idle));
             if(w.idle.Visibility!=Visibility.Visible||w.rows[0].Zh.Text.Length>0)throw new Exception("Stale subtitle left visible while idle.");
+            if(!w.TopBarVisibleForTest())throw new Exception("Top bar should be visible while idle.");
 
             // Large source at narrow widths must stay inside the 540 px surface.
             var large=new Dictionary<string,object>(settings);
@@ -545,11 +629,15 @@ internal sealed class OverlayWindow : Window {
             if(!String.IsNullOrEmpty(output)) {
                 var final=fixture(3,true);var fs=new Dictionary<string,object>(settings);fs["fontSize"]=28;fs["sourceSize"]=17;fs["lines"]=3;
                 final["settings"]=fs;w.Width=1040;w.MaxHeight=540;w.ApplyPayload(json.Serialize(final));w.SetClickThrough(false);w.SetToolsVisible(false);
-                w.backdrop.Measure(new Size(1040,Double.PositiveInfinity));double height=w.backdrop.DesiredSize.Height;
-                w.backdrop.Arrange(new Rect(0,0,1040,height));w.backdrop.UpdateLayout();
-                var image=new RenderTargetBitmap(1040,(int)Math.Ceiling(height),96,96,PixelFormats.Pbgra32);image.Render(w.backdrop);
-                var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(image));
-                using(var stream=File.Create(output+".overlay.png"))png.Save(stream);
+                Action<string> save=suffix=>{
+                    w.backdrop.Measure(new Size(1040,Double.PositiveInfinity));double height=w.backdrop.DesiredSize.Height;
+                    w.backdrop.Arrange(new Rect(0,0,1040,height));w.backdrop.UpdateLayout();
+                    var image=new RenderTargetBitmap(1040,(int)Math.Ceiling(height),96,96,PixelFormats.Pbgra32);image.Render(w.backdrop);
+                    var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(image));
+                    using(var stream=File.Create(output+suffix))png.Save(stream);
+                };
+                w.SetTopBarHoverForTest(false);save(".overlay.png");
+                w.SetTopBarHoverForTest(true);save(".overlay-hover.png");
             }
             w.Close();
             return 0;

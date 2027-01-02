@@ -5,13 +5,15 @@
       <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
       <Setter Property="Foreground" Value="#DFE7FF"/>
       <Setter Property="Background" Value="#1B283A"/>
+      <Setter Property="BorderBrush" Value="Transparent"/>
+      <Setter Property="BorderThickness" Value="0"/>
       <Setter Property="FontSize" Value="13"/>
       <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="Padding" Value="13,10"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="Button">
-            <Border Background="{TemplateBinding Background}" CornerRadius="10" Padding="{TemplateBinding Padding}">
+            <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="10" Padding="{TemplateBinding Padding}">
               <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
             </Border>
             <ControlTemplate.Triggers>
@@ -81,10 +83,11 @@
     </Style>
     <Style x:Key="PickerButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
       <Setter Property="Background" Value="#20374A"/>
+      <Setter Property="BorderBrush" Value="#365565"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="Button">
-            <Border x:Name="Box" Background="{TemplateBinding Background}" BorderBrush="#365565" BorderThickness="1" CornerRadius="8" Padding="12,7">
+            <Border x:Name="Box" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="8" Padding="12,7">
               <DockPanel>
                 <TextBlock DockPanel.Dock="Right" Margin="8,0,0,0" FontFamily="Segoe MDL2 Assets" FontSize="11" Text="&#xE70D;" Foreground="#81E2D1" VerticalAlignment="Center"/>
                 <TextBlock Text="{TemplateBinding Content}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Foreground="#C9EBF9"/>
@@ -161,6 +164,17 @@
       <Setter Property="FontSize" Value="12"/>
       <Setter Property="Padding" Value="10,6"/>
     </Style>
+    <Style x:Key="Secondary" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+      <Setter Property="Background" Value="#132134"/>
+      <Setter Property="BorderBrush" Value="#24384E"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="Foreground" Value="#C9D9EE"/>
+    </Style>
+    <Style x:Key="SecondaryPicker" TargetType="Button" BasedOn="{StaticResource PickerButton}">
+      <Setter Property="Background" Value="#132134"/>
+      <Setter Property="BorderBrush" Value="#24384E"/>
+      <Setter Property="Foreground" Value="#C9D9EE"/>
+    </Style>
   </Grid.Resources>
   <Grid Margin="26,20,26,17">
     <Grid.RowDefinitions>
@@ -179,7 +193,7 @@
         </Border>
         <StackPanel Margin="13,0,0,0" VerticalAlignment="Center">
           <TextBlock Text="日语同传" FontSize="20" FontWeight="DemiBold"/>
-          <TextBlock Text="JP LIVE TRANSLATE    ·    1.0.0" FontFamily="Segoe UI Semibold" FontSize="10" Foreground="#879DCB" Margin="1,2,0,0"/>
+          <TextBlock x:Name="VersionSubtitle" Text="JP LIVE TRANSLATE" FontFamily="Segoe UI Semibold" FontSize="10" Foreground="#879DCB" Margin="1,2,0,0"/>
         </StackPanel>
       </StackPanel>
       <StackPanel HorizontalAlignment="Right" Orientation="Horizontal" VerticalAlignment="Center">
@@ -242,15 +256,15 @@
     <StackPanel Grid.Row="4">
       <Grid Margin="0,0,0,12">
         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="10"/><ColumnDefinition Width="*"/><ColumnDefinition Width="10"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-        <Button x:Name="Input" Content="音源 · 系统声音" ToolTip="切换系统播放声和单独分享 Chrome 标签页"/>
-        <Button x:Name="Translate" Grid.Column="2" Style="{StaticResource PickerButton}" Content="本地轻量" ToolTip="选择翻译引擎"/>
-        <Button x:Name="Mode" Grid.Column="4" Content="稳定字幕 · 定稿" ToolTip="边听边翻会先显示中文草稿，句尾定稿。稳定字幕只显示定稿。下次启动沿用所选模式。"/>
+        <Button x:Name="Input" Style="{StaticResource Secondary}" Content="音源 · 系统声音" ToolTip="切换系统播放声和单独分享 Chrome / Edge 标签页"/>
+        <Button x:Name="Translate" Grid.Column="2" Style="{StaticResource SecondaryPicker}" Content="本地轻量" ToolTip="选择翻译引擎"/>
+        <Button x:Name="Mode" Grid.Column="4" Style="{StaticResource Secondary}" Content="稳定字幕 · 定稿" ToolTip="边听边翻会先显示中文草稿，句尾定稿。稳定字幕只显示定稿。下次启动沿用所选模式。"/>
       </Grid>
       <Grid>
         <Grid.ColumnDefinitions><ColumnDefinition Width="1.55*"/><ColumnDefinition Width="10"/><ColumnDefinition Width="*"/><ColumnDefinition Width="10"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
         <Button x:Name="Capture" Height="48" Content="开始翻译" IsEnabled="False" Background="#69E3C7" FontWeight="DemiBold" Foreground="#082E32" FontSize="15"/>
-        <Button x:Name="Overlay" Grid.Column="2" Content="显示字幕" ToolTip="显示或收起悬浮字幕"/>
-        <Button x:Name="CaptionPanel" Grid.Column="4" ToolTip="调整字号、颜色、背景、字幕组数和鼠标穿透">
+        <Button x:Name="Overlay" Grid.Column="2" Style="{StaticResource Secondary}" Content="显示字幕" ToolTip="显示或收起悬浮字幕"/>
+        <Button x:Name="CaptionPanel" Grid.Column="4" Style="{StaticResource Secondary}" ToolTip="调整字号、颜色、背景、字幕组数和鼠标穿透">
           <StackPanel Orientation="Horizontal">
             <TextBlock Text="&#xE9E9;" FontFamily="Segoe MDL2 Assets" FontSize="15" Margin="0,2,9,0" Foreground="#80E4CF"/>
             <TextBlock Text="悬浮字幕设置"/>

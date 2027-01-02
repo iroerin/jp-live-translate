@@ -45,14 +45,14 @@ const FRAME_MS = WINDOW * 1000 / SAMPLE_RATE
 // Silero takes ~0.2 s to fire on a soft initial vowel. Keep enough history to
 // include the actual onset; this also gives ReazonSpeech a little leading silence.
 const PRE_ROLL_FRAMES = 14 // 448 ms
-const DRAFT_EVERY_MS = 700
-const MIN_DRAFT_MS = 600
+const DRAFT_EVERY_MS = 450
+const MIN_DRAFT_MS = 420
 // Allow the VAD to confirm a soft restart before committing a breath as a cut.
-const END_SILENCE_MS = 480
-const LONG_END_SILENCE_MS = 384
+const END_SILENCE_MS = 380
+const LONG_END_SILENCE_MS = 320
 const LONG_UTTERANCE_MS = 3000
 const SHORT_FRAGMENT_MS = 380
-const HOLD_SILENCE_MS = 650
+const HOLD_SILENCE_MS = 520
 const MAX_UTTERANCE_MS = 7000
 const CLAUSE_MAX_MS = 4800
 // A real acoustic pause can precede the VAD's end decision by several frames.
@@ -117,7 +117,6 @@ try {
   }
   if (!native) {
     getFinalRecognizer()
-    if (canDraft && process.env.JP_ASR_PRELOAD !== '0') getDraftRecognizer()
   }
   const detector = existsSync(vadModel) ? new sherpa.Vad({
     sileroVad: {

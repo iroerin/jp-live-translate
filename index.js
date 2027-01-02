@@ -24,7 +24,7 @@ const API = '/api/jp-live-translate'
 const MAX_ITEMS = 500
 const MAX_BODY = 256 * 1024
 const CAPTION_MODES = ['live', 'final']
-const VERSION = '1.0.1'
+const VERSION = '1.0.2'
 // These limits fit the widest subtitle surfaces without soft-wrapping a beat:
 // the desktop lyrics use 30px type, the helper 28px, the DSH panel 14px/320px.
 const CAPTION_MAX = 22
@@ -42,7 +42,7 @@ function usefulDraft(before,text){
   // Avoid paying for another translation just to append a particle.
   // Do let a corrected number, negation or question change the meaning.
   const extra=next.slice(same)
-  return extra.length>=5 || (same<prev.length && extra.length>=3) ||
+  return extra.length>=4 || (same<prev.length && extra.length>=3) ||
     /(?:ない|ません|なかった|[？?!！]|[0-9]+(?:人|個|円|時|分|年))$/u.test(extra)
 }
 const MAX_CAPTURE_GAP_MS = 35000

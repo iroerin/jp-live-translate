@@ -9,10 +9,20 @@ assert.equal(chooseDevice(ok), 'cuda')
 assert.equal(chooseDevice({ ...ok, vram: 1700 }), 'cpu')
 assert.equal(chooseDevice({ ...ok, commit: 6800 }), 'cpu')
 assert.equal(chooseDevice({ ...ok, ram: 240 }), 'paused')
-assert.equal(memoryPressure({ ...ok, commit: 3800 }, 'cuda'), 'cpu')
-assert.equal(memoryPressure({ ...ok, commit: 2800 }, 'cuda'), 'paused')
+// Profile-specific thresholds: Hunyuan only needs CPU, while Qwen keeps more
+// headroom and Sakura may use CUDA sooner on a 16 GB machine.
+assert.equal(chooseDevice({ commit: 2500, ram: 1500, vram: 0 }, false, 'hy'), 'paused')
+assert.equal(chooseDevice({ commit: 2600, ram: 2000, vram: 0 }, false, 'hy'), 'cpu')
+assert.equal(chooseDevice({ commit: 5200, ram: 4096, vram: 8000 }, false, 'qwen'), 'cuda')
+assert.equal(chooseDevice({ commit: 7500, ram: 4096, vram: 8000 }, false, 'sakura'), 'cuda')
+assert.equal(chooseDevice({ commit: 7500, ram: 4096, vram: 4800 }, false, 'sakura'), 'cpu')
+assert.equal(chooseDevice({ commit: 7500, ram: 2000, vram: 4800 }, false, 'sakura'), 'paused')
+assert.equal(chooseDevice({ commit: 3000, ram: 4096, vram: 8000 }, false, 'sakura'), 'paused')
+assert.equal(memoryPressure({ ...ok, commit: 3400 }, 'cuda'), 'cpu')
+assert.equal(memoryPressure({ ...ok, commit: 1500 }, 'cuda'), 'paused')
 assert.equal(memoryPressure({ ...ok, commit: 1100 }, 'cpu'), 'paused')
 assert.equal(memoryPressure({ ...ok, vram: 400 }, 'cpu'), '')
+assert.equal(memoryPressure({ ...ok, vram: 900 }, 'cuda'), 'cpu')
 const delayed = new SakuraService({ monitor: {
   sample: async () => { await delay(90); return ok },
   close() {}, watch() { assert.fail('late process started after disposal') },

@@ -12,11 +12,11 @@
 [[https://img.shields.io/badge/.NET%20Framework-4.8-512BD4?style=flat-square]](https://dotnet.microsoft.com/)
 [[https://img.shields.io/badge/Bilibili-1.0%20发布演示-FB7299?style=flat-square&logo=bilibili]](https://b23.tv/pvG1C66)
 
-[**⬇️ 下载最新桌面版 (v1.0.1)**](https://github.com/iroerin/jp-live-translate/releases/latest) · [**🎬 1.0 正式版发布视频（B站）**](https://b23.tv/pvG1C66) · [**⚡ 72 秒快速介绍**](https://b23.tv/1mIb5EF) · [**📖 使用说明**](desktop/使用说明.txt)
+[**⬇️ 下载最新桌面版 (v1.0.2)**](https://github.com/iroerin/jp-live-translate/releases/latest) · [**🎬 1.0 正式版发布视频（B站）**](https://b23.tv/pvG1C66) · [**⚡ 72 秒快速介绍**](https://b23.tv/1mIb5EF) · [**📖 使用说明**](desktop/使用说明.txt)
 
 </div>
 
-> **v1.0.1 正式版**：完全独立运行，不依赖 DeepSeek Harness 或浏览器插件，默认在本机处理音频和文字。日语识别固定为 Windows 优先 + SenseVoice 本机复核，支持最近 2–6 句上下文分析、原生双语悬浮字幕、全局热键与系统托盘、本场字幕导出（`.txt` / `.srt`）、国内下载镜像与代理、指定音频输出设备与 Chrome / Edge 标签页采集，以及精简后的「网易云 · 翻唱」歌回识曲与跟词。
+> **v1.0.2 正式版**：完全独立运行，不依赖 DeepSeek Harness 或浏览器插件，默认在本机处理音频和文字。日语识别固定为 Windows 优先 + SenseVoice 本机复核，支持最近 2–6 句上下文分析、原生双语悬浮字幕、全局热键与系统托盘、本场字幕导出（`.txt` / `.srt`）、国内下载镜像与代理、指定音频输出设备与 Chrome / Edge 标签页采集，以及精简后的「网易云 · 翻唱」歌回识曲与跟词。v1.0.2 进一步修复悬浮字幕拖动后的定位保持，增强 VTuber 自称与主播简称识别、补充通用 VOCALOID 词条，降低实时草稿延迟，并优化 16GB 内存环境下的本地模型内存与显存调度。
 
 ---
 
@@ -38,7 +38,7 @@
 - **依赖**：.NET Framework 4.8、Microsoft Visual C++ x64 运行库（如使用 GPU 本地翻译，需 NVIDIA 显卡及支持 CUDA 12.4 的驱动）
 
 ### 安装与使用
-1. **解压启动**：从 [Releases 页面](https://github.com/iroerin/jp-live-translate/releases/latest) 下载 `JP-Live-Translate-v1.0.1-windows-x64.zip`，完整解压到可写目录后双击 **`日语同传.exe`**。
+1. **解压启动**：从 [Releases 页面](https://github.com/iroerin/jp-live-translate/releases/latest) 下载 `JP-Live-Translate-v1.0.2-windows-x64.zip`，完整解压到可写目录后双击 **`日语同传.exe`**。
 2. **下载基础模型**：首次启动按向导选择场景（可跳过），点击 **「下载所需模型」**（约 490 MB，支持镜像与代理，按 SHA-256 校验，中断保留已完成文件，不覆盖已有模型）。
 3. **开始同传**：播放直播或视频，点击 **「开始翻译」**，原生置顶双语悬浮字幕会自动弹出，主窗口可最小化到系统托盘。
    - **仅听单个网页**：停止翻译后将音源切为 **Chrome / Edge 标签页**，选择目标标签页并勾选共享音频即可隔离其他软件声音。
@@ -47,14 +47,14 @@
 
 ## 🧠 翻译引擎与档位选择
 
-先解压 [Windows x64 主程序](https://github.com/iroerin/jp-live-translate/releases/download/v1.0.1/JP-Live-Translate-v1.0.1-windows-x64.zip)，如需更高翻译质量，可在主程序「模型与 API」内下载，或运行下方独立下载入口（均按 SHA-256 校验并支持断点续传）：
+先解压 [Windows x64 主程序](https://github.com/iroerin/jp-live-translate/releases/download/v1.0.2/JP-Live-Translate-v1.0.2-windows-x64.zip)，如需更高翻译质量，可在主程序「模型与 API」内下载，或运行下方独立下载入口（均按 SHA-256 校验并支持断点续传）：
 
 | 档位 | 模型 | 权重大小 | 上下文分析 | 适用硬件 | 独立下载入口 |
 | :--- | :--- | :---: | :---: | :--- | :---: |
-| **CPU 轻量** | OPUS-MT INT8 | ~80 MB | ❌ | 任意 CPU，低延迟直译 | [下载 OPUS](https://github.com/iroerin/jp-live-translate/releases/download/v1.0.1/JP-Model-CPU-Lite-OPUS.exe) |
-| **CPU 高配** | [混元 Hy-MT3 1.8B](https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF) Q4_K_M | ~1.3 GB | ✅ (2–6句) | 主流多核 CPU | [下载 HY-MT](https://github.com/iroerin/jp-live-translate/releases/download/v1.0.1/JP-Model-CPU-High-HY-MT.exe) |
-| **GPU 轻量** | [Qwen3 4B Instruct](https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF) | ~2.3 GB | ✅ (2–6句) | NVIDIA GPU (CUDA 12.4) | [下载 Qwen3](https://github.com/iroerin/jp-live-translate/releases/download/v1.0.1/JP-Model-GPU-Lite-Qwen3.exe) |
-| **GPU 高配** | Sakura GalTransl 7B | ~4.3 GB | ✅ (2–6句) | 高显存 NVIDIA GPU | [下载 Sakura](https://github.com/iroerin/jp-live-translate/releases/download/v1.0.1/JP-Model-GPU-High-Sakura.exe) |
+| **CPU 轻量** | OPUS-MT INT8 | ~80 MB | ❌ | 任意 CPU，低延迟直译 | [下载 OPUS](https://github.com/iroerin/jp-live-translate/releases/download/v1.0.2/JP-Model-CPU-Lite-OPUS.exe) |
+| **CPU 高配** | [混元 Hy-MT3 1.8B](https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF) Q4_K_M | ~1.3 GB | ✅ (2–6句) | 主流多核 CPU | [下载 HY-MT](https://github.com/iroerin/jp-live-translate/releases/download/v1.0.2/JP-Model-CPU-High-HY-MT.exe) |
+| **GPU 轻量** | [Qwen3 4B Instruct](https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF) | ~2.3 GB | ✅ (2–6句) | NVIDIA GPU (CUDA 12.4) | [下载 Qwen3](https://github.com/iroerin/jp-live-translate/releases/download/v1.0.2/JP-Model-GPU-Lite-Qwen3.exe) |
+| **GPU 高配** | Sakura GalTransl 7B | ~4.3 GB | ✅ (2–6句) | 高显存 NVIDIA GPU | [下载 Sakura](https://github.com/iroerin/jp-live-translate/releases/download/v1.0.2/JP-Model-GPU-High-Sakura.exe) |
 | **在线 API** | DeepSeek / OpenAI / Gemini / Claude / Qwen / Ollama 等 | 0 MB | ✅ (2–6句) | 无硬件门槛，按量计费 | 应用内配置 |
 
 > GPU 两档共用约 657 MB 的 [llama.cpp b11541](https://github.com/ggml-org/llama.cpp/releases/tag/b11541) CUDA 运行库。显存不足时 Qwen3 自动暂停，Sakura 在已安装 CPU 组件时可回退至 CPU。打开应用不会预加载大模型。
@@ -63,7 +63,7 @@
 
 ## 🎭 内置场景包
 
-桌面版自带七个不可删除的基础场景，也可[单独下载基础 JSON 词表](https://github.com/iroerin/jp-live-translate/releases/download/v1.0.1/JP-Scene-Packs-v1.0.1.zip)，或导入最多 24 个自定义 UTF-8 JSON 场景。
+桌面版自带七个不可删除的基础场景，也可[单独下载基础 JSON 词表](https://github.com/iroerin/jp-live-translate/releases/download/v1.0.2/JP-Scene-Packs-v1.0.2.zip)，或导入最多 24 个自定义 UTF-8 JSON 场景。
 
 | 场景 | 用途说明 |
 | :--- | :--- |
